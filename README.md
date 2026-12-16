@@ -1,17 +1,26 @@
 # OpenUI WX
 
-OpenUI WX is an in-development C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The initial implementation contains the bounded UTF-8 source stream and a wxWidgets display test. The parser and native renderer are upcoming milestones.
+OpenUI WX is a C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The first working slice renders editable controls while source arrives, evaluates reactive text, and sends typed button actions to the host.
 
-## Build and test
+## Build, install and run the independent host
 
-Use CMake 3.27+, a C++20 compiler, and wxWidgets 3.2 with the core and base modules. The Linux test was verified with Clang 21, wxGTK 3.2.9 and Xvfb.
+Use CMake 3.27+, a C++20 compiler, Cargo with a Rust 2024 toolchain, and wxWidgets 3.2 with the core and base modules. The example also requires wxWidgets' native UI action simulator. The verified configuration uses Linux x86-64, Clang 21, Rust 1.98, wxGTK 3.2.9 and Xvfb. Cargo resolves the locked dependencies at build time. Once cached, use `-DOPENUIWX_CARGO_OFFLINE=ON` for an offline build. The Rust adapter currently uses Cargo's development profile for every CMake configuration.
 
 ```sh
 cmake -S . -B build/dev-linux -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/dev-linux --parallel
 xvfb-run -a ctest --test-dir build/dev-linux --output-on-failure
+cmake --install build/dev-linux --prefix "$PWD/build/sdk"
+
+cmake -S examples/minimal -B build/minimal -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/minimal --parallel
+build/minimal/openuiwx_minimal_host
 ```
 
-Run the same CTest command without `xvfb-run` when a working display is available. Use `-DOPENUIWX_NATIVE_SMOKE=OFF` to build and test the stream core without wxWidgets or a display.
+The host replays a bundled OpenUI Lang program in three chunks. Edit the name while the replay is running, then activate **Record name** to see the event and its context in the host window. The installed example runs without Cargo, Node.js, network access or credentials.
 
-See [build status](docs/BUILD_STATUS.md) and [upstream provenance](docs/UPSTREAM.md) for test results, version pins and open gates.
+Run `GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/minimal --output-on-failure` for the automated verification. On an X11 desktop, use `ctest --test-dir build/minimal --output-on-failure` to test on the active display. The automated test uses native keyboard and mouse input, so an isolated Xvfb display is preferable.
+
+For a transport-only build, configure with `-DOPENUIWX_BUILD_RENDERER=OFF -DOPENUIWX_NATIVE_SMOKE=OFF`.
+
+See [build status](docs/BUILD_STATUS.md), [streaming behavior](docs/STREAMING.md), and [upstream provenance](docs/UPSTREAM.md) for results, limitations and version pins.

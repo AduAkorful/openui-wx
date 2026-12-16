@@ -31,5 +31,12 @@
     "packages/lang-core/src/runtime/renderer/__tests__/conformance.interactions.test.ts": "6ced1d9cfed6298de725db8f9fca627e33c17575fd2ef441c0f70d565cf52768"
   },
   "localUpstreamPatches": [],
-  "referenceNpmLockSha256": "95a83f7c6f897185243b283de32efb224591bd1dffe4c45372771c550095acee"
+  "referenceNpmLockSha256": "95a83f7c6f897185243b283de32efb224591bd1dffe4c45372771c550095acee",
+  "nativeRuntime": {
+    "name": "openui-lang",
+    "version": "0.1.1",
+    "commit": "ae21983c2754a44d7ef02f576227cadeedf58559",
+    "archiveSha256": "bdf4333edbfe5bb87ae37a5ee8bbdb9a53ed3c3b6e239be9ffb9c2fc6c33b762",
+    "cargoLockSha256": "d6b7b9503a6c90b493e77676e327b97a22c0eeadb7184d3eb1652845ab8a7a60"
+  }
 }

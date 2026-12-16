@@ -16,3 +16,5 @@ node tools/reference/export-schema.mjs | cmp - schemas/standard.json
 ```
 
 The npm dependencies are development tools. The C++ stream and wxWidgets tests require no Node runtime.
+
+The M1 renderer uses the pinned Rust adapter dependency in [Cargo.lock](../src/runtime/Cargo.lock). Its crate checksum and upstream revision appear in the project lock. TypeScript remains a reference and schema tool. [Runtime decision](adr/0001-runtime-candidate.md)

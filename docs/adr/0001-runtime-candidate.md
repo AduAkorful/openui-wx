@@ -1,6 +1,6 @@
 # 0001 Evaluate a native OpenUI Lang core
 
-**Status:** Candidate accepted for the adapter prototype on December 16, 2026.
+**Status:** Native adapter verified for M1 on Linux x86-64. Release qualification remains open.
 
 Keep the application, renderer and public SDK in C++20. Prototype a narrow C ABI around the Rust `openui-lang` 0.1.1 crate. Each renderer session will own its runtime, and the adapter will return typed snapshots or effects to the host. The wxWidgets layer will keep GUI operations on its event thread. This decision is limited to the prototype until the bridge, schema compatibility and behavior under simultaneous sessions have been tested.
 
@@ -8,4 +8,4 @@ The published crate identifies repository revision `ae21983c2754a44d7ef02f576227
 
 `genui-lang` 0.2.0 exposes a bounded parser and host-dispatched actions, and documents 1.0 level-one conformance. Its published claim covers a narrower language and fixture baseline, so it is a secondary candidate for this audit. [Published genui-lang API](https://docs.rs/genui-lang/0.2.0/genui_lang/)
 
-Before selecting a shipped engine, verify the canonical schema through the bridge and compare emitted trees, effects and error paths against the pinned TypeScript oracle. Demonstrate bounds and exception containment at the ABI, verify tool-effect ownership and cancellation, and audit the Rust dependency licenses and lock on target platforms. A C++ runtime port remains an option if these checks expose a release blocker.
+M1 consumes the canonical schema through the private ABI. The installed demo compares an incremental render and a batch render for the same edited state. Release qualification still needs a broader comparison of emitted trees, effects and errors against the pinned TypeScript oracle, plus sanitizer, tool lifecycle, dependency and platform evidence.
