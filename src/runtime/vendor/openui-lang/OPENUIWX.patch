@@ -1,0 +1,98 @@
+--- a/src/merge.rs
++++ b/src/merge.rs
+@@ -9 +9 @@
+-use crate::source::strip_fences;
++use crate::source::prepare;
+@@ -42,2 +42,2 @@
+-    let old = parse(existing);
+-    let new = parse(&strip_fences(patch));
++    let old = parse(&prepare(existing));
++    let new = parse(&prepare(patch));
+--- a/src/runtime.rs
++++ b/src/runtime.rs
+@@ -144,0 +145,2 @@
++type Function = Box<dyn Fn(&Map) -> Result<Value, String> + Send + Sync>;
++
+@@ -146,0 +149 @@
++    functions: IndexMap<String, Function>,
+@@ -148,0 +152 @@
++    form_names: HashSet<String>,
+@@ -163,0 +168 @@
++            functions: IndexMap::new(),
+@@ -165,0 +171 @@
++            form_names: HashSet::new(),
+@@ -176,0 +183,20 @@
++    /// Registers the host implementation of a function declared in this library.
++    pub fn define_function(
++        &mut self,
++        name: impl Into<String>,
++        implementation: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
++    ) -> bool {
++        let name = name.into();
++        if self.lib.function(&name).is_none_or(|definition| definition.builtin) {
++            return false;
++        }
++        self.functions.insert(name, Box::new(implementation));
++        true
++    }
++
++    /// Whether a completion with this ID still belongs to a pending effect.
++    pub fn has_pending_fetch(&self, id: u64) -> bool {
++        self.queries.values().any(|query| query.in_flight == Some(id))
++            || self.mutations.values().any(|status| matches!(status, MutationStatus::Loading(pending) if *pending == id))
++    }
++
+@@ -254 +280,3 @@
+-            if q.waits_for.iter().any(|w| blocked.contains(w) || self.queries.get(w).is_none_or(|s| s.result.is_none()))
++            if q.waits_for.iter().any(|w| {
++                blocked.contains(w) || self.queries.get(w).is_none_or(|s| s.result.is_none() || s.error.is_some())
++            })
+@@ -255,0 +284,5 @@
++                if let Some(state) = self.queries.get_mut(&q.id)
++                    && state.in_flight.take().is_some()
++                {
++                    state.asked = None;
++                }
+@@ -267 +300,8 @@
+-                Value::Null => continue,
++                Value::Null => {
++                    if let Some(state) = self.queries.get_mut(&q.id) {
++                        state.in_flight = None;
++                        state.asked = None;
++                        state.next_refresh_ms = None;
++                    }
++                    continue;
++                }
+@@ -325 +365 @@
+-        state.next_refresh_ms = refresh.map(|r| now_ms + r);
++        state.next_refresh_ms = refresh.map(|r| now_ms.saturating_add(r));
+@@ -390 +429,0 @@
+-            q.error = None;
+@@ -437,0 +477 @@
++                self.form_names.insert(f.to_string());
+@@ -450,6 +490,9 @@
+-        if let Some(f) = form
+-            && let Some(Value::Map(data)) = self.store.get(f)
+-        {
+-            let mut m = Map::new();
+-            m.insert(f.to_string(), Value::Map(data.clone()));
+-            return Value::Map(m);
++        let mut values = self.store.snapshot();
++        if let Some(form) = form {
++            let mut scoped = Map::new();
++            if self.form_names.contains(form)
++                && let Some(Value::Map(fields)) = values.shift_remove(form)
++            {
++                scoped.insert(form.to_string(), Value::Map(fields));
++            }
++            return Value::Map(scoped);
+@@ -457 +500,2 @@
+-        Value::Map(self.store.snapshot())
++        values.retain(|name, _| !self.form_names.contains(name));
++        Value::Map(values)
+@@ -602,0 +647,5 @@
++    }
++
++    fn function(&self, name: &str, args: &Map) -> Result<Value, String> {
++        let callback = self.0.functions.get(name).ok_or_else(|| format!("no implementation of @{name}"))?;
++        callback(args)

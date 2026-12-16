@@ -229,8 +229,6 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "openui-lang"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdf4333edbfe5bb87ae37a5ee8bbdb9a53ed3c3b6e239be9ffb9c2fc6c33b762"
 dependencies = [
  "icu_collator",
  "indexmap",
@@ -245,6 +243,8 @@ name = "openuiwx-runtime"
 version = "0.1.0"
 dependencies = [
  "openui-lang",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

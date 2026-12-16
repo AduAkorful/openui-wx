@@ -24,7 +24,9 @@ namespace {
 using openui::wx::ActionEvent;
 using openui::wx::ActionKind;
 using openui::wx::RendererPanel;
+using openui::wx::RendererOptions;
 using openui::wx::SessionId;
+using openui::wx::ToolKind;
 using openui::wx::UpdateResult;
 using Clock = std::chrono::steady_clock;
 
@@ -311,8 +313,9 @@ private:
                     "a new session could not recover from a malformed stream")) return;
 
         if (!verify_button_cleanup(*batch)) return;
+        if (!verify_tools_and_edits()) return;
 
-        end(true, "Passed offline replay, native typing and click, focus and caret retention, batch parity, cancellation and recovery.");
+        end(true, "Passed offline replay, native input and actions, batch parity, cancellation, tool lifecycle and live edits.");
     }
 
     bool verify_button_cleanup(RendererPanel& batch) {
@@ -341,6 +344,70 @@ dismiss = Button("Dismiss", Action([@Set($shown, false), @ToAssistant("Dismissed
         return expect(action && !action->component.empty() && action->message == "Dismissed"
                       && !dismiss_button(),
                       "a self-removing button lost its action or remained visible");
+    }
+
+    bool verify_tools_and_edits() {
+        RendererOptions options;
+        options.allowed_tools = {{"lookup", ToolKind::query}, {"save", ToolKind::mutation}};
+        auto* panel = new RendererPanel(this, options);
+        panel->Hide();
+        const auto session = panel->begin_stream();
+        constexpr auto source = R"($term = "A"
+root = Stack([field, label, submit])
+field = Input("term", "Term", "text", null, $term)
+lookup = Query("lookup", {term: $term}, {name: "Waiting"})
+save = Mutation("save", {term: $term})
+label = TextContent(lookup.name)
+submit = Button("Save", Action([@Run(save), @ToAssistant("Saved")]))
+)";
+        if (!expect(panel->append_chunk(session, source) == UpdateResult::applied
+                    && panel->poll_tools(session).empty()
+                    && panel->finish_stream(session) == UpdateResult::applied,
+                    "the host received a query while streaming or could not finish")) return false;
+        auto requests = panel->poll_tools(session);
+        if (!expect(requests.size() == 1 && requests[0].kind == ToolKind::query
+                    && requests[0].arguments_json == R"({"term":"A"})",
+                    "the initial offline query request was incorrect")) return false;
+        const auto old_query = requests[0].id;
+        auto* input = control<wxTextCtrl>(*panel, "field");
+        auto* button = control<wxButton>(*panel, "submit");
+        if (!expect(input && button, "tool example controls were missing")) return false;
+        input->SetValue("B");
+        requests = panel->poll_tools(session);
+        if (!expect(requests.size() == 1 && requests[0].id != old_query
+                    && requests[0].arguments_json == R"({"term":"B"})"
+                    && panel->complete_tool(session, old_query, true, R"({"name":"Stale"})") == UpdateResult::tool_rejected
+                    && panel->complete_tool(session, requests[0].id, true, R"({"name":"Found B"})") == UpdateResult::applied,
+                    "a stale reply was applied or the current reply was rejected")) return false;
+        auto* label = control<wxStaticText>(*panel, "label");
+        if (!expect(label && label->GetLabelText() == "Found B", "the query result did not update the label")) return false;
+
+        std::optional<ActionEvent> saved;
+        panel->set_action_handler([&saved](const ActionEvent& event) { saved = event; });
+        wxCommandEvent activation(wxEVT_BUTTON, button->GetId());
+        activation.SetEventObject(button);
+        button->GetEventHandler()->ProcessEvent(activation);
+        requests = panel->poll_tools(session);
+        if (!expect(requests.size() == 1 && requests[0].kind == ToolKind::mutation && !requests[0].confirmed,
+                    "a button did not produce a pending mutation")) return false;
+        const auto mutation = requests[0].id;
+        if (!expect(panel->complete_tool(session, mutation, true, "{}") == UpdateResult::tool_rejected
+                    && !saved
+                    && panel->confirm_mutation(session, mutation, true) == UpdateResult::applied
+                    && panel->complete_tool(session, mutation, true, "{}") == UpdateResult::applied
+                    && saved && saved->message == "Saved" && saved->statement == "submit",
+                    "mutation confirmation or suspended-action origin was lost")) return false;
+        panel->set_action_handler({});
+
+        constexpr auto patch = R"($term = "Changed default"
+label = TextContent("Edited: " + lookup.name)
+)";
+        if (!expect(panel->apply_edit(session, patch) == UpdateResult::applied
+                    && control<wxTextCtrl>(*panel, "field") == input && input->GetValue() == "B"
+                    && label->GetLabelText() == "Edited: Found B",
+                    "an edit lost the native input, dirty value, or completed query")) return false;
+        return expect(panel->cancel_stream(session) == UpdateResult::applied
+                      && panel->poll_tools(session).empty(), "finished session did not close its tool lifecycle");
     }
 
     bool verify_;

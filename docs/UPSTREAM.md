@@ -18,3 +18,9 @@ node tools/reference/export-schema.mjs | cmp - schemas/standard.json
 The npm dependencies are development tools. The C++ stream and wxWidgets tests require no Node runtime.
 
 The M1 renderer uses the pinned Rust adapter dependency in [Cargo.lock](../src/runtime/Cargo.lock). Its crate checksum and upstream revision appear in the project lock. TypeScript remains a reference and schema tool. [Runtime decision](adr/0001-runtime-candidate.md)
+
+## M2 vendored runtime and fixtures
+
+The M2 SDK builds from the published `openui-lang` 0.1.1 source at its pinned registry checksum. The vendored source is under `src/runtime/vendor/openui-lang`. The original source, manifest and notices are retained, with changes to `src/runtime.rs` and `src/merge.rs` recorded as [OPENUIWX.patch](../src/runtime/vendor/openui-lang/OPENUIWX.patch). This patch registers declared host functions on a Runtime, exposes whether a tool effect is still pending, invalidates outstanding reads when a dynamic query name disappears, waits for failed dependencies to recover, scopes form payloads, saturates refresh deadline arithmetic, and prepares both edit inputs before merging.
+
+The OpenUI 1.0 fixture files in `fixtures/upstream/1.0` are unchanged from the pinned Git tree. [Conformance results and reproduction](CONFORMANCE.md)

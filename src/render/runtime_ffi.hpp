@@ -47,10 +47,23 @@ struct DiagnosticView {
 };
 
 struct EventView {
+    Text component;
+    Text statement;
+    Text action;
+    Text params_json;
     Text message;
     Text context_json;
     Text form_json;
     Text form_name;
+};
+
+struct ToolView {
+    std::uint64_t id;
+    Text statement;
+    Text name;
+    Text arguments;
+    bool mutation;
+    bool confirmed;
 };
 
 // Views are borrowed until the next mutation, and the caller owns the session.
@@ -58,12 +71,21 @@ extern "C" {
 Session* ouwx_runtime_new();
 void ouwx_runtime_drop(Session* session);
 bool ouwx_runtime_ingest(Session* session, Text source, IngestMode mode);
+std::uint32_t ouwx_runtime_edit(Session* session, Text patch, std::size_t byte_limit);
 bool ouwx_runtime_input(Session* session, std::size_t index, Text value);
 bool ouwx_runtime_click(Session* session, std::size_t index);
 Counts ouwx_runtime_counts(const Session* session);
 NodeView ouwx_runtime_node(const Session* session, std::size_t index);
 DiagnosticView ouwx_runtime_diagnostic(const Session* session, std::size_t index);
 EventView ouwx_runtime_event(const Session* session, std::size_t index);
+bool ouwx_runtime_allow_tool(Session* session, Text name, bool mutation);
+bool ouwx_runtime_allow_action(Session* session, Text name);
+std::uint32_t ouwx_runtime_tool_tick(Session* session, std::uint64_t millis);
+void ouwx_runtime_set_clock(Session* session, std::uint64_t millis);
+std::size_t ouwx_runtime_tool_count(const Session* session);
+ToolView ouwx_runtime_tool(const Session* session, std::size_t index);
+std::uint32_t ouwx_runtime_confirm_tool(Session* session, std::uint64_t id, bool approved);
+std::uint32_t ouwx_runtime_complete_tool(Session* session, std::uint64_t id, bool success, Text result);
 }
 
 } // namespace openui::wx::detail

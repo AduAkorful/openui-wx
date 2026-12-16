@@ -1,6 +1,6 @@
 # Build status
 
-December 16, 2026. The M0 baseline is commit `79679e5`. M1 adds the installed renderer and an independent host that replays OpenUI Lang into native controls.
+December 16, 2026. The M0 baseline is `79679e5` and M1 is `df0ed3d`. M2 adds adapter conformance, completed edits, and the asynchronous tool request and confirmation boundary.
 
 ## Implemented
 
@@ -28,6 +28,10 @@ December 16, 2026. The M0 baseline is commit `79679e5`. M1 adds the installed re
 
 wxWidgets and Xvfb were extracted from Ubuntu packages into a temporary prefix for the Linux checks. A virtual display test confirms toolkit initialization and widget creation. Keyboard, focus and assistive technology behavior still need their own tests. Upstream and Rust candidate totals are separate from OpenUI WX's tests.
 
+## M2 verification
+
+M2 passed 59 pinned program and validation cases, 12 pinned headless interactions, and 422 streamed-root comparisons against TypeScript. The independent Linux wxWidgets host exercised allowlisted query delivery, stale reply rejection, mutation confirmation and action resumption, and edit retention. The socket trace recorded no IPv4 or IPv6 connection or `sendto` attempt during the offline host verification. [Conformance methods and commands](CONFORMANCE.md)
+
 ## Open gates
 
-The next gate is conformance through the native adapter, including the wider language surface, tool effects and queries. The complete component catalog, Workbench, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending.
+The complete component catalog, Workbench, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

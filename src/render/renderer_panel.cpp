@@ -11,6 +11,7 @@
 #include <wx/weakref.h>
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 #include <memory>
 #include <unordered_map>
@@ -92,6 +93,20 @@ public:
             diagnostics_.push_back({"runtime-initialization-failed", {}});
             return 0;
         }
+        for (const auto& permission : options_.allowed_tools) {
+            if (!detail::ouwx_runtime_allow_tool(runtime_.get(), detail::view(permission.name),
+                                                 permission.kind == ToolKind::mutation)) {
+                runtime_failure();
+                return 0;
+            }
+        }
+        for (const auto& action : options_.allowed_actions) {
+            if (!detail::ouwx_runtime_allow_action(runtime_.get(), detail::view(action))) {
+                runtime_failure();
+                return 0;
+            }
+        }
+        clock_start_ = std::chrono::steady_clock::now();
         stream_ = std::make_unique<Utf8Stream>(options_.source_byte_limit);
         ++generation_;
         revision_ = 0;
@@ -128,6 +143,7 @@ public:
             }
         }
 
+        sync_clock();
         if (!detail::ouwx_runtime_ingest(runtime_.get(), detail::view(delta), mode)) {
             return runtime_failure();
         }
@@ -137,13 +153,69 @@ public:
     }
 
     UpdateResult cancel(SessionId session) {
-        if (const auto gate = check_stream(session); gate != UpdateResult::applied) {
+        if (const auto gate = check_session(session); gate != UpdateResult::applied) {
             return gate;
         }
         const ApplyGuard guard(applying_);
         stream_->cancel();
         deactivate();
         return UpdateResult::applied;
+    }
+
+    UpdateResult edit_source(SessionId session, std::string_view bytes) {
+        if (const auto gate = check_finished(session); gate != UpdateResult::applied) {
+            return gate;
+        }
+        const ApplyGuard guard(applying_);
+        Utf8Stream patch(options_.source_byte_limit);
+        const auto status = patch.append(bytes);
+        if (status != StreamStatus::open) return result_of(status);
+        const auto finished = patch.finish();
+        if (finished != StreamStatus::finished) return result_of(finished);
+
+        sync_clock();
+        const auto result = detail::ouwx_runtime_edit(runtime_.get(), detail::view(patch.source()),
+                                                       options_.source_byte_limit);
+        if (result == 2) return UpdateResult::byte_limit;
+        if (result == 3) return UpdateResult::busy;
+        if (result != 1) return runtime_failure();
+        refresh();
+        return UpdateResult::applied;
+    }
+
+    std::vector<ToolRequest> poll(SessionId session) {
+        if (check_finished(session) != UpdateResult::applied || options_.allowed_tools.empty()) {
+            return {};
+        }
+        const ApplyGuard guard(applying_);
+        const auto tick = detail::ouwx_runtime_tool_tick(runtime_.get(), elapsed_millis());
+        if (tick == 0) {
+            runtime_failure();
+            return {};
+        }
+        if (tick == 1) refresh();
+        std::vector<ToolRequest> requests;
+        const auto count = detail::ouwx_runtime_tool_count(runtime_.get());
+        requests.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto tool = detail::ouwx_runtime_tool(runtime_.get(), i);
+            requests.push_back({session, tool.id, detail::copy(tool.statement), detail::copy(tool.name),
+                                detail::copy(tool.arguments), tool.mutation ? ToolKind::mutation : ToolKind::query,
+                                tool.confirmed});
+        }
+        return requests;
+    }
+
+    UpdateResult confirm(SessionId session, std::uint64_t id, bool approved) {
+        return operate_tool(session, [this, id, approved] {
+            return detail::ouwx_runtime_confirm_tool(runtime_.get(), id, approved);
+        });
+    }
+
+    UpdateResult complete(SessionId session, std::uint64_t id, bool success, std::string_view result) {
+        return operate_tool(session, [this, id, success, result] {
+            return detail::ouwx_runtime_complete_tool(runtime_.get(), id, success, detail::view(result));
+        });
     }
 
     const std::vector<Diagnostic>& diagnostics() const noexcept { return diagnostics_; }
@@ -155,7 +227,7 @@ public:
     }
 
 private:
-    UpdateResult check_stream(SessionId session) const {
+    UpdateResult check_session(SessionId session) const {
         if (!wxIsMainThread()) {
             return UpdateResult::wrong_thread;
         }
@@ -165,8 +237,47 @@ private:
         if (!session || session != generation_) {
             return UpdateResult::stale_session;
         }
-        return active_ && stream_->status() == StreamStatus::open
-            ? UpdateResult::applied : UpdateResult::closed;
+        return active_ ? UpdateResult::applied : UpdateResult::closed;
+    }
+
+    UpdateResult check_stream(SessionId session) const {
+        const auto gate = check_session(session);
+        if (gate != UpdateResult::applied) return gate;
+        return stream_->status() == StreamStatus::open ? gate : UpdateResult::closed;
+    }
+
+    UpdateResult check_finished(SessionId session) const {
+        const auto gate = check_session(session);
+        if (gate != UpdateResult::applied) return gate;
+        return stream_->status() == StreamStatus::finished ? gate : UpdateResult::closed;
+    }
+
+    std::uint64_t elapsed_millis() const {
+        const auto elapsed = std::chrono::steady_clock::now() - clock_start_;
+        return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+    }
+
+    void sync_clock() {
+        detail::ouwx_runtime_set_clock(runtime_.get(), elapsed_millis());
+    }
+
+    template <typename Operation>
+    UpdateResult operate_tool(SessionId session, Operation operation) {
+        if (const auto gate = check_finished(session); gate != UpdateResult::applied) {
+            return gate;
+        }
+        auto status = UpdateResult::applied;
+        {
+            const ApplyGuard guard(applying_);
+            const auto tick = detail::ouwx_runtime_tool_tick(runtime_.get(), elapsed_millis());
+            if (tick == 0) return runtime_failure();
+            const auto result = operation();
+            if (result == 0) return runtime_failure();
+            if (result == 2) status = UpdateResult::tool_rejected;
+            if (tick == 1 || result == 1) refresh();
+        }
+        if (status == UpdateResult::applied) dispatch_events();
+        return status;
     }
 
     void deactivate() {
@@ -381,6 +492,7 @@ private:
         if (!active_ || found == widgets_.end()) {
             return;
         }
+        sync_clock();
         if (!detail::ouwx_runtime_input(runtime_.get(), found->second.index, detail::view(value))) {
             runtime_failure();
             return;
@@ -393,15 +505,19 @@ private:
         if (!active_ || found == widgets_.end()) {
             return;
         }
-        const auto statement = detail::copy(detail::ouwx_runtime_node(runtime_.get(), found->second.index).statement);
         {
             const ApplyGuard guard(applying_);
+            sync_clock();
             if (!detail::ouwx_runtime_click(runtime_.get(), found->second.index)) {
                 runtime_failure();
                 return;
             }
             refresh();
         }
+        dispatch_events();
+    }
+
+    void dispatch_events() {
         const auto handler = handler_;
         if (!handler) {
             return;
@@ -413,9 +529,14 @@ private:
         events.reserve(count);
         for (std::size_t i = 0; i < count; ++i) {
             const auto event = detail::ouwx_runtime_event(runtime_.get(), i);
-            events.push_back({ActionKind::continue_conversation, session, revision, key, statement,
-                              detail::copy(event.message), detail::copy(event.context_json),
-                              detail::copy(event.form_json), detail::copy(event.form_name)});
+            auto action = detail::copy(event.action);
+            auto kind = ActionKind::custom;
+            if (action == "continue_conversation") kind = ActionKind::continue_conversation;
+            if (action == "open_url") kind = ActionKind::open_url;
+            events.push_back({kind, session, revision,
+                              detail::copy(event.component), detail::copy(event.statement), detail::copy(event.message),
+                              detail::copy(event.context_json), detail::copy(event.form_json),
+                              detail::copy(event.form_name), std::move(action), detail::copy(event.params_json)});
         }
 
         const wxWeakRef<RendererPanel> panel(&panel_);
@@ -423,7 +544,7 @@ private:
             try {
                 handler(event);
             } catch (...) {
-                if (panel && generation_ == session) diagnostics_.push_back({"action-handler-failed", statement});
+                if (panel && generation_ == session) diagnostics_.push_back({"action-handler-failed", event.statement});
                 break;
             }
             if (!panel || !active_ || generation_ != session || revision_ != revision) {
@@ -434,6 +555,7 @@ private:
 
     RendererPanel& panel_;
     RendererOptions options_;
+    std::chrono::steady_clock::time_point clock_start_;
     wxBoxSizer* layout_;
     std::unique_ptr<Utf8Stream> stream_;
     std::unique_ptr<detail::Session, decltype(&detail::ouwx_runtime_drop)> runtime_{
@@ -470,6 +592,23 @@ UpdateResult RendererPanel::cancel_stream(SessionId session) { return impl_->can
 
 UpdateResult RendererPanel::replace_document(SessionId session, std::string_view source) {
     return impl_->ingest(session, source, IngestMode::batch);
+}
+
+UpdateResult RendererPanel::apply_edit(SessionId session, std::string_view patch) {
+    return impl_->edit_source(session, patch);
+}
+
+std::vector<ToolRequest> RendererPanel::poll_tools(SessionId session) {
+    return impl_->poll(session);
+}
+
+UpdateResult RendererPanel::confirm_mutation(SessionId session, std::uint64_t id, bool approved) {
+    return impl_->confirm(session, id, approved);
+}
+
+UpdateResult RendererPanel::complete_tool(SessionId session, std::uint64_t id, bool success,
+                                         std::string_view result) {
+    return impl_->complete(session, id, success, result);
 }
 
 void RendererPanel::set_action_handler(std::function<void(const ActionEvent&)> handler) {

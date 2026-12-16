@@ -26,6 +26,7 @@ if(OPENUIWX_BUILD_RENDERER)
     include(GenerateExportHeader)
     find_package(Threads REQUIRED)
     find_program(OPENUIWX_CARGO cargo REQUIRED)
+    file(GLOB runtime_vendor_sources CONFIGURE_DEPENDS src/runtime/vendor/openui-lang/src/*.rs)
     set(cargo_target "${CMAKE_CURRENT_BINARY_DIR}/cargo-target")
     set(runtime_archive "${cargo_target}/debug/${CMAKE_STATIC_LIBRARY_PREFIX}openuiwx_runtime${CMAKE_STATIC_LIBRARY_SUFFIX}")
     if(OPENUIWX_CARGO_OFFLINE)
@@ -35,7 +36,9 @@ if(OPENUIWX_BUILD_RENDERER)
         COMMAND "${OPENUIWX_CARGO}" build --locked ${cargo_offline}
                 --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/Cargo.toml"
                 --target-dir "${cargo_target}"
-        DEPENDS src/runtime/Cargo.toml src/runtime/Cargo.lock src/runtime/src/lib.rs schemas/standard.json
+        DEPENDS src/runtime/Cargo.toml src/runtime/Cargo.lock src/runtime/src/lib.rs
+                src/runtime/src/tools.rs src/runtime/vendor/openui-lang/Cargo.toml
+                ${runtime_vendor_sources} schemas/standard.json
         COMMENT "Building the pinned OpenUI Lang runtime adapter"
         VERBATIM)
     add_custom_target(openuiwx_runtime_build DEPENDS "${runtime_archive}")

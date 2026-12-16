@@ -1,6 +1,6 @@
 # OpenUI WX
 
-OpenUI WX is a C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The first working slice renders editable controls while source arrives, evaluates reactive text, and sends typed button actions to the host.
+OpenUI WX is a C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The first working slice renders editable controls while source arrives, evaluates reactive text, and sends typed button actions to the host. Completed edits preserve compatible widgets and dirty state. Allowlisted queries and confirmed mutations run through a host-owned provider.
 
 ## Build, install and run the independent host
 
@@ -23,4 +23,4 @@ Run `GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/minimal --output-on-fail
 
 For a transport-only build, configure with `-DOPENUIWX_BUILD_RENDERER=OFF -DOPENUIWX_NATIVE_SMOKE=OFF`.
 
-See [build status](docs/BUILD_STATUS.md), [streaming behavior](docs/STREAMING.md), and [upstream provenance](docs/UPSTREAM.md) for results, limitations and version pins.
+See [build status](docs/BUILD_STATUS.md), [streaming behavior](docs/STREAMING.md), [conformance](docs/CONFORMANCE.md), and [upstream provenance](docs/UPSTREAM.md) for results, limitations and version pins.

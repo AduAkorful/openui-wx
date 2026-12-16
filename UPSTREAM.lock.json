@@ -37,6 +37,13 @@
     "version": "0.1.1",
     "commit": "ae21983c2754a44d7ef02f576227cadeedf58559",
     "archiveSha256": "bdf4333edbfe5bb87ae37a5ee8bbdb9a53ed3c3b6e239be9ffb9c2fc6c33b762",
-    "cargoLockSha256": "d6b7b9503a6c90b493e77676e327b97a22c0eeadb7184d3eb1652845ab8a7a60"
+    "cargoLockSha256": "64c783f8a3edd65b6f0198f217315e05ee19a4b747d7b17fe493248c48da14ad",
+    "vendorPath": "src/runtime/vendor/openui-lang",
+    "patches": [
+      {
+        "path": "src/runtime/vendor/openui-lang/OPENUIWX.patch",
+        "sha256": "da7d0522d62f76eb77da5525b7dd1a19ee9c6ac9ccba23d64f7602cb123d9ba6"
+      }
+    ]
   }
 }
