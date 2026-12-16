@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.27)
+project(OpenUIWX VERSION 0.1.0 LANGUAGES CXX)
+
+include(CTest)
+option(OPENUIWX_NATIVE_SMOKE "Build the wxWidgets display smoke test" ON)
+
+add_library(openuiwx_core STATIC src/core/utf8_stream.cpp)
+add_library(OpenUIWX::Core ALIAS openuiwx_core)
+target_compile_features(openuiwx_core PUBLIC cxx_std_20)
+target_include_directories(openuiwx_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+if(BUILD_TESTING)
+    add_executable(openuiwx_utf8_stream_test tests/core/utf8_stream_test.cpp)
+    target_link_libraries(openuiwx_utf8_stream_test PRIVATE OpenUIWX::Core)
+    add_test(NAME core.utf8_stream COMMAND openuiwx_utf8_stream_test)
+
+    if(OPENUIWX_NATIVE_SMOKE)
+        find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base)
+        add_executable(openuiwx_native_smoke tests/native/smoke.cpp)
+        target_link_libraries(openuiwx_native_smoke PRIVATE wxWidgets::wxWidgets)
+        target_compile_features(openuiwx_native_smoke PRIVATE cxx_std_20)
+        add_test(NAME native.wxwidgets_smoke COMMAND openuiwx_native_smoke)
+        set_tests_properties(native.wxwidgets_smoke PROPERTIES TIMEOUT 15 LABELS native)
+    endif()
+endif()

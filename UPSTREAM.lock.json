@@ -1,0 +1,35 @@
+{
+  "repository": "https://github.com/thesysdev/openui",
+  "commit": "760f25fabadb57c8467f754ab72f43277840d95c",
+  "retrievedOn": "2026-12-16",
+  "languageDocumentVersion": "1.1",
+  "overviewDocumentVersion": "1.0",
+  "libraryAndMessageDocumentVersion": "1.0",
+  "fixtureVersion": "1.0",
+  "fixtureTreeGitSha": "d343b9fe284964d1a787e61bf4607eebca52c13e",
+  "referencePackage": {
+    "name": "@openuidev/lang-core",
+    "version": "1.3.0",
+    "integrity": "sha512-vaCeGPUb5++Vqc4LBf0HlACLH/i5xGwKDFyFr8soFG8Pje45H0NzFQKFfzHHlTFmAL91phOS7Jm/AITvWLUa7Q=="
+  },
+  "standardComponentPackage": {
+    "name": "@openuidev/react-ui",
+    "version": "0.20.6",
+    "integrity": "sha512-kr2O3/9m3RrPvtnNetTbRF0sjeBdQBEExNFXLp3SV5E/zU8Qf9RcP8nLOPtDDkH0cE6QlZY45JaasqTGHLfuXA==",
+    "schemaPath": "schemas/standard.json",
+    "schemaSha256": "e8f76ee52e5abecbbedf852c67765d00de4614f14840826d846f0be4fe186f42",
+    "componentSignatures": 82
+  },
+  "sourceFileSha256": {
+    "LICENSE": "b6bdd2d3d161722fb3f3afc039114cfa9f3236f036e1c98e0853bc3a85f6cd9e",
+    "spec/overview.md": "87fc5f5bc385b8733982b39ef8212a8a4dc40fb91ee6fc7990213355fbaa4e45",
+    "spec/language.md": "0bc19bbcc483143ab8bf142a32e9e65cc022f79ea4b71536c48c0bf7aeafa1b3",
+    "spec/prompt.md": "3e4a34e6a89046aa32027c7d2051341d4cb5285961ccb2be14e6fec3fabc77ac",
+    "pnpm-lock.yaml": "ca74a9bfa252f220dec25d12791d03ae6f251b01aacab32565375fcb795643ac",
+    "spec/fixtures/1.0/library.json": "4ffd45cfc96149ec7112e00a8bd0ed6e29712dc67966f4ce9a52c66f67b75edc",
+    "packages/lang-core/src/__tests__/conformance.test.ts": "61a7e99c042527329881d4278c9e96a9a2fe64377377d784b8053ad2c398915e",
+    "packages/lang-core/src/runtime/renderer/__tests__/conformance.interactions.test.ts": "6ced1d9cfed6298de725db8f9fca627e33c17575fd2ef441c0f70d565cf52768"
+  },
+  "localUpstreamPatches": [],
+  "referenceNpmLockSha256": "95a83f7c6f897185243b283de32efb224591bd1dffe4c45372771c550095acee"
+}
