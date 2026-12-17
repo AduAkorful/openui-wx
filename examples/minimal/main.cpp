@@ -10,6 +10,7 @@
 #include <wx/timer.h>
 #include <wx/uiaction.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <iostream>
@@ -312,10 +313,45 @@ private:
         if (!expect(recovered && batch->replace_document(recovered, source) == UpdateResult::applied,
                     "a new session could not recover from a malformed stream")) return;
 
+        if (!verify_unicode_splits(*batch)) return;
         if (!verify_button_cleanup(*batch)) return;
         if (!verify_tools_and_edits()) return;
 
         end(true, "Passed offline replay, native input and actions, batch parity, cancellation, tool lifecycle and live edits.");
+    }
+
+    bool verify_unicode_splits(RendererPanel& panel) {
+        constexpr std::u8string_view text = u8"café · 漢字 · é · 👩🏽‍💻 · שלום";
+        const std::string_view utf8(reinterpret_cast<const char*>(text.data()), text.size());
+        const std::string source = "root = Stack([label])\nlabel = TextContent(\"" + std::string(utf8) + "\")\n";
+        const auto batch = panel.begin_stream();
+        if (!expect(panel.replace_document(batch, source) == UpdateResult::applied
+                    && panel.diagnostics().empty(), "the Unicode batch baseline failed")) return false;
+        const auto expected = describe(panel);
+        const wxString label = "label:" + wxString::FromUTF8(utf8.data(), utf8.size());
+        if (!expect(std::find(expected.begin(), expected.end(), label) != expected.end(),
+                    "the Unicode batch baseline changed the original label")) return false;
+
+        for (std::size_t cut = 1; cut < source.size(); ++cut) {
+            const std::string_view bytes(source);
+            const auto stream = panel.begin_stream();
+            if (!expect(panel.append_chunk(stream, bytes.substr(0, cut)) == UpdateResult::applied
+                        && panel.append_chunk(stream, bytes.substr(cut)) == UpdateResult::applied
+                        && panel.finish_stream(stream) == UpdateResult::applied
+                        && panel.diagnostics().empty() && describe(panel) == expected,
+                        ("streamed Unicode differed from batch at byte " + std::to_string(cut)).c_str())) return false;
+        }
+
+        const auto stream = panel.begin_stream();
+        for (const char byte : source) {
+            if (!expect(panel.append_chunk(stream, std::string_view(&byte, 1)) == UpdateResult::applied,
+                        "a one-byte Unicode chunk failed")) return false;
+        }
+        if (!expect(panel.finish_stream(stream) == UpdateResult::applied
+                    && panel.diagnostics().empty() && describe(panel) == expected,
+                    "the one-byte stream differed from the Unicode batch")) return false;
+        std::cout << "Passed " << source.size() << " Unicode chunk schedules against batch.\n";
+        return true;
     }
 
     bool verify_button_cleanup(RendererPanel& batch) {

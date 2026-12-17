@@ -1,6 +1,7 @@
 """Run or verify an independent wxPython host using the installed OpenUI SDK."""
 
 import argparse
+from dataclasses import replace
 import gc
 import json
 from pathlib import Path
@@ -139,10 +140,11 @@ def failing_components():
 
 
 class Verification:
-    def __init__(self, frame: ReportFrame, update_result):
+    def __init__(self, frame: ReportFrame, update_result, progress_component):
         self.frame = frame
         self.renderer = frame.renderer
         self.result = update_result
+        self.progress_component = progress_component
         self.phase = self.setup
         self.deadline = time.monotonic() + 12
         self.passed = False
@@ -257,18 +259,37 @@ class Verification:
 
         self.other_frame = wx.Frame(self.frame, title="Second host")
         components, failed_children, update_calls = failing_components()
-        self.other_panel = type(self.renderer)(self.other_frame, native_components=components)
+        progress_controls = []
+
+        def create_progress(parent):
+            control = self.progress_component.create(parent)
+            progress_controls.append(control)
+            return control
+
+        progress_component = replace(self.progress_component, create=create_progress)
+        self.other_panel = type(self.renderer)(
+            self.other_frame, native_components=(progress_component, *components)
+        )
+
         session = self.other_panel.begin_stream()
-        require(self.other_panel.append_chunk(session, report_chunks()[0]) == self.result.APPLIED
+        require(self.other_panel.append_chunk(session, self.frame.chunks[0]) == self.result.APPLIED
                 and self.other_panel.state() == {} and '"Axda"' in json.dumps(self.renderer.state()),
                 "The second panel did not have independent runtime state.")
+        require(len(progress_controls) == 1 and progress_controls[0].gauge.GetValue() == 25,
+                "The second panel omitted its progress widget.")
+        self.cancelled_progress = progress_controls[0]
         require(self.other_panel.cancel_stream(session) == self.result.APPLIED
-                and self.other_panel.append_chunk(session, self.frame.chunks[1]) == self.result.CLOSED,
-                "Cancelling the second preview did not close its stream.")
+                and self.other_panel.append_chunk(session, self.frame.chunks[1]) == self.result.CLOSED
+                and self.other_panel.finish_stream(session) == self.result.CLOSED
+                and self.cancelled_progress.updates == 1,
+                "Cancelling did not stop updates to the mounted progress widget.")
         replacement = self.other_panel.begin_stream()
-        require(self.other_panel.append_chunk(replacement, report_chunks()[0]) == self.result.APPLIED
-                and self.other_panel.append_chunk(session, report_chunks()[1]) == self.result.STALE_SESSION
+        require(self.other_panel.append_chunk(replacement, self.frame.chunks[0]) == self.result.APPLIED
+                and self.other_panel.append_chunk(session, self.frame.chunks[1]) == self.result.STALE_SESSION
                 and self.other_panel.state() == {}, "Restart accepted an old session or retained its form state.")
+        require(len(progress_controls) == 2 and progress_controls[1] is not self.cancelled_progress
+                and progress_controls[1].updates == 1, "Restart did not mount a fresh progress widget.")
+        self.restarted_progress = progress_controls[1]
         faults = self.other_panel.begin_stream()
         first = b"""
 root = Stack([badFactory, badUpdate, healthy])
@@ -301,6 +322,8 @@ healthy = InlineHeader("Still rendering", "Healthy sibling")
     def check_teardown(self) -> None:
         if self.other_frame:
             return
+        require(not self.cancelled_progress and not self.restarted_progress,
+                "Progress widgets survived their retired wxPython sessions.")
         require(self.consumed_destroy, "The host did not intercept the C++ child's destroy event.")
         try:
             self.other_panel.begin_stream()
@@ -333,7 +356,7 @@ def main() -> int:
     app = wx.App(False)
     frame = ReportFrame(RendererPanel, component, args.verify)
     frame.Show()
-    verification = Verification(frame, UpdateResult) if args.verify else None
+    verification = Verification(frame, UpdateResult, component) if args.verify else None
     app.MainLoop()
     if verification is None:
         return 0

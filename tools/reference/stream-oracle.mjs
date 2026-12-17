@@ -69,4 +69,12 @@ for (const entry of readdirSync(streaming, { withFileTypes: true }).sort((a, b) 
   const chunks = JSON.parse(readFileSync(join(streaming, entry.name, "chunks.json"), "utf8"));
   cases[entry.name] = { original: sequence(chunks), scalar: sequence(Array.from(chunks.join(""))) };
 }
+// This project-owned case adds Unicode coverage without changing the pinned corpus.
+const unicode = 'root = Stack([Text(message)])\nmessage = "café · 漢字 · é · 👩🏽‍💻 · שלום"\n';
+const scalars = Array.from(unicode);
+const everySplit = {};
+for (let cut = 1; cut < scalars.length; cut++) {
+  everySplit[`split-${cut}`] = sequence([scalars.slice(0, cut).join(""), scalars.slice(cut).join("")]);
+}
+cases["local-unicode"] = { scalar: sequence(scalars), ...everySplit };
 process.stdout.write(JSON.stringify(cases, null, 2) + "\n");

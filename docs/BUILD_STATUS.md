@@ -79,6 +79,38 @@ The independent note demo verifies refusal, approval, action resumption, stale a
 
 The offline report mounts a Python-defined native wxPython gauge through the installed SDK. Verification checked wrapper identity and visible progress at 25%, 75%, and 100%, skipped an unchanged update, and confirmed native destruction and Python wrapper release on host close. The test also checked that factory and updater failures stay local to their components. [Python native component contract](STREAMING.md#python-native-components)
 
+## M7 Unicode streaming and native lifecycle
+
+The TypeScript oracle comparison passed 704 resolved root states. The independent C++ host passed all 99 Unicode chunk schedules against a batch render. The wxPython report checked that cancellation stops updates to an already mounted gauge, a restart mounts a fresh control, and host close invalidates the native controls. [Conformance results](CONFORMANCE.md)
+
+Clang 21 ASan and UBSan checks passed all 14 CTest entries across the SDK and Workbench (7), independent C++ host (2), and installed-SDK wxPython binding (5) on Ubuntu 26.04.1 x86-64 with wxGTK 3.2.9 under Xvfb. Instrumentation covers the project's C++ targets. The Rust adapter runs its normal test build, and system dependencies use their distro binaries. GUI runs disable LeakSanitizer. The core UTF-8 test also passed with LeakSanitizer enabled.
+
+Use matching distro wxGTK and Phoenix development packages and an x86-64 Clang installation with its shared sanitizer runtime to reproduce the Linux run.
+
+```bash
+asan_libdir="$(clang++ --print-resource-dir)/lib/linux"
+sdk_prefix="$PWD/build/m7-sanitized-sdk"
+flags=(-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
+       "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -shared-libsan -fno-omit-frame-pointer")
+export LD_LIBRARY_PATH="$asan_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export GDK_BACKEND=x11 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1
+export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+
+cmake -S . -B build/m7-sanitized "${flags[@]}" -DCMAKE_INSTALL_PREFIX="$sdk_prefix"
+cmake --build build/m7-sanitized --parallel
+cmake --install build/m7-sanitized
+xvfb-run -a ctest --test-dir build/m7-sanitized --output-on-failure
+
+cmake -S examples/minimal -B build/m7-minimal "${flags[@]}" -DCMAKE_PREFIX_PATH="$sdk_prefix"
+cmake --build build/m7-minimal --parallel
+xvfb-run -a ctest --test-dir build/m7-minimal --output-on-failure
+
+cmake -S bindings/python -B build/m7-python "${flags[@]}" -DCMAKE_PREFIX_PATH="$sdk_prefix"
+cmake --build build/m7-python --parallel
+xvfb-run -a env LD_PRELOAD="$asan_libdir/libclang_rt.asan-x86_64.so" \
+  ctest --test-dir build/m7-python --output-on-failure
+```
+
 ## Open gates
 
 Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
