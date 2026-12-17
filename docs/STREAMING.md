@@ -18,6 +18,16 @@ The panel includes single-line and multiline text input, single and multiple cho
 
 The runtime handles `@Set`, `@Reset`, `@Run` and `@ToAssistant` for the panel's Button. A host event carries its kind, session, revision, widget and statement IDs, action name, parameters, message, form name, form state and optional context. Form state and context are JSON. URL and library-defined action events require explicit host opt-in. The URL path accepts HTTP(S) requests without credentials and leaves consent and opening to the host. The adapter validates supported fields and preserves typed form values before generating an action and rejects submission when a field cannot be represented by the native adapter.
 
+## Host-registered native components
+
+Pass a `NativeComponentRegistry` as the fourth argument to the `RendererPanel` constructor. Each entry names an OpenUI component, declares its positional properties, and supplies a factory and a property update callback. The registry belongs to the panel and is fixed for its lifetime. The runtime rejects duplicate or reserved names and schemas with more than 32 components or 16 properties per component. Properties support strings, finite numbers, and booleans. An omitted optional property arrives as `std::monostate`.
+
+A registered leaf can be the root or appear in a supported container’s content. Required properties must resolve before the widget mounts. The factory creates a new child of the supplied parent on the GUI thread. The renderer owns the child through that parent and reuses it while the component key remains stable. The update callback receives resolved values only when they change. Values are borrowed for the callback. A factory failure displays a fallback and records a `native-component-failed` diagnostic. An update exception disables the instance and records the same diagnostic.
+
+These callbacks are trusted host code. They should keep their widgets alive and avoid reentering the renderer. A registration supplies display properties and a native widget. Writes to runtime bindings and actions from custom widgets are outside this slice.
+
+The Data Inspector shows the contract in use. Its program calls `WxSensorSummary(station, count, temperature)` and `WxHumidityGauge(label, percent?)` with values from an allowlisted local query. The optional humidity percentage is omitted when the selected station has no readings. [Data Inspector](../examples/data-inspector/main.cpp)
+
 ## Developer inspection
 
 Pass `InspectionMode::enabled` when constructing a renderer to access its latest `inspection()` snapshot on the GUI thread. It contains the session and revision, projected components in parent-first order, and the runtime store as JSON. Stable component keys correspond to the renderer's reconciliation keys. The store can contain user-entered values, including scoped form edits, and a host controls how it displays or retains them. The Workbench displays these values in memory.

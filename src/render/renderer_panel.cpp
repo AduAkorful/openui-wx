@@ -57,6 +57,10 @@ struct Widget {
     wxWindow* child_parent = nullptr;
     detail::NativeRows data;
     wxString placeholder;
+    const NativeComponent* native = nullptr;
+    wxWindow* native_child = nullptr;
+    std::optional<std::vector<NativeValue>> native_values;
+    bool native_failed = false;
     std::size_t index = 0;
 };
 
@@ -93,8 +97,8 @@ const char* stream_code(StreamStatus status) {
 
 class RendererPanel::Impl {
 public:
-    Impl(RendererPanel& panel, RendererOptions options, InspectionMode inspection)
-        : panel_(panel), options_(std::move(options)), inspection_mode_(inspection),
+    Impl(RendererPanel& panel, RendererOptions options, InspectionMode inspection, NativeComponentRegistry registry)
+        : panel_(panel), options_(std::move(options)), inspection_mode_(inspection), registry_(std::move(registry)),
           viewport_(new wxScrolledWindow(&panel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                          wxHSCROLL | wxVSCROLL | wxTAB_TRAVERSAL)),
           layout_(new wxBoxSizer(wxVERTICAL)) {
@@ -114,7 +118,7 @@ public:
         diagnostics_.clear();
         inspection_.reset();
         stream_.reset();
-        runtime_.reset(detail::ouwx_runtime_new());
+        runtime_.reset(create_runtime());
         active_ = false;
         if (!runtime_ || generation_ == std::numeric_limits<SessionId>::max()) {
             diagnostics_.push_back({"runtime-initialization-failed", {}});
@@ -261,6 +265,24 @@ public:
     }
 
 private:
+    detail::Session* create_runtime() {
+        std::vector<std::vector<detail::NativePropertySpec>> properties;
+        std::vector<detail::NativeComponentSpec> components;
+        properties.reserve(registry_.size());
+        components.reserve(registry_.size());
+        for (const auto& definition : registry_) {
+            if (!definition.create || !definition.update) return nullptr;
+            auto& specs = properties.emplace_back();
+            specs.reserve(definition.properties.size());
+            for (const auto& property : definition.properties) {
+                specs.push_back({detail::view(property.name), static_cast<std::uint32_t>(property.type),
+                                 property.required});
+            }
+            components.push_back({detail::view(definition.name), specs.data(), specs.size()});
+        }
+        return detail::ouwx_runtime_new(components.data(), components.size());
+    }
+
     UpdateResult check_session(SessionId session) const {
         if (!wxIsMainThread()) {
             return UpdateResult::wrong_thread;
@@ -395,6 +417,31 @@ private:
         case NodeKind::label:
             widget.window = new wxStaticText(parent, wxID_ANY, {});
             break;
+        case NodeKind::native: {
+            const auto component = detail::copy(node.component);
+            const auto definition = std::find_if(registry_.begin(), registry_.end(),
+                [&component](const auto& entry) { return component == entry.name; });
+            auto* mount = new wxPanel(parent);
+            auto* layout = new wxBoxSizer(wxVERTICAL);
+            mount->SetSizer(layout);
+            widget.window = mount;
+            if (definition != registry_.end()) {
+                widget.native = &*definition;
+                try {
+                    widget.native_child = definition->create(mount);
+                } catch (...) {
+                    // The mount owns any children allocated before the factory failed.
+                }
+            }
+            if (!widget.native_child || widget.native_child->GetParent() != mount
+                || mount->GetChildren().GetCount() != 1) {
+                mount->DestroyChildren();
+                widget.native_failed = true;
+                widget.native_child = new wxStaticText(mount, wxID_ANY, "Custom component unavailable");
+            }
+            layout->Add(widget.native_child, 1, wxEXPAND);
+            break;
+        }
         case NodeKind::input: {
             const auto style = node.flags & detail::multiline ? wxTE_MULTILINE : 0;
             auto* input = new wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize, style);
@@ -509,7 +556,8 @@ private:
         }
         const auto statement = display_text(node.statement);
         if (!statement.empty()) {
-            widget.window->SetName("openui:" + statement);
+            auto* named = widget.native_child ? widget.native_child : widget.window;
+            named->SetName("openui:" + statement);
         } else if (node.kind == NodeKind::choice || node.kind == NodeKind::radio) {
             widget.window->SetName(text);
         }
@@ -542,6 +590,30 @@ private:
             }
         }
         return data;
+    }
+
+    void update_native(Widget& widget) {
+        if (!widget.native || widget.native_failed) return;
+        std::vector<NativeValue> values;
+        values.reserve(widget.native->properties.size());
+        for (std::size_t i = 0; i < widget.native->properties.size(); ++i) {
+            const auto value = detail::ouwx_runtime_native_value(runtime_.get(), widget.index, i);
+            switch (static_cast<NativePropertyType>(value.kind)) {
+            case NativePropertyType::string: values.emplace_back(detail::copy(value.text)); break;
+            case NativePropertyType::number: values.emplace_back(value.number); break;
+            case NativePropertyType::boolean: values.emplace_back(value.boolean); break;
+            default: values.emplace_back(std::monostate{}); break;
+            }
+        }
+        if (widget.native_values == values) return;
+        try {
+            widget.native->update(*widget.native_child, values);
+            widget.window->Layout();
+            widget.native_values = std::move(values);
+        } catch (...) {
+            widget.native_failed = true;
+            widget.window->Disable();
+        }
     }
 
     void update(Widget& widget, NodeView node, detail::NativeRows data) {
@@ -653,6 +725,9 @@ private:
             if (code->GetToolTipText() != hint) code->SetToolTip(hint);
             break;
         }
+        case NodeKind::native:
+            update_native(widget);
+            break;
         case NodeKind::separator:
         case NodeKind::notebook:
         case NodeKind::page:
@@ -764,6 +839,12 @@ private:
             const auto diagnostic = detail::ouwx_runtime_diagnostic(runtime_.get(), i);
             diagnostics_.push_back({detail::copy(diagnostic.code), detail::copy(diagnostic.statement)});
         }
+        for (const auto& key : order_) {
+            const auto& widget = widgets_.at(key);
+            if (widget.native_failed) {
+                diagnostics_.push_back({"native-component-failed", detail::copy(views[widget.index].statement)});
+            }
+        }
         ++revision_;
         if (inspection_) {
             std::vector<ComponentInspection> components;
@@ -860,6 +941,7 @@ private:
     RendererPanel& panel_;
     RendererOptions options_;
     InspectionMode inspection_mode_;
+    NativeComponentRegistry registry_;
     std::chrono::steady_clock::time_point clock_start_;
     wxScrolledWindow* viewport_;
     wxBoxSizer* layout_;
@@ -884,7 +966,11 @@ RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options)
     : RendererPanel(parent, std::move(options), InspectionMode::disabled) {}
 
 RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options, InspectionMode inspection)
-    : wxPanel(parent), impl_(std::make_unique<Impl>(*this, std::move(options), inspection)) {}
+    : RendererPanel(parent, std::move(options), inspection, {}) {}
+
+RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options, InspectionMode inspection,
+                             NativeComponentRegistry registry)
+    : wxPanel(parent), impl_(std::make_unique<Impl>(*this, std::move(options), inspection, std::move(registry))) {}
 
 RendererPanel::~RendererPanel() = default;
 

@@ -11,9 +11,11 @@ use openui_lang::{Element, Library, Stream, Value};
 use openui_lang::value::{Plan, Step};
 
 mod catalog;
+mod native;
 mod tools;
 use catalog::*;
 use tools::{Origin, Tools};
+use native::{NativeComponentSpec, NativeValueView};
 
 const SCHEMA: &str = include_str!("../../../schemas/standard.json");
 const NO_PARENT: usize = usize::MAX;
@@ -24,6 +26,7 @@ const ROW: u32 = 2;
 const LABEL: u32 = 3;
 const INPUT: u32 = 4;
 const BUTTON: u32 = 5;
+const NATIVE: u32 = 18;
 
 #[repr(C)]
 #[derive(Default)]
@@ -113,6 +116,7 @@ struct Node {
     aux: i32,
     extent: i32,
     data: Vec<Vec<Cell>>,
+    native_values: Vec<Value>,
     interaction: Interaction,
 }
 
@@ -140,6 +144,7 @@ struct Snapshot {
     nodes: Vec<Node>,
     diagnostics: Vec<(&'static str, String)>,
     blocked_forms: HashSet<Option<String>>,
+    native_names: Arc<HashSet<String>>,
 }
 
 struct HostEvent {
@@ -158,6 +163,7 @@ pub struct Session {
     runtime: Runtime,
     snapshot: Snapshot,
     inspection_json: String,
+    native_names: Arc<HashSet<String>>,
     events: Vec<HostEvent>,
     tools: Tools,
     allowed_actions: HashSet<String>,
@@ -171,6 +177,7 @@ enum EditOutcome {
 }
 
 impl Session {
+    #[cfg(test)]
     fn new() -> Result<Self, ()> {
         let library = Arc::new(Library::from_text(SCHEMA).map_err(|_| ())?);
         Ok(Self::with_library(library))
@@ -185,6 +192,7 @@ impl Session {
             runtime,
             snapshot: Snapshot::default(),
             inspection_json: String::new(),
+            native_names: Arc::default(),
             events: Vec::new(),
             tools: Tools::default(),
             allowed_actions: HashSet::new(),
@@ -353,7 +361,7 @@ impl Session {
 
     fn project(&mut self, events: Vec<(Event, Origin)>) -> Result<(), ()> {
         let (root, problems) = self.runtime.tree();
-        let mut snapshot = Snapshot::default();
+        let mut snapshot = Snapshot { native_names: Arc::clone(&self.native_names), ..Snapshot::default() };
         let parsed = self.runtime.parsed();
         for problem in parsed.errors.iter().chain(&problems) {
             snapshot.diagnostics.push((problem.code, problem.statement_id.clone().unwrap_or_default()));
@@ -531,6 +539,16 @@ impl Snapshot {
                     form: form.map(str::to_owned), plan, unsupported,
                 };
             }
+            _ if self.native_names.contains(&element.name) && matches!(slot, "root" | "children" | "content") => {
+                let definition = runtime.library().component(&element.name).ok_or(())?;
+                if let Some(values) = native::values(element, definition) {
+                    node.kind = NATIVE;
+                    node.native_values = values;
+                } else {
+                    // A streamed component may still have unresolved required properties.
+                    return Ok(());
+                }
+            }
             _ => {
                 node.text = format!("Unsupported component: {}", element.name);
                 self.diagnostics.push(("unsupported-component", node.statement.clone()));
@@ -587,8 +605,16 @@ fn guarded<T: Default>(f: impl FnOnce() -> Result<T, ()>) -> T {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn ouwx_runtime_new() -> *mut Session {
-    guarded(|| Ok(Box::into_raw(Box::new(Session::new()?))))
+pub unsafe extern "C" fn ouwx_runtime_new(
+    components: *const NativeComponentSpec,
+    count: usize,
+) -> *mut Session {
+    guarded(|| {
+        let (library, native_names) = unsafe { native::library(components, count) }?;
+        let mut session = Session::with_library(Arc::new(library));
+        session.native_names = Arc::new(native_names);
+        Ok(Box::into_raw(Box::new(session)))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -702,6 +728,17 @@ pub unsafe extern "C" fn ouwx_runtime_counts(session: *const Session) -> Counts 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_node(session: *const Session, index: usize) -> NodeView {
     guarded(|| Ok(unsafe { session.as_ref() }.ok_or(())?.snapshot.nodes.get(index).ok_or(())?.view()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_native_value(
+    session: *const Session, node: usize, property: usize,
+) -> NativeValueView {
+    guarded(|| {
+        let session = unsafe { session.as_ref() }.ok_or(())?;
+        let value = session.snapshot.nodes.get(node).ok_or(())?.native_values.get(property).ok_or(())?;
+        Ok(NativeValueView::from(value))
+    })
 }
 
 #[unsafe(no_mangle)]

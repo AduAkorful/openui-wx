@@ -40,7 +40,7 @@ if(OPENUIWX_BUILD_RENDERER)
                 --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/Cargo.toml"
                 --target-dir "${cargo_target}"
         DEPENDS src/runtime/Cargo.toml src/runtime/Cargo.lock src/runtime/src/lib.rs
-                src/runtime/src/tools.rs src/runtime/src/catalog.rs src/runtime/vendor/openui-lang/Cargo.toml
+                src/runtime/src/tools.rs src/runtime/src/catalog.rs src/runtime/src/native.rs src/runtime/vendor/openui-lang/Cargo.toml
                 ${runtime_vendor_sources} schemas/standard.json
         COMMENT "Building the pinned OpenUI Lang runtime adapter"
         VERBATIM)

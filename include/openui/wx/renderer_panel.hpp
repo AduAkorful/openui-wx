@@ -9,8 +9,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace openui::wx {
@@ -85,6 +87,29 @@ struct InspectionSnapshot {
 
 enum class InspectionMode { disabled, enabled };
 
+enum class NativePropertyType : std::uint32_t { string = 1, number, boolean };
+
+struct NativeProperty {
+    std::string name;
+    NativePropertyType type;
+    bool required = true;
+};
+
+// Values are in property declaration order. Unset optional values are monostate.
+using NativeValue = std::variant<std::monostate, std::string, double, bool>;
+
+struct NativeComponent {
+    std::string name;
+    std::vector<NativeProperty> properties;
+    // Create a single child of parent. wxWidgets owns it. A null result is reported.
+    std::function<wxWindow*(wxWindow* parent)> create;
+    // Called on the GUI thread when resolved values change. The view is borrowed.
+    // Keep the child alive and avoid reentering the renderer from either callback.
+    std::function<void(wxWindow& child, std::span<const NativeValue> values)> update;
+};
+
+using NativeComponentRegistry = std::vector<NativeComponent>;
+
 struct RendererOptions {
     std::size_t source_byte_limit = 1024 * 1024;
     std::vector<ToolPermission> allowed_tools;
@@ -97,6 +122,8 @@ class OPENUIWX_RENDERER_EXPORT RendererPanel final : public wxPanel {
 public:
     explicit RendererPanel(wxWindow* parent, RendererOptions options = {});
     RendererPanel(wxWindow* parent, RendererOptions options, InspectionMode inspection);
+    RendererPanel(wxWindow* parent, RendererOptions options, InspectionMode inspection,
+                  NativeComponentRegistry registry);
     ~RendererPanel() override;
 
     // Starts a fresh session. Zero indicates initialization failure.

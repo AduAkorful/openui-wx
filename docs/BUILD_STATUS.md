@@ -53,6 +53,12 @@ The optional OpenAI client builds with warnings treated as errors on Linux. Both
 
 On Linux, the Workbench streamed a real OpenRouter response using `openai/gpt-5.4-mini` and rendered a native text input. A second request was cancelled after text started arriving, and the Workbench returned to offline replay. The live smoke check uses the credential from the process environment. The regular GUI suite uses loopback fixtures to exercise both provider selections with separate test keys. [Provider setup](../README.md#generate-live-with-openai-or-openrouter)
 
+## M4 native registry and Data Inspector verification
+
+The installed-SDK Data Inspector passed five consecutive runs on Linux under Xvfb. Its two registered native components used values computed by a local, read-only query. The test checked station changes, retention of the selected station and both widget instances across a view change, computed comparison rows, isolation from a standard-only panel, and cleanup after a failing factory. The socket trace recorded no IPv4 or IPv6 connection or `sendto` attempt.
+
+All four SDK CTest entries, both existing installed-host tests, both Workbench tests against the updated library, and the 18 adapter tests passed. The adapter checks included 422 streamed-root comparisons against TypeScript. [Registry contract](STREAMING.md#host-registered-native-components) · [Run the Data Inspector](../README.md#run-the-data-inspector)
+
 ## Open gates
 
-Remaining component coverage, direct OpenAI verification and local source editing, the custom component registry and Data Inspector integration, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, direct OpenAI verification and local source editing, custom widget runtime writes, Data Inspector pagination and export, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

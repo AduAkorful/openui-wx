@@ -24,7 +24,7 @@ inline std::string copy(Text text) {
 
 enum class NodeKind : std::uint32_t {
     column = 1, row, label, input, button, choice, radio, check, separator,
-    table, notebook, page, chart, slider, date, accordion_page, code
+    table, notebook, page, chart, slider, date, accordion_page, code, native
 };
 
 constexpr std::uint32_t multiline = 1;
@@ -46,6 +46,25 @@ struct NodeView {
     std::int32_t aux;
     std::int32_t extent;
     std::size_t rows;
+};
+
+struct NativePropertySpec {
+    Text name;
+    std::uint32_t kind;
+    bool required;
+};
+
+struct NativeComponentSpec {
+    Text name;
+    const NativePropertySpec* properties;
+    std::size_t count;
+};
+
+struct NativeValueView {
+    Text text;
+    double number;
+    std::uint32_t kind;
+    bool boolean;
 };
 
 struct CellView {
@@ -86,7 +105,7 @@ struct ToolView {
 
 // Views are borrowed until the next mutation, and the caller owns the session.
 extern "C" {
-Session* ouwx_runtime_new();
+Session* ouwx_runtime_new(const NativeComponentSpec* components, std::size_t count);
 void ouwx_runtime_drop(Session* session);
 bool ouwx_runtime_ingest(Session* session, Text source, IngestMode mode);
 std::uint32_t ouwx_runtime_edit(Session* session, Text patch, std::size_t byte_limit);
@@ -96,6 +115,7 @@ bool ouwx_runtime_click(Session* session, std::size_t index);
 Counts ouwx_runtime_counts(const Session* session);
 NodeView ouwx_runtime_node(const Session* session, std::size_t index);
 Text ouwx_runtime_state(Session* session);
+NativeValueView ouwx_runtime_native_value(const Session* session, std::size_t node, std::size_t property);
 std::size_t ouwx_runtime_columns(const Session* session, std::size_t index, std::size_t row);
 CellView ouwx_runtime_cell(const Session* session, std::size_t index, std::size_t row, std::size_t column);
 DiagnosticView ouwx_runtime_diagnostic(const Session* session, std::size_t index);

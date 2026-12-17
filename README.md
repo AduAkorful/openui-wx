@@ -74,6 +74,19 @@ With `BUILD_TESTING=ON` in the independent host, run `build/minimal/openuiwx_cat
 
 Run `GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/minimal --output-on-failure` for the automated verification. On an X11 desktop, use `ctest --test-dir build/minimal --output-on-failure` to test on the active display. The automated test uses native keyboard and mouse input, so an isolated Xvfb display is preferable.
 
+## Run the Data Inspector
+
+The independent Data Inspector host demonstrates two registered wxWidgets controls and an offline, read-only sensor query. Load the bundled dataset or open a CSV with the header `station,temperature,humidity` and rows for North or South stations. The station filter drives the custom summary and humidity gauge. **View → Compare stations** adds a computed table and chart.
+
+Build the example against the installed SDK.
+
+```sh
+cmake -S examples/data-inspector -B build/data-inspector -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/data-inspector --parallel
+build/data-inspector/openuiwx_data_inspector
+GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/data-inspector --output-on-failure
+```
+
 For a transport-only build, configure with `-DOPENUIWX_BUILD_RENDERER=OFF -DOPENUIWX_NATIVE_SMOKE=OFF`.
 
 See [build status](docs/BUILD_STATUS.md), [streaming behavior](docs/STREAMING.md), [component coverage](docs/COMPONENT_COVERAGE.md), [conformance](docs/CONFORMANCE.md), and [upstream provenance](docs/UPSTREAM.md) for results, limitations and version pins.
