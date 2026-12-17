@@ -88,6 +88,8 @@ The factory and updater run on the wx GUI thread. The factory receives a borrowe
 
 The updater receives the original Python control and a tuple of properties in declaration order. Values arrive as `str`, `float`, `bool`, or `None` for an omitted optional property. The renderer updates the control after creation and whenever those values change. A callback exception records `native-component-failed` for that instance. The renderer uses a placeholder for a failed factory and disables controls whose update failed. [Offline report example](../examples/wxpython/report.py)
 
+On Linux wxGTK, call `openui_wx.set_accessible_name(widget, name)` on the GUI thread to label a custom control for assistive technology. Use a stable name when the widget already exposes a changing value through its native role. The offline report names its progress bar **Report data** and leaves the percentages to the native value interface. [Linux accessibility verification](ACCESSIBILITY.md)
+
 ## Workbench replay file format
 
 Version 1 uses an eight-byte signature, `OUWXTR1` followed by a line feed. Two little-endian unsigned 64-bit words follow, the original renderer session ID and event count. The format covers source transport and stores raw bytes without redaction. The payload consists of source bytes delivered to the renderer. Sensitive material present in generated or drafted source is stored verbatim. Use the separate JSON Lines summary for metadata-only sharing.

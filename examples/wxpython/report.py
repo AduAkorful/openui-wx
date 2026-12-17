@@ -34,6 +34,7 @@ class ReportProgress(wx.Panel):
         self.label = wx.StaticText(self)
         self.gauge = wx.Gauge(self, range=100)
         self.updates = 0
+        self.progress_label = None
         layout = wx.BoxSizer(wx.VERTICAL)
         layout.Add(self.label, flag=wx.BOTTOM, border=4)
         layout.Add(self.gauge, flag=wx.EXPAND)
@@ -43,6 +44,11 @@ class ReportProgress(wx.Panel):
         label, percent = values
         progress = int(max(0, min(100, percent)))
         self.label.SetLabelText(f"{label} · {progress}%")
+        if self.progress_label != label:
+            from openui_wx import set_accessible_name
+
+            set_accessible_name(self.gauge, label)
+            self.progress_label = label
         self.gauge.SetValue(progress)
         self.updates += 1
 
@@ -66,7 +72,7 @@ class ReportFrame(wx.Frame):
         self.advance.Bind(wx.EVT_BUTTON, self.next_chunk)
         self.SetAcceleratorTable(wx.AcceleratorTable([(wx.ACCEL_NORMAL, wx.WXK_F6, self.advance.GetId())]))
         self.Bind(wx.EVT_MENU, self.next_chunk, id=self.advance.GetId())
-        restart = wx.Button(controls, label="Restart")
+        restart = self.restart_button = wx.Button(controls, label="Restart")
         restart.Bind(wx.EVT_BUTTON, self.restart)
         buttons.Add(self.advance, flag=wx.RIGHT, border=8)
         buttons.Add(restart)
@@ -191,7 +197,19 @@ class Verification:
         worker.join()
         require(thread_errors and "GUI thread" in thread_errors[0], "The bridge accepted a worker-thread operation.")
         self.field.Bind(wx.EVT_TEXT, self.observe_edit)
-        self.field.SetFocus()
+        self.frame.advance.SetFocus()
+        self.phase = self.focus_restart
+
+    def focus_restart(self) -> None:
+        if wx.Window.FindFocus() is not self.frame.advance:
+            return
+        require(self.simulator.Char(wx.WXK_TAB), "Could not Tab from Next chunk.")
+        self.phase = self.focus_name
+
+    def focus_name(self) -> None:
+        if wx.Window.FindFocus() is not self.frame.restart_button:
+            return
+        require(self.simulator.Char(wx.WXK_TAB), "Could not Tab from Restart to the rendered form.")
         self.phase = self.type_name
 
     def on_progress_destroy(self, event: wx.WindowDestroyEvent) -> None:
@@ -221,7 +239,13 @@ class Verification:
     def insert_banner(self) -> None:
         if self.field.GetValue() != "Ada" or '"Ada"' not in json.dumps(self.renderer.state()):
             return
-        self.field.SetInsertionPoint(1)
+        require(self.simulator.Char(wx.WXK_HOME) and self.simulator.Char(wx.WXK_RIGHT),
+                "Could not move the caret with the keyboard.")
+        self.phase = self.step_banner
+
+    def step_banner(self) -> None:
+        if self.field.GetInsertionPoint() != 1:
+            return
         gc.collect()
         require(self.progress() is not None, "The native child lost its Python wrapper between updates.")
         require(self.simulator.Char(wx.WXK_F6), "Could not advance the report with F6.")
@@ -240,18 +264,38 @@ class Verification:
         if self.field.GetValue() != "Axda" or '"Axda"' not in json.dumps(self.renderer.state()):
             return
         require(self.edits > 0 and self.preserved("Axda", 2), "Native edits did not reach both the host and runtime.")
-        self.frame.next_chunk()
+        require(self.simulator.Char(wx.WXK_F6), "Could not advance to the chart.")
+        self.phase = self.advance_chart
+
+    def advance_chart(self) -> None:
+        if self.frame.position < 3:
+            return
         self.check_progress(75, 2)
-        self.frame.next_chunk()
+        require(self.preserved("Axda", 2), "The third chunk changed the native form.")
+        require(self.simulator.Char(wx.WXK_F6), "Could not finish the replay from the form.")
+        self.phase = self.focus_submit
+
+    def focus_submit(self) -> None:
+        if self.frame.position < 4:
+            return
         self.check_progress(100, 3)
         require(self.find("openui:chart") and self.preserved("Axda", 2),
                 "Finishing the report changed the native form or omitted the chart.")
         button = self.find("openui:send")
         require(isinstance(button, wx.Button), "The submit control is missing.")
-        press = wx.CommandEvent(wx.EVT_BUTTON.typeId, button.GetId())
-        press.SetEventObject(button)
-        button.GetEventHandler().ProcessEvent(press)
+        require(self.simulator.Char(wx.WXK_TAB), "Could not Tab from the text field.")
+        self.phase = self.submit
+
+    def submit(self) -> None:
+        if wx.Window.FindFocus() is not self.find("openui:send"):
+            return
+        require(self.simulator.Char(wx.WXK_SPACE), "Could not activate the submit button.")
+        self.phase = self.verify_action
+
+    def verify_action(self) -> None:
         action = self.renderer.take_action()
+        if action is None:
+            return
         require(action and action["session"] == self.frame.session and action["form_name"] == "report"
                 and '"Axda"' in action["form_json"] and self.renderer.take_action() is None,
                 "The native action did not deliver the edited form to Python.")

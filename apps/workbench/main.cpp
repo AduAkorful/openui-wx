@@ -8,6 +8,7 @@
 
 #endif
 
+#include <wx/accel.h>
 #include <wx/app.h>
 #ifdef OPENUIWX_WORKBENCH_VERIFY
 #include <wx/evtloop.h>
@@ -470,6 +471,11 @@ public:
 
         play_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { toggle_playback(); });
         step_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { advance(); });
+        const wxAcceleratorEntry step_key(wxACCEL_NORMAL, WXK_F6, step_->GetId());
+        SetAcceleratorTable(wxAcceleratorTable(1, &step_key));
+        Bind(wxEVT_MENU, [this](wxCommandEvent&) {
+            if (step_->IsEnabled()) advance();
+        }, step_->GetId());
         stop_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { stop_local(); });
         restart->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { restart_replay(false); });
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {

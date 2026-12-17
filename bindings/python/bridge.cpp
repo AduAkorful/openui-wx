@@ -2,6 +2,7 @@
 #include <Python.h>
 
 #include "openui/wx/renderer_panel.hpp"
+#include "../../src/render/gtk_accessibility.hpp"
 
 #ifndef __WXGTK__
 #error The wxPython embedding proof requires wxGTK.
@@ -490,7 +491,34 @@ int verify_wx_build(PyObject*) {
     return wxPyGetAPIPtr() ? 0 : -1;
 }
 
+PyObject* set_accessible_name(PyObject*, PyObject* args) {
+    if (!on_gui_thread()) return nullptr;
+    PyObject* wrapped;
+    const char* name;
+    Py_ssize_t size;
+    if (!PyArg_ParseTuple(args, "Os#", &wrapped, &name, &size)) return nullptr;
+    void* pointer = nullptr;
+    if (!wxPyConvertWrappedPtr(wrapped, &pointer, "wxWindow") || !pointer) {
+        if (!PyErr_Occurred()) PyErr_SetString(PyExc_TypeError, "Expected a live wx.Window.");
+        return nullptr;
+    }
+    if (std::string_view(name, static_cast<std::size_t>(size)).find('\0') != std::string_view::npos) {
+        PyErr_SetString(PyExc_ValueError, "An accessible name cannot contain a NUL character.");
+        return nullptr;
+    }
+    return guarded([&]() -> PyObject* {
+#if defined(__WXGTK3__)
+        auto* window = static_cast<wxWindow*>(pointer);
+        return PyBool_FromLong(!window->IsBeingDeleted() && openui::wx::detail::set_gtk_accessible_name(
+            window->GetConnectWidget(), wxString::FromUTF8(name, static_cast<std::size_t>(size))));
+#else
+        Py_RETURN_FALSE;
+#endif
+    });
+}
+
 PyMethodDef methods[] = {
+    {"set_accessible_name", set_accessible_name, METH_VARARGS, nullptr},
     {"attach", attach, METH_VARARGS, nullptr},
     {"begin", begin, METH_O, nullptr},
     {"append", append, METH_VARARGS, nullptr},

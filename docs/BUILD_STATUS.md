@@ -27,7 +27,7 @@ December 17, 2026. M0 established the build baseline in `79679e5`. M1 delivered 
 | Independent installed host `ctest --repeat until-fail:5` | 5/5 runs passed. Real keyboard input preserves the same control, focus and caret as the forward reference resolves. The mouse click delivers the edited value in the typed host action. Batch parity, worker-thread rejection, self-removing button dispatch, cancellation, stale chunks and recovery are asserted |
 | Installed host traced with `strace -f -e trace=connect,sendto` under Xvfb | The verification completed without IPv4 or IPv6 `connect` or `sendto` calls |
 
-wxWidgets and Xvfb were extracted from Ubuntu packages into a temporary prefix for the Linux checks. A virtual display test confirms toolkit initialization and widget creation. The independent host exercises keyboard and focus behavior on Linux. Assistive technology verification is open. Upstream and Rust candidate totals are separate from OpenUI WX's tests.
+wxWidgets and Xvfb were extracted from Ubuntu packages into a temporary prefix for the Linux checks. A virtual display test confirms toolkit initialization and widget creation. The independent host exercises keyboard and focus behavior on Linux. Later checks inspect the report form and progress bar through Linux AT-SPI. Upstream and Rust candidate totals are separate from OpenUI WX's tests.
 
 ## M2 verification
 
@@ -110,6 +110,10 @@ cmake --build build/m7-python --parallel
 xvfb-run -a env LD_PRELOAD="$asan_libdir/libclang_rt.asan-x86_64.so" \
   ctest --test-dir build/m7-python --output-on-failure
 ```
+
+## M7 Linux keyboard and AT-SPI
+
+Native keyboard tests step the offline stream with F6 and submit the edited report with Tab and Space. The AT-SPI probe confirmed the Name field and Submit report button in both hosts, kept focus on the field across banner insertion, and read 25%, 75%, and 100% from the same wxPython progress bar. [Verification scope and commands](ACCESSIBILITY.md)
 
 ## Open gates
 

@@ -59,15 +59,18 @@ public:
         switch (phase_) {
         case Phase::setup: setup(); break;
         case Phase::first_edit: first_edit(); break;
+        case Phase::banner: banner(); break;
         case Phase::second_edit: second_edit(); break;
         case Phase::finish: finish(); break;
+        case Phase::submit: submit(); break;
+        case Phase::submitted: submitted(); break;
         }
     }
 
     wxTimer timer;
 
 private:
-    enum class Phase { setup, first_edit, second_edit, finish };
+    enum class Phase { setup, first_edit, banner, second_edit, finish, submit, submitted };
 
     bool expect(bool condition, const char* message) {
         if (condition) return true;
@@ -77,6 +80,7 @@ private:
 
     void complete(int code, const char* message) {
         timer.Stop();
+        if (renderer_ && phase_ == Phase::submitted) renderer_->set_action_handler({});
         (code ? std::cerr : std::cout) << message << '\n';
         finish_workbench_verification(frame_, code);
     }
@@ -121,7 +125,12 @@ private:
         }
         if (input_->GetValue() != "Ada" || !state_->GetValue().Contains("\"Ada\"")) return;
         input_->SetInsertionPoint(1);
-        press(*step_);
+        if (!expect(simulator_.Char(WXK_F6), "could not step the replay from the keyboard")) return;
+        phase_ = Phase::banner;
+    }
+
+    void banner() {
+        if (!source_->GetValue().Contains("Summary ready")) return;
         if (!expect(preserved("Ada", 1) && source_->GetValue().Contains("Summary ready")
                         && find_item(*tree_, tree_->GetRootItem(), "Callout  banner").IsOk()
                         && details_->GetValue().BeforeLast('\n') == instance_details_,
@@ -152,21 +161,29 @@ private:
                     "finishing replay changed focus or produced inconsistent inspectors")) return;
 
         if (save_trace_ && !expect(save_trace_(), "Could not record and export the opted-in text and caret.")) return;
+        if (!expect(simulator_.Char(WXK_TAB), "could not Tab from the rendered text field")) return;
+        phase_ = Phase::submit;
+    }
+
+    void submit() {
         auto* send = named<wxButton>(frame_, "openui:send");
         if (!expect(send, "the scoped form action is missing")) return;
-        bool submitted = false;
-        const auto session = inspection->session;
-        renderer_->set_action_handler([&submitted, session](const auto& action) {
-            submitted = action.session == session && action.form_name == "report"
+        if (wxWindow::FindFocus() != send) return;
+        submitted_session_ = renderer_->inspection()->session;
+        renderer_->set_action_handler([this](const auto& action) {
+            submitted_ = action.session == submitted_session_ && action.form_name == "report"
                 && action.form_json.find("Axda") != std::string::npos;
         });
-        press(*send);
-        renderer_->set_action_handler({});
-        if (!expect(submitted, "the form action did not include the native edit")) return;
+        phase_ = Phase::submitted;
+        expect(simulator_.Char(WXK_SPACE), "could not activate the focused form button");
+    }
 
+    void submitted() {
+        if (!submitted_) return;
+        renderer_->set_action_handler({});
         press(*restart_);
-        inspection = renderer_->inspection();
-        if (!expect(inspection && inspection->session != session
+        const auto* inspection = renderer_->inspection();
+        if (!expect(inspection && inspection->session != submitted_session_
                         && state_->GetValue() == "{}" && !source_->GetValue().Contains("sales = Series")
                         && !find_item(*tree_, tree_->GetRootItem(), "BarChart  chart").IsOk(),
                     "restarting replay retained the previous session's inspected data")) return;
@@ -194,6 +211,8 @@ private:
     wxButton* play_ = nullptr;
     wxButton* restart_ = nullptr;
     wxString instance_details_;
+    openui::wx::SessionId submitted_session_ = 0;
+    bool submitted_ = false;
     bool typed_ = false;
 };
 

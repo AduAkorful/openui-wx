@@ -3,6 +3,7 @@
 #include "openui/wx/utf8_stream.hpp"
 #include "runtime_ffi.hpp"
 #include "catalog_controls.hpp"
+#include "gtk_accessibility.hpp"
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -65,6 +66,9 @@ struct Widget {
     wxWindow* child_parent = nullptr;
     detail::NativeRows data;
     wxString placeholder;
+#if defined(__linux__) && defined(__WXGTK3__)
+    wxString accessible_name;
+#endif
     const NativeComponent* native = nullptr;
     wxWeakRef<wxWindow> native_child;
     std::optional<std::vector<NativeValue>> native_values;
@@ -970,6 +974,23 @@ private:
             auto& widget = it->second;
             widget.index = index;
             bool changed = update(widget, node, std::move(data));
+#if defined(__linux__) && defined(__WXGTK3__)
+            if (node.kind == NodeKind::input) {
+                auto name = display_text(node.hint);
+                if (node.parent != no_parent) {
+                    const auto form = views[node.parent];
+                    if (detail::copy(form.component) == "FormControl" && form.text.size) {
+                        name = display_text(form.text);
+                    }
+                }
+                if (widget.accessible_name != name) {
+                    auto* input = static_cast<wxTextCtrl*>(widget.window);
+                    if (detail::set_gtk_accessible_name(input->GetConnectWidget(), name)) {
+                        widget.accessible_name = std::move(name);
+                    }
+                }
+            }
+#endif
             bool moved = false;
 
             if (book_owner) {

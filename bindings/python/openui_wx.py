@@ -249,6 +249,13 @@ class _Tools:
                 dialog.Destroy()
 
 
+def set_accessible_name(widget: wx.Window, name: str) -> bool:
+    """Name a native control on the GUI thread, returning whether wxGTK applied it."""
+    if not isinstance(widget, wx.Window) or not widget:
+        raise TypeError("Expected a live wx.Window.")
+    return _native.set_accessible_name(widget, name)
+
+
 class RendererPanel(wx.Panel):
     """wxPython container for the SDK renderer, owned by the wx window tree.
 

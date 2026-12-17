@@ -12,7 +12,7 @@ cmake --build build/dev-linux --target openuiwx_workbench --parallel
 build/dev-linux/apps/workbench/openuiwx_workbench
 ```
 
-Start typing in **Name** while the sample is playing. **Pause** and **Step** let you control when each chunk arrives. **Restart replay** starts a fresh session and clears the current form edits. The **Source** tab shows received lines and diagnostics, **Components** shows the projected tree and stable instance IDs, and **State** shows the runtime store as you edit the form.
+Start typing in **Name** while the sample is playing. **Pause** and **Step** let you control when each chunk arrives. Press **F6** to step while the preview keeps keyboard focus. **Restart replay** starts a fresh session and clears the current form edits. The **Source** tab shows received lines and diagnostics, **Components** shows the projected tree and stable instance IDs, and **State** shows the runtime store as you edit the form.
 
 Open **Local Source** to edit or paste OpenUI Lang. **Run** renders the draft in one pass. **Stream** sends a snapshot of the draft in chunks of 1 to 65,536 UTF-8 bytes, according to **Bytes per chunk**. Use **Pause** and **Step** to inspect an intermediate preview, or **Stop local stream** to retain it with disabled controls. The editor keeps the draft when a run fails or when you switch to offline replay. Use **Source** to inspect the received text and diagnostics.
 
