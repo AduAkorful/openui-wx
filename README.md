@@ -35,9 +35,11 @@ After the session ends, choose **Replay**. **Play events** follows the recorded 
 
 When replay diverges, choose **First difference** to seek to the first failing event and open the **Differences** tab. It shows the affected source byte range and a bounded chunk preview, plus the expected and replayed results, component types and parent indexes, and diagnostic codes. An asterisk marks a differing row. Older replay files provide expected counts and fingerprints.
 
+Choose **Export failing prefix** on the Differences tab to save events 1 through the first observed mismatch. Review the included source chunks and typed values page by page before exporting a non-sensitive prefix. After saving, the Differences tab displays a copyable `--check-trace` command for that file.
+
 **Export summary** saves a local JSON Lines file with timestamps relative to session start, revisions, event results, and counts. The summary excludes source, entered text, control IDs, caret positions, and runtime state.
 
-For a non-sensitive capture, **Export replay file** saves the original source bytes and any opted-in text-field values after you review what the file contains. Password controls are excluded from text capture. **Open replay file** validates the file and starts an offline replay in a fresh native renderer. A complete capture can include a cancellation or renderer failure. Captures with dropped events are eligible for summary export only.
+For a non-sensitive capture, **Export replay file** saves the original source bytes and any opted-in text-field values after you review what the file contains. Password controls are excluded from text capture. **Open replay file** validates the file and starts an offline replay in a fresh native renderer. A complete capture can include a cancellation or renderer failure. Full replay export requires a capture without dropped events. An intact earlier prefix can still be exported through its first mismatch.
 
 Run `openuiwx_workbench --check-trace PATH` to replay a file in a fresh process and check every event. It exits with `0` for a match, `1` for a divergence, and `2` when the file cannot be read or replayed. On divergence it writes a JSON object to stderr with the first failing event and its expected and replayed results, counts, and fingerprints. The command uses the native renderer, so it needs a graphical session or Xvfb on Linux.
 

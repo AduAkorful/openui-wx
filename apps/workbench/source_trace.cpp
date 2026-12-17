@@ -25,6 +25,8 @@ constexpr std::size_t boundary_detail_limit = 4096;
 constexpr std::string_view source_magic = "OUWXTR1\n";
 constexpr std::string_view input_magic = "OUWXTR2\n";
 constexpr std::string_view details_magic = "OUWXTR3\n";
+constexpr std::uint64_t text_input_flag = 1;
+constexpr std::uint64_t prefix_flag = 2;
 constexpr std::size_t source_fields = 9;
 constexpr std::size_t input_fields = 3;
 constexpr std::size_t detail_fields = 3;
@@ -238,6 +240,7 @@ std::uint64_t state_fingerprint(const wx::RendererPanel& renderer) {
 
 void SourceTrace::start(const wx::RendererPanel& renderer, bool includes_text_input) {
     includes_text_input_ = includes_text_input;
+    is_prefix_ = false;
     events_.clear();
     session_ = renderer.inspection() ? renderer.inspection()->session : 0;
     bytes_ = 0;
@@ -273,7 +276,8 @@ std::string SourceTrace::summary_jsonl() const {
     json << R"({"format":"openui-wx-trace","version":1,"completeness":"summary","replayable":false,)"
          << R"("clock":"relative_monotonic_ms","scope":")"
          << (includes_text_input_ ? "source_and_text_input" : "source_transport")
-         << R"(","source_included":false,"dropped":)" << dropped_ << "}\n";
+         << R"(","source_included":false,"prefix":)" << (is_prefix_ ? "true" : "false")
+         << R"(,"dropped":)" << dropped_ << "}\n";
     for (std::size_t i = 0; i < events_.size(); ++i) {
         const auto& event = events_[i];
         json << "{\"seq\":" << i + 1 << ",\"session\":" << session_ << ",\"revision\":" << event.revision
@@ -286,16 +290,26 @@ std::string SourceTrace::summary_jsonl() const {
 }
 
 bool SourceTrace::can_export_replay() const {
-    return session_ && !dropped_ && events_.size() >= 2 && terminal(events_.back().kind, events_.back().result);
+    return session_ && !dropped_ && !events_.empty() &&
+        (is_prefix_ || (events_.size() >= 2 && terminal(events_.back().kind, events_.back().result)));
 }
 
 bool SourceTrace::write_replay(const wxString& path) const {
-    if (!can_export_replay()) return false;
+    return can_export_replay() && write_events(path, events_.size(), is_prefix_);
+}
+
+bool SourceTrace::write_failing_prefix(const wxString& path, std::size_t last_event) const {
+    return session_ && last_event > 0 && last_event <= events_.size() &&
+        write_events(path, last_event, true);
+}
+
+bool SourceTrace::write_events(const wxString& path, std::size_t count, bool prefix) const {
+    const auto flags = (includes_text_input_ ? text_input_flag : 0) | (prefix ? prefix_flag : 0);
     wxTempFile file(path);
     if (!file.IsOpened() || !write_payload(file, details_magic) ||
-        !write_words(file, std::array<std::uint64_t, 3>{session_, events_.size(), includes_text_input_})) return false;
+        !write_words(file, std::array<std::uint64_t, 3>{session_, count, flags})) return false;
 
-    for (std::size_t i = 0; i < events_.size(); ++i) {
+    for (std::size_t i = 0; i < count; ++i) {
         const auto& event = events_[i];
         const auto kind = std::ranges::find(kinds, event.kind) - kinds.begin();
         const auto result = std::ranges::find(results, event.result) - results.begin();
@@ -335,14 +349,19 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
     std::array<std::uint64_t, 2> header;
     if (!read_words(file, header)) return std::nullopt;
     const auto [session, count] = header;
-    if (!session || count < 2 || count > event_limit) return std::nullopt;
-    std::array<std::uint64_t, 1> flags{signature == input_magic};
-    if (includes_details && (!read_words(file, flags) || flags.front() > 1)) return std::nullopt;
-    const bool includes_text = flags.front() != 0;
+    if (!session || count == 0 || count > event_limit) return std::nullopt;
+    std::array<std::uint64_t, 1> flags{signature == input_magic ? text_input_flag : 0};
+    if (includes_details && (!read_words(file, flags) || (flags.front() & ~(text_input_flag | prefix_flag)))) {
+        return std::nullopt;
+    }
+    const bool includes_text = (flags.front() & text_input_flag) != 0;
+    const bool is_prefix = (flags.front() & prefix_flag) != 0;
+    if (!is_prefix && count < 2) return std::nullopt;
 
     SourceTrace trace;
     trace.session_ = session;
     trace.includes_text_input_ = includes_text;
+    trace.is_prefix_ = is_prefix;
     trace.events_.reserve(static_cast<std::size_t>(count));
     for (std::uint64_t i = 0; i < count; ++i) {
         std::array<std::uint64_t, source_fields> fields;
@@ -360,7 +379,10 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
         const auto result = results[result_id];
         if (key_size > byte_limit - trace.bytes_ - size ||
             !valid_input_fields(includes_text, kind, result, key_size, size, caret)) return std::nullopt;
-        if ((kind == TraceKind::begin) != (i == 0) || terminal(kind, result) != (i + 1 == count) ||
+        const bool last = i + 1 == count;
+        const bool ends_session = terminal(kind, result);
+        if ((kind == TraceKind::begin) != (i == 0) || (i == 0 && result != UpdateResult::applied) ||
+            (ends_session && !last) || (last && !is_prefix && !ends_session) ||
             (size && kind != TraceKind::append && kind != TraceKind::batch && !edit) ||
             (kind == TraceKind::batch && i != 1)) return std::nullopt;
         if (!trace.events_.empty() && (elapsed < trace.events_.back().elapsed_ms ||

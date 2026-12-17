@@ -14,6 +14,7 @@
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
+#include <wx/dialog.h>
 #include <wx/file.h>
 #include <wx/filedlg.h>
 #include <wx/listbox.h>
@@ -24,6 +25,7 @@
 #include <wx/splitter.h>
 #include <wx/spinctrl.h>
 #include <wx/stattext.h>
+#include <wx/stdpaths.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
 #include <wx/treectrl.h>
@@ -199,11 +201,12 @@ bool has_source_bytes(TraceKind kind) {
     return kind == TraceKind::append || kind == TraceKind::batch;
 }
 
-wxString trace_source_excerpt(std::string_view bytes) {
-    constexpr std::size_t preview_limit = 512;
+constexpr std::size_t trace_preview_bytes = 512;
+
+wxString escaped_trace_bytes(std::string_view bytes) {
     constexpr std::string_view hex = "0123456789abcdef";
     std::string excerpt;
-    for (const unsigned char byte : bytes.substr(0, preview_limit)) {
+    for (const unsigned char byte : bytes) {
         if (byte == '\n' || byte == '\t' || (byte >= 32 && byte <= 126 && byte != '\\')) {
             excerpt.push_back(static_cast<char>(byte));
         } else {
@@ -212,8 +215,33 @@ wxString trace_source_excerpt(std::string_view bytes) {
             excerpt.push_back(hex[byte & 15]);
         }
     }
-    if (bytes.size() > preview_limit) excerpt += "\n…";
     return display(excerpt);
+}
+
+wxString trace_source_excerpt(std::string_view bytes) {
+    auto excerpt = escaped_trace_bytes(bytes.substr(0, trace_preview_bytes));
+    if (bytes.size() > trace_preview_bytes) excerpt += display("\n…");
+    return excerpt;
+}
+
+wxString trace_check_command(const wxString& path) {
+    const auto quote = [](wxString argument) {
+#ifdef __WXMSW__
+        // PowerShell treats U+2018 through U+201B as single quotation marks.
+        for (const auto quote : {"'", "‘", "’", "‚", "‛"}) {
+            const auto character = display(quote);
+            argument.Replace(character, character + character);
+        }
+#else
+        argument.Replace("'", "'\\''");
+#endif
+        return "'" + argument + "'";
+    };
+    auto command = quote(wxStandardPaths::Get().GetExecutablePath()) + " --check-trace " + quote(path);
+#ifdef __WXMSW__
+    command.Prepend("& ");
+#endif
+    return command;
 }
 
 wxString trace_comparison_side(UpdateResult result, const Structure& structure,
@@ -447,8 +475,8 @@ public:
     }
 
 #ifdef OPENUIWX_WORKBENCH_VERIFY
-    void verify_trace_difference(const wxString& path) {
-        if (!load_replay_file(path)) {
+    void verify_trace_difference(const wxString& path, const wxString& prefix_path) {
+        if (!load_replay_file(path) || trace_.events().size() < 2) {
             finish_workbench_verification(*this, 1);
             return;
         }
@@ -477,8 +505,41 @@ public:
                   trace_expected_->GetValue().Contains("* 0  InlineHeader") &&
                   trace_replayed_->GetValue().Contains("Components (0)") &&
                   trace_replayed_->GetValue().Contains("* unknown-component"));
-        if (!details_match) std::cerr << "The difference inspector did not show the first differing event.\n";
-        finish_workbench_verification(*this, details_match ? 0 : 1);
+        if (!details_match) {
+            std::cerr << "The difference inspector did not show the first differing event.\n";
+            finish_workbench_verification(*this, 1);
+            return;
+        }
+        if (!prefix_path.empty()) {
+            if (!trace_export_prefix_->IsEnabled() || !save_failing_prefix(prefix_path, first_trace_difference_->event)
+                || !trace_prefix_command_->IsShown() ||
+                !trace_prefix_command_->GetValue().Contains(" --check-trace ")) {
+                std::cerr << "The difference inspector could not save its prefix and reproduction command.\n";
+                finish_workbench_verification(*this, 1);
+                return;
+            }
+            const auto prefix = SourceTrace::read_replay(prefix_path);
+            if (!prefix || !prefix->is_prefix() || prefix->events().size() != 2) {
+                std::cerr << "The exported prefix did not stop at the first difference.\n";
+                finish_workbench_verification(*this, 1);
+                return;
+            }
+            const auto unmarked_path = prefix_path + ".unmarked";
+            // V3 stores flags after the signature, session ID, and event count.
+            constexpr wxFileOffset flags_offset = 24;
+            constexpr char clear_flags = 0;
+            if (!trace_.write_failing_prefix(unmarked_path, first_trace_difference_->event)) {
+                finish_workbench_verification(*this, 1);
+                return;
+            }
+            wxFile unmarked(unmarked_path, wxFile::read_write);
+            if (unmarked.Seek(flags_offset) != flags_offset || unmarked.Write(&clear_flags, 1) != 1 ||
+                !unmarked.Close()) {
+                finish_workbench_verification(*this, 1);
+                return;
+            }
+        }
+        finish_workbench_verification(*this, 0);
     }
 
     void verify_form_capture(const wxString& path) {
@@ -535,7 +596,9 @@ public:
                        && summary.find(R"("kind":"stream.end")") != std::string::npos,
                        "The export leaked source or omitted required metadata.")) return false;
             if (!replay_path.empty() &&
-                !check(trace_.write_replay(replay_path), "Could not export the complete trace.")) return false;
+                !check(trace_.write_replay(replay_path) &&
+                       trace_.write_failing_prefix(replay_path + ".begin-prefix", 1),
+                       "Could not export the complete trace or its one-event prefix.")) return false;
 
             for (int run = 0; run < 2; ++run) {
                 replay_trace();
@@ -787,6 +850,7 @@ private:
 #endif
         if (capturing_) update_stream(TraceKind::cancel);
         current_mode_ = mode;
+        if (mode != Mode::trace) clear_prefix_command();
         renderer_->Enable(mode != Mode::trace || trace_.includes_text_input());
         switch (mode) {
         case Mode::replay: mode_->SetLabel("Offline replay"); break;
@@ -1134,6 +1198,13 @@ private:
     void make_trace_differences_page(wxNotebook& tabs) {
         trace_differences_page_ = new wxPanel(&tabs);
         auto* layout = new wxBoxSizer(wxVERTICAL);
+        trace_export_prefix_ = new wxButton(trace_differences_page_, wxID_ANY, "Export failing prefix");
+        layout->Add(trace_export_prefix_, 0, wxALL, FromDIP(6));
+        trace_prefix_command_ = readonly_text(trace_differences_page_, "trace-prefix-command");
+        trace_prefix_command_->SetMinSize(wxSize(-1, FromDIP(48)));
+        trace_prefix_command_->Hide();
+        layout->Add(trace_prefix_command_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+        trace_export_prefix_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_failing_prefix(); });
         trace_difference_event_ = new wxStaticText(trace_differences_page_, wxID_ANY, {});
         layout->Add(trace_difference_event_, 0, wxEXPAND | wxALL, FromDIP(6));
 
@@ -1164,6 +1235,7 @@ private:
         const auto* mismatch = current_mode_ != Mode::trace ? nullptr
             : last_trace_difference_ && last_trace_difference_->event == trace_position_ ? &*last_trace_difference_
             : first_trace_difference_ ? &*first_trace_difference_ : nullptr;
+        trace_export_prefix_->Enable(current_mode_ == Mode::trace && first_trace_difference_.has_value());
         if (!mismatch) {
             trace_difference_event_->SetLabel(current_mode_ == Mode::trace
                 ? "No differences through the current event." : "Replay a trace to inspect differences.");
@@ -1265,6 +1337,7 @@ private:
         } else {
             status = events.empty() ? "No capture yet." : wxString::Format("%zu events captured.", events.size());
         }
+        if (trace_.is_prefix() && !events.empty()) status += "\nSaved replay prefix.";
         if (trace_.dropped()) status += wxString::Format("\n%zu events omitted at capture limit.", trace_.dropped());
         if (trace_status_->GetLabel() != status) {
             trace_status_->SetLabel(status);
@@ -1458,7 +1531,8 @@ private:
                             "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace",
                             wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
         if (dialog.ShowModal() != wxID_OK) return;
-        const auto& sample = trace_.events()[1];
+        const auto& events = trace_.events();
+        const auto& sample = events[std::min<std::size_t>(1, events.size() - 1)];
         const wxString inputs = trace_.includes_text_input()
             ? "\nAlso includes typed text, control IDs, focus and caret positions, and runtime state fingerprints."
             : wxString{};
@@ -1474,6 +1548,129 @@ private:
         SetStatusText(trace_.write_replay(dialog.GetPath()) ? "Replay file exported." : "Could not save the replay file.");
     }
 
+    void export_failing_prefix() {
+        if (current_mode_ != Mode::trace || !first_trace_difference_) return;
+        const auto count = first_trace_difference_->event;
+        wxFileDialog destination(this, "Export failing prefix", {}, "failing-prefix.ouwxtrace",
+                                 "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace",
+                                 wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        if (destination.ShowModal() != wxID_OK) return;
+        const auto path = destination.GetPath();
+        if (review_failing_prefix(count, path) && !save_failing_prefix(path, count)) {
+            SetStatusText("Could not save the failing prefix.");
+        }
+    }
+
+    bool save_failing_prefix(const wxString& path, std::size_t count) {
+        if (!trace_.write_failing_prefix(path, count)) return false;
+#ifdef __WXMSW__
+        trace_prefix_command_->SetName("PowerShell reproduction command");
+        trace_prefix_command_->SetToolTip("Copy this command into PowerShell.");
+#else
+        trace_prefix_command_->SetName("Shell reproduction command");
+#endif
+        trace_prefix_command_->ChangeValue(trace_check_command(path));
+        trace_prefix_command_->SetInsertionPoint(0);
+        trace_prefix_command_->Show();
+        trace_differences_page_->Layout();
+        SetStatusText("Failing prefix exported. Copy the reproduction command from the Differences tab.");
+        return true;
+    }
+
+    bool review_failing_prefix(std::size_t count, const wxString& path) {
+        wxDialog review(this, wxID_ANY, "Review failing prefix", wxDefaultPosition, FromDIP(wxSize(700, 430)),
+                        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        auto* description = new wxStaticText(&review, wxID_ANY,
+            wxString::Format("Export events 1 through %zu to ", count) + path +
+            "\nSource and typed values are saved verbatim. Select an event and page through its payload to review it.");
+        description->Wrap(FromDIP(650));
+        layout->Add(description, 0, wxEXPAND | wxALL, FromDIP(8));
+
+        auto* columns = new wxBoxSizer(wxHORIZONTAL);
+        auto* rows = new wxListBox(&review, wxID_ANY);
+        rows->SetName("Included trace events");
+        auto* preview = readonly_text(&review, "Included event preview");
+        auto* preview_column = new wxBoxSizer(wxVERTICAL);
+        auto* pagination = new wxBoxSizer(wxHORIZONTAL);
+        pagination->Add(new wxStaticText(&review, wxID_ANY, "Payload page"), 0,
+                        wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+        auto* page = new wxSpinCtrl(&review, wxID_ANY, {}, wxDefaultPosition, FromDIP(wxSize(90, -1)),
+                                    wxSP_ARROW_KEYS | wxTE_PROCESS_ENTER, 1, 1, 1, "payload-page");
+        auto* page_count = new wxStaticText(&review, wxID_ANY, "of 1");
+        pagination->Add(page, 0, wxRIGHT, FromDIP(6));
+        pagination->Add(page_count, 0, wxALIGN_CENTER_VERTICAL);
+        preview_column->Add(pagination, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
+        preview_column->Add(preview, 1, wxEXPAND);
+
+        columns->Add(rows, 1, wxEXPAND | wxRIGHT, FromDIP(8));
+        columns->Add(preview_column, 2, wxEXPAND);
+        layout->Add(columns, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
+
+        const auto& events = trace_.events();
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& event = events[i];
+            auto label = wxString::Format("%zu  ", i + 1) + display(trace_name(event.kind));
+            if (has_source_bytes(event.kind) || event.kind == TraceKind::text_edit) {
+                label += wxString::Format("  (%zu bytes)", event.bytes.size());
+            }
+            rows->Append(label);
+        }
+        const auto show_payload = [this, preview, rows, page] {
+            const auto selection = rows->GetSelection();
+            if (selection == wxNOT_FOUND) return;
+            const auto& event = trace_.events()[static_cast<std::size_t>(selection)];
+            wxString text = display(trace_name(event.kind)) + "\n";
+            if (!event.input_key.empty()) text += "Control  " + escaped_trace_bytes(event.input_key) + "\n";
+            if (event.kind == TraceKind::text_position && !event.input_key.empty()) {
+                text += wxString::Format("Caret  %llu", static_cast<unsigned long long>(event.caret));
+            } else if (has_source_bytes(event.kind) || event.kind == TraceKind::text_edit) {
+                const auto offset = std::min(event.bytes.size(),
+                    static_cast<std::size_t>(page->GetValue() - 1) * trace_preview_bytes);
+                const auto bytes = std::string_view(event.bytes).substr(offset, trace_preview_bytes);
+                text += wxString::Format("Bytes [%zu, %zu) of %zu\n", offset, offset + bytes.size(), event.bytes.size());
+                text += bytes.empty() ? wxString("(Empty)") : escaped_trace_bytes(bytes);
+            }
+            preview->ChangeValue(text);
+            preview->SetInsertionPoint(0);
+        };
+        const auto select_event = [this, rows, page, page_count, pagination, show_payload] {
+            const auto selection = rows->GetSelection();
+            if (selection == wxNOT_FOUND) return;
+            const auto size = trace_.events()[static_cast<std::size_t>(selection)].bytes.size();
+            const auto pages = static_cast<int>(std::max<std::size_t>(1, (size + trace_preview_bytes - 1) / trace_preview_bytes));
+            page->SetRange(1, pages);
+            page->SetValue(1);
+            page->Enable(pages > 1);
+            page_count->SetLabel(wxString::Format("of %d", pages));
+            pagination->Layout();
+            show_payload();
+        };
+        rows->Bind(wxEVT_LISTBOX, [select_event](wxCommandEvent&) { select_event(); });
+        page->Bind(wxEVT_SPINCTRL, [show_payload](wxSpinEvent&) { show_payload(); });
+        page->Bind(wxEVT_TEXT_ENTER, [show_payload](wxCommandEvent&) { show_payload(); });
+        rows->SetSelection(0);
+        select_event();
+
+        auto* buttons = review.CreateSeparatedButtonSizer(wxOK | wxCANCEL);
+        auto* export_button = static_cast<wxButton*>(review.FindWindow(wxID_OK));
+        auto* cancel = static_cast<wxButton*>(review.FindWindow(wxID_CANCEL));
+        export_button->SetLabel("Export prefix");
+        cancel->SetDefault();
+        cancel->SetFocus();
+        layout->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(8));
+        review.SetSizer(layout);
+        review.SetMinSize(FromDIP(wxSize(500, 300)));
+        return review.ShowModal() == wxID_OK;
+    }
+
+    void clear_prefix_command() {
+        if (!trace_prefix_command_->IsShown()) return;
+        trace_prefix_command_->Clear();
+        trace_prefix_command_->Hide();
+        trace_differences_page_->Layout();
+    }
+
     void open_replay_file() {
         if (capturing_) return;
         wxFileDialog dialog(this, "Open replay file", {}, {}, "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace",
@@ -1487,6 +1684,7 @@ private:
         if (capturing_) return false;
         auto imported = SourceTrace::read_replay(path);
         if (!imported) return false;
+        clear_prefix_command();
         trace_ = std::move(*imported);
         trace_rows_->Clear();
         tabs_->ChangeSelection(tabs_->FindPage(trace_rows_->GetParent()));
@@ -1694,6 +1892,8 @@ private:
     wxButton* trace_open_ = nullptr;
     wxButton* trace_first_difference_ = nullptr;
     wxPanel* trace_differences_page_ = nullptr;
+    wxButton* trace_export_prefix_ = nullptr;
+    wxTextCtrl* trace_prefix_command_ = nullptr;
     wxStaticText* trace_difference_event_ = nullptr;
     wxTextCtrl* trace_difference_source_ = nullptr;
     wxTextCtrl* trace_expected_ = nullptr;
@@ -1738,7 +1938,7 @@ public:
 #ifdef OPENUIWX_WORKBENCH_VERIFY
         const bool verify_form_capture = argc == 3 && wxString(argv[1]) == "--verify-form-capture";
         const bool verify_form_trace = argc == 3 && wxString(argv[1]) == "--verify-form-trace";
-        const bool verify_difference = argc == 3 && wxString(argv[1]) == "--verify-trace-difference";
+        const bool verify_difference = (argc == 3 || argc == 4) && wxString(argv[1]) == "--verify-trace-difference";
         const bool verify = argc == 2 && wxString(argv[1]) == "--verify";
         const bool verify_local = argc == 2 && wxString(argv[1]) == "--verify-local";
         const bool verify_trace = (argc == 2 || argc == 3) && wxString(argv[1]) == "--verify-trace";
@@ -1762,7 +1962,8 @@ public:
 #endif
         if (verify || verify_local || verify_trace || port || verify_openrouter || check_trace ||
             verify_form_capture || verify_form_trace || verify_difference) verification_result = 1;
-        const auto trace_path = argc == 3 ? wxString(argv[2]) : wxString{};
+        const auto trace_path = (argc == 3 || (verify_difference && argc == 4)) ? wxString(argv[2]) : wxString{};
+        [[maybe_unused]] const auto prefix_path = verify_difference && argc == 4 ? wxString(argv[3]) : wxString{};
         auto* frame = new Workbench(verify ? 450 : 3000, port);
         if (!check_trace) frame->Show();
         frame->CallAfter([=] {
@@ -1772,7 +1973,7 @@ public:
             }
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify_difference) {
-                frame->verify_trace_difference(trace_path);
+                frame->verify_trace_difference(trace_path, prefix_path);
                 return;
             }
             if (verify_form_capture) {

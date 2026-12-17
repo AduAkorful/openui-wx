@@ -56,13 +56,17 @@ public:
 
     const std::vector<SourceEvent>& events() const noexcept { return events_; }
     bool includes_text_input() const noexcept { return includes_text_input_; }
+    bool is_prefix() const noexcept { return is_prefix_; }
     std::size_t dropped() const noexcept { return dropped_; }
     std::string summary_jsonl() const;
     bool can_export_replay() const;
     bool write_replay(const wxString& path) const;
+    bool write_failing_prefix(const wxString& path, std::size_t last_event) const;
     static std::optional<SourceTrace> read_replay(const wxString& path);
 
 private:
+    bool write_events(const wxString& path, std::size_t count, bool prefix) const;
+
     std::vector<SourceEvent> events_;
     std::chrono::steady_clock::time_point start_;
     wx::SessionId session_ = 0;
@@ -70,6 +74,7 @@ private:
     std::size_t detail_bytes_ = 0;
     std::size_t dropped_ = 0;
     bool includes_text_input_ = false;
+    bool is_prefix_ = false;
 };
 
 } // namespace openui::workbench
