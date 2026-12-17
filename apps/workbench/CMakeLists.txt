@@ -26,8 +26,12 @@ if(BUILD_TESTING)
     add_test(NAME native.workbench_local COMMAND openuiwx_workbench --verify-local)
     add_test(NAME native.workbench_trace COMMAND openuiwx_workbench --verify-trace)
     set_tests_properties(native.workbench native.workbench_local native.workbench_trace PROPERTIES TIMEOUT 25 LABELS native)
+    add_test(NAME native.workbench_trace_file
+        COMMAND "${CMAKE_COMMAND}" "-DWORKBENCH=$<TARGET_FILE:openuiwx_workbench>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/verify_trace_file.cmake")
+    set_tests_properties(native.workbench_trace_file PROPERTIES TIMEOUT 50 LABELS native)
     if(OPENUIWX_WORKBENCH_OPENAI)
-        set_tests_properties(native.workbench native.workbench_local native.workbench_trace PROPERTIES ENVIRONMENT "OPENAI_API_KEY=;OPENROUTER_API_KEY=")
+        set_tests_properties(native.workbench native.workbench_local native.workbench_trace native.workbench_trace_file PROPERTIES ENVIRONMENT "OPENAI_API_KEY=;OPENROUTER_API_KEY=")
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME native.workbench_live_transport
             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/test_openai.py" $<TARGET_FILE:openuiwx_workbench>)

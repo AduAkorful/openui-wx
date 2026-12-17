@@ -16,6 +16,7 @@
 #include <wx/checkbox.h>
 #include <wx/file.h>
 #include <wx/filedlg.h>
+#include <wx/filefn.h>
 #include <wx/listbox.h>
 #include <wx/msgdlg.h>
 #include <wx/frame.h>
@@ -35,9 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#ifdef OPENUIWX_WORKBENCH_VERIFY
 #include <iostream>
-#endif
 #include <optional>
 #include <sstream>
 #include <string>
@@ -49,6 +48,7 @@
 #ifdef OPENUIWX_WORKBENCH_VERIFY
 void verify_workbench(wxFrame& frame);
 void verify_local_workbench(wxFrame& frame);
+#endif
 
 namespace {
 std::optional<int> verification_result;
@@ -58,7 +58,6 @@ void finish_workbench_verification(wxFrame& frame, int code) {
     verification_result = code;
     frame.Close();
 }
-#endif
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
 void verify_live_workbench(wxFrame& frame);
 void verify_openrouter_workbench(wxFrame& frame);
@@ -231,12 +230,12 @@ public:
             }
         });
 
-        auto* tabs = new wxNotebook(splitter, wxID_ANY);
-        tabs->SetName("inspectors");
-        make_inspectors(*tabs);
-        make_local_editor(*tabs);
-        make_trace_page(*tabs);
-        splitter->SplitVertically(preview, tabs, FromDIP(530));
+        tabs_ = new wxNotebook(splitter, wxID_ANY);
+        tabs_->SetName("inspectors");
+        make_inspectors(*tabs_);
+        make_local_editor(*tabs_);
+        make_trace_page(*tabs_);
+        splitter->SplitVertically(preview, tabs_, FromDIP(530));
         layout->Add(splitter, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
         surface->SetSizer(layout);
         auto* frame_layout = new wxBoxSizer(wxVERTICAL);
@@ -269,8 +268,23 @@ public:
         inspector_timer_.Start(125);
     }
 
+    void check_trace_file(const wxString& path) {
+        if (path.empty()) {
+            std::cerr << "Usage: openuiwx_workbench --check-trace PATH\n";
+            finish_workbench_verification(*this, 2);
+            return;
+        }
+        if (!load_replay_file(path) || !session_) {
+            std::cerr << "Could not open a replayable source trace.\n";
+            finish_workbench_verification(*this, 2);
+            return;
+        }
+        checking_trace_file_ = true;
+        seek_trace(trace_.events().size());
+    }
+
 #ifdef OPENUIWX_WORKBENCH_VERIFY
-    void verify_trace() {
+    void verify_trace(const wxString& replay_path) {
         const auto check = [](bool condition, const char* message) {
             if (!condition) std::cerr << message << '\n';
             return condition;
@@ -305,6 +319,21 @@ public:
                        && summary.find(R"("replayable":false)") != std::string::npos
                        && summary.find(R"("kind":"stream.end")") != std::string::npos,
                        "The export leaked source or omitted required metadata.")) return false;
+            if (!replay_path.empty()) {
+                if (!check(trace_.write_replay(replay_path), "Could not export the complete trace.")) return false;
+                const auto diverged_path = replay_path + ".diff";
+                if (!check(wxCopyFile(replay_path, diverged_path), "Could not copy the trace fixture.")) return false;
+                wxFile altered(diverged_path, wxFile::read_write);
+                // V1 header (24 bytes), then seven 64-bit words before the first fingerprint.
+                constexpr wxFileOffset first_fingerprint = 24 + 7 * 8;
+                unsigned char byte = 0;
+                if (!check(altered.Seek(first_fingerprint) == first_fingerprint && altered.Read(&byte, 1) == 1 &&
+                           altered.Seek(first_fingerprint) == first_fingerprint,
+                           "Could not locate the trace fingerprint.")) return false;
+                byte ^= 1;
+                if (!check(altered.Write(&byte, 1) == 1 && altered.Close(),
+                           "Could not mutate the trace fingerprint.")) return false;
+            }
 
             for (int run = 0; run < 2; ++run) {
                 replay_trace();
@@ -398,6 +427,8 @@ public:
             if (!check(renderer_->IsEnabled() && !capturing_ && trace_.events().size() == 3
                        && trace_.events().back().kind == TraceKind::cancel,
                        "The interrupted stream did not capture cancellation.")) return false;
+            if (!replay_path.empty() &&
+                !check(trace_.write_replay(replay_path + ".cancel"), "Could not export the cancelled trace.")) return false;
             replay_trace();
             while (trace_next_->IsEnabled()) next_trace_event();
             if (!check(trace_differences_ == 0 && received_->source() == source.substr(0, 1)
@@ -410,6 +441,8 @@ public:
             if (!check(malformed_structure.diagnostics > 0 && trace_.events().size() == 2
                        && trace_.events().back().kind == TraceKind::batch,
                        "The malformed batch did not capture a diagnostic.")) return false;
+            if (!replay_path.empty() &&
+                !check(trace_.write_replay(replay_path + ".malformed"), "Could not export the malformed trace.")) return false;
             replay_trace();
             next_trace_event();
             if (!check(trace_differences_ == 0 && structure_of(*renderer_) == malformed_structure,
@@ -709,7 +742,7 @@ private:
         trace_arm_->SetName("trace-arm");
         layout->Add(trace_arm_, 0, wxALL, FromDIP(6));
         layout->Add(new wxStaticText(page, wxID_ANY,
-                    "Use non-sensitive source. Capture stays in memory.\nExport saves metadata without source or state."),
+                    "Use non-sensitive source. Capture stays in memory.\nSummary export omits source and state."),
                     0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
         trace_rows_ = new wxListBox(page, wxID_ANY);
         trace_rows_->SetName("trace-events");
@@ -725,11 +758,18 @@ private:
         trace_previous_->SetName("trace-previous");
         trace_next_ = new wxButton(page, wxID_ANY, "Next event");
         trace_next_->SetName("trace-next");
-        trace_export_ = new wxButton(page, wxID_ANY, "Export summary");
-        for (auto* button : {trace_replay_, trace_previous_, trace_next_, trace_export_}) {
+        for (auto* button : {trace_replay_, trace_previous_, trace_next_}) {
             controls->Add(button, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
         }
         layout->Add(controls, 0, wxEXPAND | wxLEFT, FromDIP(6));
+        auto* files = new wxWrapSizer(wxHORIZONTAL);
+        trace_export_ = new wxButton(page, wxID_ANY, "Export summary");
+        trace_export_replay_ = new wxButton(page, wxID_ANY, "Export replay file");
+        trace_open_ = new wxButton(page, wxID_ANY, "Open replay file");
+        for (auto* button : {trace_export_, trace_open_, trace_export_replay_}) {
+            files->Add(button, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
+        }
+        layout->Add(files, 0, wxEXPAND | wxLEFT, FromDIP(6));
         page->SetSizer(layout);
         tabs.AddPage(page, "Trace");
         trace_replay_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { replay_trace(); });
@@ -743,6 +783,8 @@ private:
             }
         });
         trace_export_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_trace(); });
+        trace_export_replay_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_replay_file(); });
+        trace_open_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { open_replay_file(); });
         refresh_trace();
     }
 
@@ -778,6 +820,8 @@ private:
         trace_previous_->Enable(replaying && session_ && !seeking && trace_position_ > 1);
         trace_next_->Enable(replaying && session_ && !seeking && trace_position_ < events.size());
         trace_export_->Enable(!capturing_ && !events.empty());
+        trace_export_replay_->Enable(!capturing_ && trace_.can_export_replay());
+        trace_open_->Enable(!capturing_);
         wxString status;
         if (replaying) {
             status = wxString::Format("Event %zu of %zu. %zu differences.", trace_position_, events.size(),
@@ -836,6 +880,11 @@ private:
         }
         if (trace_position_ < trace_target_) {
             if (!trace_timer_.StartOnce(1)) {
+                if (checking_trace_file_) {
+                    std::cerr << "Could not finish replaying the trace.\n";
+                    finish_workbench_verification(*this, 2);
+                    return;
+                }
                 trace_target_ = trace_position_;
                 trace_rows_->SetSelection(static_cast<int>(trace_position_ - 1));
                 SetStatusText("Trace seek stopped. Select an event to retry.");
@@ -847,6 +896,11 @@ private:
         show_source();
         refresh_inspectors();
         refresh_trace();
+        if (checking_trace_file_ && trace_position_ == trace_.events().size()) {
+            std::cout << "Replayed " << trace_position_ << " events. " << trace_differences_ << " differences.\n";
+            if (trace_differences_) std::cerr << "Last difference at event " << last_trace_difference_ << ".\n";
+            finish_workbench_verification(*this, trace_differences_ ? 1 : 0);
+        }
     }
 
     void apply_trace_event() {
@@ -884,6 +938,46 @@ private:
         const auto summary = trace_.summary_jsonl();
         const bool saved = file.IsOpened() && file.Write(summary.data(), summary.size()) && file.Commit();
         SetStatusText(saved ? "Trace summary exported." : "Could not save the trace summary.");
+    }
+
+    void export_replay_file() {
+        if (capturing_ || !trace_.can_export_replay()) return;
+        wxFileDialog dialog(this, "Export replay file", {}, "openui-trace.ouwxtrace",
+                            "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace",
+                            wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        if (dialog.ShowModal() != wxID_OK) return;
+        const auto& sample = trace_.events()[1];
+        const auto message = "Save a replay file to:\n" + dialog.GetPath() +
+            "\n\nIncludes all recorded source bytes, event results, revisions, and component and diagnostic summaries."
+            "\nSource bytes are unredacted. Export only non-sensitive sessions. Any secrets or personal data that "
+            "appear in the generated or drafted source will be saved verbatim." +
+            "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result)) +
+            display(" · ") + wxString::Format("%zu source bytes", sample.bytes.size());
+        wxMessageDialog confirmation(this, message, "Export unredacted source?",
+                                     wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
+        confirmation.SetYesNoLabels("Export source", "Cancel");
+        if (confirmation.ShowModal() != wxID_YES) return;
+        SetStatusText(trace_.write_replay(dialog.GetPath()) ? "Replay file exported." : "Could not save the replay file.");
+    }
+
+    void open_replay_file() {
+        if (capturing_) return;
+        wxFileDialog dialog(this, "Open replay file", {}, {}, "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace",
+                            wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+        if (dialog.ShowModal() == wxID_OK && !load_replay_file(dialog.GetPath())) {
+            SetStatusText("Invalid or unsupported replay file.");
+        }
+    }
+
+    bool load_replay_file(const wxString& path) {
+        if (capturing_) return false;
+        auto imported = SourceTrace::read_replay(path);
+        if (!imported) return false;
+        trace_ = std::move(*imported);
+        trace_rows_->Clear();
+        tabs_->ChangeSelection(tabs_->FindPage(trace_rows_->GetParent()));
+        replay_trace();
+        return true;
     }
 
     bool can_advance() const {
@@ -1059,6 +1153,7 @@ private:
     SessionId live_session_ = 0;
     unsigned test_port_ = 0;
 #endif
+    wxNotebook* tabs_ = nullptr;
     RendererPanel* renderer_ = nullptr;
     wxStaticText* mode_ = nullptr;
     wxButton* play_ = nullptr;
@@ -1078,7 +1173,10 @@ private:
     wxButton* trace_previous_ = nullptr;
     wxButton* trace_next_ = nullptr;
     wxButton* trace_export_ = nullptr;
+    wxButton* trace_export_replay_ = nullptr;
+    wxButton* trace_open_ = nullptr;
     SourceTrace trace_;
+    bool checking_trace_file_ = false;
     bool capturing_ = false;
     std::size_t trace_position_ = 0;
     std::size_t trace_target_ = 0;
@@ -1106,10 +1204,11 @@ private:
 class WorkbenchApp final : public wxApp {
 public:
     bool OnInit() override {
+        const bool check_trace = argc >= 2 && wxString(argv[1]) == "--check-trace";
 #ifdef OPENUIWX_WORKBENCH_VERIFY
         const bool verify = argc == 2 && wxString(argv[1]) == "--verify";
         const bool verify_local = argc == 2 && wxString(argv[1]) == "--verify-local";
-        const bool verify_trace = argc == 2 && wxString(argv[1]) == "--verify-trace";
+        const bool verify_trace = (argc == 2 || argc == 3) && wxString(argv[1]) == "--verify-trace";
 #else
         bool verify = false;
         bool verify_local = false;
@@ -1125,17 +1224,20 @@ public:
             port = static_cast<unsigned>(parsed);
         }
 #endif
-#ifdef OPENUIWX_WORKBENCH_VERIFY
-        if (verify || verify_local || verify_trace || port || verify_openrouter) verification_result = 1;
-#endif
+        if (verify || verify_local || verify_trace || port || verify_openrouter || check_trace) verification_result = 1;
+        const auto trace_path = (check_trace || verify_trace) && argc == 3 ? wxString(argv[2]) : wxString{};
         auto* frame = new Workbench(verify ? 450 : 3000, port);
-        frame->Show();
-        frame->CallAfter([frame, verify, verify_local, verify_trace, port, verify_openrouter] {
+        if (!check_trace) frame->Show();
+        frame->CallAfter([frame, verify, verify_local, verify_trace, port, verify_openrouter, check_trace, trace_path] {
+            if (check_trace) {
+                frame->check_trace_file(trace_path);
+                return;
+            }
             frame->restart_replay(!verify && !verify_local && !verify_trace && !port && !verify_openrouter);
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify) verify_workbench(*frame);
             if (verify_local) verify_local_workbench(*frame);
-            if (verify_trace) frame->verify_trace();
+            if (verify_trace) frame->verify_trace(trace_path);
 #endif
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
             if (port) verify_live_workbench(*frame);
@@ -1145,12 +1247,10 @@ public:
         return true;
     }
 
-#ifdef OPENUIWX_WORKBENCH_VERIFY
     int OnRun() override {
         const auto result = wxApp::OnRun();
         return verification_result.value_or(result);
     }
-#endif
 };
 
 wxIMPLEMENT_APP(WorkbenchApp);

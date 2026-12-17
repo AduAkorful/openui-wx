@@ -35,6 +35,10 @@ After the session ends, choose **Replay**. Use **Next event**, **Previous event*
 
 **Export summary** saves a local JSON Lines file with timestamps relative to session start, revisions, event results, and counts. The file omits source and state and is labeled as a summary that cannot be replayed.
 
+For a non-sensitive capture, **Export replay file** lets you save the original source bytes after reviewing what the file contains. **Open replay file** validates the file and starts an offline replay in a fresh native renderer. A complete capture can include a cancellation or renderer failure. Captures with dropped events are eligible for summary export only.
+
+Run `openuiwx_workbench --check-trace PATH` to replay a file in a fresh process and check every event. It exits with `0` for a match, `1` for a divergence, and `2` when the file cannot be read or replayed. The command uses the native renderer, so it needs a graphical session or Xvfb on Linux.
+
 ### Generate live with OpenAI or OpenRouter
 
 Enable the Workbench-only Responses API client at build time. It requires libcurl 7.85 or newer with asynchronous DNS, plus a json-c development package with UTF-8 validation support. The Linux build was verified with libcurl 8.18 and json-c 0.18.

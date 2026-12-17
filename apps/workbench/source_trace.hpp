@@ -2,9 +2,12 @@
 
 #include "openui/wx/renderer_panel.hpp"
 
+#include <wx/string.h>
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +45,9 @@ public:
     const std::vector<SourceEvent>& events() const noexcept { return events_; }
     std::size_t dropped() const noexcept { return dropped_; }
     std::string summary_jsonl() const;
+    bool can_export_replay() const;
+    bool write_replay(const wxString& path) const;
+    static std::optional<SourceTrace> read_replay(const wxString& path);
 
 private:
     std::vector<SourceEvent> events_;

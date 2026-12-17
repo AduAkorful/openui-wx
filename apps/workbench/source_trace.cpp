@@ -1,9 +1,64 @@
 #include "source_trace.hpp"
 
+#include <wx/file.h>
+#include <wx/filename.h>
+
+#include <algorithm>
+#include <array>
 #include <locale>
 #include <sstream>
+#include <utility>
 
 namespace openui::workbench {
+
+namespace {
+
+constexpr std::size_t event_limit = 4096;
+constexpr std::size_t byte_limit = 1024 * 1024;
+
+// Version 1 source-transport traces use little-endian unsigned 64-bit words.
+constexpr std::string_view replay_magic = "OUWXTR1\n";
+constexpr std::size_t event_fields = 9;
+constexpr std::size_t max_file_bytes = replay_magic.size() + 16 + event_limit * event_fields * 8 + byte_limit;
+constexpr std::array kinds{TraceKind::begin, TraceKind::append, TraceKind::batch, TraceKind::finish,
+                           TraceKind::cancel};
+using wx::UpdateResult;
+constexpr std::array results{
+    UpdateResult::applied, UpdateResult::stale_session, UpdateResult::closed, UpdateResult::byte_limit,
+    UpdateResult::invalid_utf8, UpdateResult::truncated_utf8, UpdateResult::runtime_failure,
+    UpdateResult::wrong_thread, UpdateResult::busy, UpdateResult::tool_rejected
+};
+
+bool terminal(TraceKind kind, UpdateResult result) {
+    return result != UpdateResult::applied ||
+        (kind != TraceKind::begin && kind != TraceKind::append);
+}
+
+template <std::size_t Count>
+bool write_words(wxTempFile& file, const std::array<std::uint64_t, Count>& words) {
+    std::array<unsigned char, Count * 8> bytes{};
+    for (std::size_t i = 0; i < Count; ++i) {
+        for (std::size_t byte = 0; byte < 8; ++byte) {
+            bytes[i * 8 + byte] = static_cast<unsigned char>(words[i] >> (8 * byte));
+        }
+    }
+    return file.Write(bytes.data(), bytes.size());
+}
+
+template <std::size_t Count>
+bool read_words(wxFile& file, std::array<std::uint64_t, Count>& words) {
+    std::array<unsigned char, Count * 8> bytes;
+    if (file.Read(bytes.data(), bytes.size()) != static_cast<wxFileOffset>(bytes.size())) return false;
+    for (std::size_t i = 0; i < Count; ++i) {
+        words[i] = 0;
+        for (std::size_t byte = 0; byte < 8; ++byte) {
+            words[i] |= static_cast<std::uint64_t>(bytes[i * 8 + byte]) << (8 * byte);
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 std::string_view trace_name(TraceKind kind) {
     switch (kind) {
@@ -69,8 +124,6 @@ void SourceTrace::start(const wx::RendererPanel& renderer) {
 
 void SourceTrace::record(TraceKind kind, std::string_view bytes, wx::UpdateResult result,
                          const wx::RendererPanel& renderer) {
-    constexpr std::size_t event_limit = 4096;
-    constexpr std::size_t byte_limit = 1024 * 1024;
     if (dropped_ || events_.size() == event_limit || bytes.size() > byte_limit - bytes_) {
         ++dropped_;
         return;
@@ -98,6 +151,79 @@ std::string SourceTrace::summary_jsonl() const {
              << ",\"diagnostic_count\":" << event.structure.diagnostics << "}\n";
     }
     return json.str();
+}
+
+bool SourceTrace::can_export_replay() const {
+    return session_ && !dropped_ && events_.size() >= 2 && terminal(events_.back().kind, events_.back().result);
+}
+
+bool SourceTrace::write_replay(const wxString& path) const {
+    if (!can_export_replay()) return false;
+    wxTempFile file(path);
+    if (!file.IsOpened() || !file.Write(replay_magic.data(), replay_magic.size()) ||
+        !write_words(file, std::array<std::uint64_t, 2>{session_, events_.size()})) return false;
+
+    for (std::size_t i = 0; i < events_.size(); ++i) {
+        const auto& event = events_[i];
+        const auto kind = std::ranges::find(kinds, event.kind) - kinds.begin();
+        const auto result = std::ranges::find(results, event.result) - results.begin();
+        const std::array<std::uint64_t, event_fields> fields{
+            i + 1, event.elapsed_ms, event.revision, static_cast<std::uint64_t>(kind),
+            static_cast<std::uint64_t>(result), event.structure.components, event.structure.diagnostics,
+            event.structure.fingerprint, event.bytes.size()
+        };
+        if (!write_words(file, fields) ||
+            (!event.bytes.empty() && !file.Write(event.bytes.data(), event.bytes.size()))) return false;
+    }
+    return file.Commit();
+}
+
+std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
+    if (!wxFileName::FileExists(path)) return std::nullopt;
+    wxFile file(path);
+    if (!file.IsOpened() || file.GetKind() != wxFILE_KIND_DISK) return std::nullopt;
+    const auto length = file.Length();
+    if (length < static_cast<wxFileOffset>(replay_magic.size() + 16) ||
+        length > static_cast<wxFileOffset>(max_file_bytes)) return std::nullopt;
+    std::array<char, replay_magic.size()> magic;
+    if (file.Read(magic.data(), magic.size()) != static_cast<wxFileOffset>(magic.size()) ||
+        std::string_view(magic.data(), magic.size()) != replay_magic) return std::nullopt;
+
+    std::array<std::uint64_t, 2> header;
+    if (!read_words(file, header)) return std::nullopt;
+    const auto [session, count] = header;
+    if (!session || count < 2 || count > event_limit) return std::nullopt;
+
+    SourceTrace trace;
+    trace.session_ = session;
+    trace.events_.reserve(static_cast<std::size_t>(count));
+    for (std::uint64_t i = 0; i < count; ++i) {
+        std::array<std::uint64_t, event_fields> fields;
+        if (!read_words(file, fields)) return std::nullopt;
+        const auto [seq, elapsed, revision, kind_id, result_id, components, diagnostics, fingerprint, size] = fields;
+        if (seq != i + 1 || kind_id >= kinds.size() || result_id >= results.size() ||
+            size > byte_limit - trace.bytes_ ||
+            !std::in_range<std::size_t>(components) || !std::in_range<std::size_t>(diagnostics)) return std::nullopt;
+
+        const auto kind = kinds[kind_id];
+        const auto result = results[result_id];
+        if ((kind == TraceKind::begin) != (i == 0) || terminal(kind, result) != (i + 1 == count) ||
+            (size && kind != TraceKind::append && kind != TraceKind::batch) ||
+            (kind == TraceKind::batch && i != 1)) return std::nullopt;
+        if (!trace.events_.empty() && (elapsed < trace.events_.back().elapsed_ms ||
+                                      revision < trace.events_.back().revision)) return std::nullopt;
+
+        std::string bytes(static_cast<std::size_t>(size), '\0');
+        if (size && file.Read(bytes.data(), bytes.size()) != static_cast<wxFileOffset>(size)) return std::nullopt;
+        trace.bytes_ += bytes.size();
+        trace.events_.push_back({kind, std::move(bytes), result, elapsed, revision,
+                                 {fingerprint, static_cast<std::size_t>(components),
+                                  static_cast<std::size_t>(diagnostics)}});
+    }
+
+    char extra;
+    if (file.Read(&extra, 1) != 0) return std::nullopt;
+    return trace;
 }
 
 } // namespace openui::workbench

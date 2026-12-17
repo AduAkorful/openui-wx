@@ -47,3 +47,24 @@ Configure exact query and mutation names with `RendererOptions::allowed_tools`. 
 A mutation appears as a pending proposal with its tool and arguments. Confirm it with the user before calling `confirm_mutation(session, id, true)` and before executing the provider. On refusal, call `confirm_mutation(session, id, false)`. The panel accepts a completion for a confirmed mutation once. A failed mutation stops its suspended action sequence. A successful mutation resumes the sequence with the originating widget and statement IDs.
 
 The broker bounds each panel to 32 pending requests, 1 MiB of JSON per tool argument/result, a 30-second deadline and a 250-ms minimum query refresh interval. Mutation requests are serialized per panel. Providers should apply their domain schemas, resource and authorization rules, cancellation and idempotency using the request metadata. The renderer performs no network or filesystem effects on their behalf.
+
+
+## Workbench replay file format
+
+Version 1 uses an eight-byte signature, `OUWXTR1` followed by a line feed. Two little-endian unsigned 64-bit words follow, the original renderer session ID and event count. The format covers source transport and stores raw bytes without redaction. The payload consists of source bytes delivered to the renderer. Sensitive material present in generated or drafted source is stored verbatim. Use the separate JSON Lines summary for metadata-only sharing.
+
+Each event has nine little-endian unsigned 64-bit words, in order.
+
+| Word | Meaning |
+| --- | --- |
+| 1 | One-based sequence number |
+| 2 | Relative monotonic timestamp in milliseconds |
+| 3 | Inspection revision |
+| 4 | Kind. Codes 0 through 4 are begin, append, batch, finish, and cancel. |
+| 5 | Result. Codes 0 through 9 are applied, stale session, closed, byte limit, invalid UTF-8, truncated UTF-8, runtime failure, wrong thread, busy, and tool rejected. |
+| 6 | Component count |
+| 7 | Diagnostic count |
+| 8 | FNV-1a fingerprint of component types, parent positions, and diagnostic codes |
+| 9 | Raw source byte count, followed by that many bytes |
+
+The file has at most 4,096 events and 1 MiB of source bytes. A sequence begins with a successful begin event and ends with a batch, finish, cancel, or renderer failure. Import rejects unsupported versions, unknown codes, invalid ordering, missing bytes, and trailing bytes. Replay recomputes the update result, component structure, and diagnostic codes. Relative times describe the original capture, and replay progresses by event boundary.
