@@ -75,7 +75,7 @@ class Verification:
         self.destroy_seen = False
         if consume_destroy:
             self.panel.Bind(wx.EVT_WINDOW_DESTROY, self.intercept_destroy)
-        self.queries = self.panel._queries
+        self.queries = self.panel._tools
         self.passed = False
         self.failures_seen = 0
         self.deadline = time.monotonic() + 10

@@ -71,6 +71,10 @@ The installed C++ SDK rendered the Workbench report inside an independent wxPyth
 
 The wxPython station demo uses a bundled CSV with the native choice, table, and chart controls. Verification held a North request open while a South request updated the visible data. It checked that the late North result left South in place, provider errors recovered, and a pending result was discarded after the window closed. [Python provider contract](STREAMING.md#python-query-providers)
 
+## M6 confirmed Python writes
+
+The independent note demo verifies refusal, approval, action resumption, stale approvals after restart, and serialization across sessions for a write that was already running. [Python mutation contract](STREAMING.md#python-mutation-providers)
+
 ## Open gates
 
-Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Python confirmed mutations and custom component integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Python custom component integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

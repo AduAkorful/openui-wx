@@ -62,10 +62,23 @@ panel.append_chunk(session, source_bytes)
 panel.finish_stream(session)
 ```
 
-The C++ broker allowlists only the named read-only queries. After the stream finishes, the panel polls on the GUI thread and submits enabled requests to a pool of up to four workers per panel. A provider receives its decoded arguments as a dictionary and returns a JSON-compatible value. It must be thread-safe and avoid calling wxWidgets from the worker. Exceptions and invalid results produce the generic `tool-error` diagnostic, available through `panel.diagnostics()`.
+The C++ broker allows reads only for names registered in the query mapping. After the stream finishes, the panel polls on the GUI thread and submits enabled requests to a pool of up to four workers per panel. A provider receives its decoded arguments as a dictionary and returns a JSON-compatible value. It must be thread-safe and avoid calling wxWidgets from the worker. Exceptions and invalid results produce the generic `tool-error` diagnostic, available through `panel.diagnostics()`.
 
 The broker accepts results only for the current request ID and session. Pending work from an earlier session or a destroyed panel loses its delivery path, and queued work can be cancelled. A running Python function can finish after cancellation or window close. Use finite I/O timeouts in providers so those workers can also finish when the process exits. The broker's own request timeout limits how long a result can be applied.
 
+
+## Python mutation providers
+
+Register writes separately from reads using `MutationProvider`. Supply a host-authored description of the affected resource and a function that validates the arguments and performs the write.
+
+```python
+panel = RendererPanel(parent, queries={"read_note": store.read},
+                      mutations={"write_note": MutationProvider("the in-memory note", store.write)})
+```
+
+A generated action can propose an allowlisted mutation. The native confirmation shows the resource, tool name, and complete JSON arguments before a worker can run. **No** is the default and closing the confirmation declines it. The panel declines proposals whose review exceeds 4 KiB. After **Yes**, the C++ broker checks the session and request again before the worker starts. A successful result resumes the originating action. A provider failure ends the action and records a diagnostic.
+
+The panel runs at most one approved write at a time, including across restarts. Cancellation retires its request and discards any late result. A provider that already started can still finish its write. Hosts own validation, resource authorization, and idempotency for durable effects.
 
 ## Workbench replay file format
 

@@ -115,6 +115,14 @@ python3 examples/wxpython/stations.py --binding-dir build/wxpython
 
 Choose a station to load the bundled readings into a native table and chart. The named Python provider runs in a worker thread and submits its result through the C++ query broker. Changing stations clears the previous readings while the new query is pending. [Python query API and cancellation behavior](docs/STREAMING.md#python-query-providers)
 
+### Run the confirmed Python write demo
+
+```sh
+python3 examples/wxpython/notes.py --binding-dir build/wxpython
+```
+
+Edit the note and choose **Save note** to review the target and arguments. Choose **Yes** to update the in-memory note and refresh its displayed value, or **No** to leave it as it was. The example runs offline and keeps changes only for the current run. [Python mutation contract](docs/STREAMING.md#python-mutation-providers)
+
 ## Run the Data Inspector
 
 The independent Data Inspector host demonstrates two registered wxWidgets controls and an offline, read-only sensor query. Load the bundled dataset or open a CSV with the header `station,temperature,humidity` and rows for North or South stations. The station filter drives the custom summary and humidity gauge. **View → Compare stations** adds a computed table and chart.
