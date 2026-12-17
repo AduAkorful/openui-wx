@@ -33,11 +33,13 @@ On the **Trace** tab, enable **Capture the next session**, then start the bundle
 
 After the session ends, choose **Replay**. **Play events** follows the recorded intervals at speeds from 0.25× to 4×. **Pause events** holds your place, including any remaining wait before the next event. Use **Next event**, **Previous event**, or select a timeline row to inspect the preview after that event. The Workbench compares component structure and diagnostic codes at each boundary. Stepping or seeking backward rebuilds the recorded prefix in a fresh offline renderer. By default the capture tracks source delivery and termination. Before starting the session, also enable **Include text edits, focus, and caret** to record native text-field edits and positions during streaming. Playback restores the recorded field and caret in the native preview.
 
+When replay diverges, choose **First difference** to seek to the first failing event and open the **Differences** tab. It shows the affected source byte range and a bounded chunk preview, plus the expected and replayed results, component types and parent indexes, and diagnostic codes. An asterisk marks a differing row. Older replay files provide expected counts and fingerprints.
+
 **Export summary** saves a local JSON Lines file with timestamps relative to session start, revisions, event results, and counts. The summary excludes source, entered text, control IDs, caret positions, and runtime state.
 
 For a non-sensitive capture, **Export replay file** saves the original source bytes and any opted-in text-field values after you review what the file contains. Password controls are excluded from text capture. **Open replay file** validates the file and starts an offline replay in a fresh native renderer. A complete capture can include a cancellation or renderer failure. Captures with dropped events are eligible for summary export only.
 
-Run `openuiwx_workbench --check-trace PATH` to replay a file in a fresh process and check every event. It exits with `0` for a match, `1` for a divergence, and `2` when the file cannot be read or replayed. The command uses the native renderer, so it needs a graphical session or Xvfb on Linux.
+Run `openuiwx_workbench --check-trace PATH` to replay a file in a fresh process and check every event. It exits with `0` for a match, `1` for a divergence, and `2` when the file cannot be read or replayed. On divergence it writes a JSON object to stderr with the first failing event and its expected and replayed results, counts, and fingerprints. The command uses the native renderer, so it needs a graphical session or Xvfb on Linux.
 
 ### Generate live with OpenAI or OpenRouter
 

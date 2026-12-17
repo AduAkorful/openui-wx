@@ -75,3 +75,16 @@ Version 2 starts with `OUWXTR2` and a line feed. It extends v1 with text-field i
 In each v2 event, three additional little-endian unsigned 64-bit words follow the original nine words. They contain the control key's UTF-8 byte length, the caret position, and the FNV-1a fingerprint of the runtime store at that boundary. The payload follows in two parts, the source or edited text bytes and then the control key bytes. The 1 MiB budget covers both parts across the capture.
 
 Replay applies edits through the runtime's native input path and checks the store fingerprint at each boundary. The visible Workbench restores focus to the recorded text control when it is available. The hidden CI checker validates control identity, caret position, and store fingerprints. Focus outside native text fields is represented as a focus-clear event.
+
+
+Version 3 starts with `OUWXTR3` and a line feed. A third header word follows the session ID and event count. Its value is 0 for source-only capture or 1 when native text interaction is included. Each event retains the original nine words and, for text interaction files, the three v2 words. Three additional words follow those fields.
+
+| Word | Meaning |
+| --- | --- |
+| 1 | Structural detail present, 0 or 1 |
+| 2 | Component detail byte count |
+| 3 | Diagnostic detail byte count |
+
+The payload contains source or edited text, the control key when present, the component detail, and the diagnostic detail in that order. Component lines contain a type identifier and a tab followed by the zero-based parent index or `root`. Diagnostic detail is one code per line. Both use line-feed terminators. Import checks row counts, parent indexes, and consistency with the event's structural fingerprint. Versions 1 and 2 provide comparable counts and fingerprints.
+
+New recordings keep details where the types and codes fit a 4 KiB budget per event and 1 MiB across the trace. When an event exceeds those limits, the recorder retains its counts and fingerprint. The **Differences** tab shows each side of the comparison, and **First difference** rebuilds the preview at the earliest mismatch observed by the replay. Source offsets are zero-based byte ranges in the attempted stream. The displayed chunk excerpt is capped at 512 bytes. The first-difference JSON written by the CLI contains results, counts, and fingerprints.

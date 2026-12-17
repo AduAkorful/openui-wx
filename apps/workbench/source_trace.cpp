@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <locale>
 #include <sstream>
 #include <utility>
@@ -17,14 +18,18 @@ namespace {
 
 constexpr std::size_t event_limit = 4096;
 constexpr std::size_t byte_limit = 1024 * 1024;
+constexpr std::size_t detail_byte_limit = 1024 * 1024;
+constexpr std::size_t boundary_detail_limit = 4096;
 
 // Replay traces use little-endian unsigned 64-bit words.
 constexpr std::string_view source_magic = "OUWXTR1\n";
 constexpr std::string_view input_magic = "OUWXTR2\n";
+constexpr std::string_view details_magic = "OUWXTR3\n";
 constexpr std::size_t source_fields = 9;
 constexpr std::size_t input_fields = 3;
-constexpr std::size_t max_file_bytes =
-    source_magic.size() + 16 + event_limit * (source_fields + input_fields) * 8 + byte_limit;
+constexpr std::size_t detail_fields = 3;
+constexpr std::size_t max_file_bytes = details_magic.size() + 24
+    + event_limit * (source_fields + input_fields + detail_fields) * 8 + byte_limit + detail_byte_limit;
 constexpr std::size_t input_key_limit = 4096;
 constexpr std::size_t text_byte_limit = 64 * 1024;
 constexpr std::size_t caret_limit = 16 * 1024;
@@ -80,6 +85,93 @@ bool read_words(wxFile& file, std::array<std::uint64_t, Count>& words) {
     return true;
 }
 
+bool read_payload(wxFile& file, std::string& value, std::size_t size) {
+    value.resize(size);
+    return !size || file.Read(value.data(), size) == static_cast<wxFileOffset>(size);
+}
+
+bool write_payload(wxTempFile& file, std::string_view value) {
+    return value.empty() || file.Write(value.data(), value.size());
+}
+
+constexpr std::uint64_t fingerprint_seed = 14695981039346656037ull;
+
+void add_fingerprint(std::uint64_t& hash, std::string_view value) {
+    for (const unsigned char byte : value) {
+        hash ^= byte;
+        hash *= 1099511628211ull;
+    }
+    hash ^= 0xff;
+    hash *= 1099511628211ull;
+}
+
+bool safe_detail_name(std::string_view name) {
+    return !name.empty() && name.size() <= 128 && std::ranges::all_of(name, [](unsigned char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+               (c >= '0' && c <= '9') || c == '-' || c == '_';
+    });
+}
+
+std::optional<StructureDetails> collect_details(const wx::RendererPanel& renderer, std::size_t budget) {
+    StructureDetails details;
+    if (const auto* snapshot = renderer.inspection()) {
+        for (const auto& component : snapshot->components) {
+            const auto parent = component.parent ? std::to_string(*component.parent) : "root";
+            if (!safe_detail_name(component.type) || component.type.size() + parent.size() + 2 > budget) return {};
+            details.components += component.type + "\t" + parent + "\n";
+            budget -= component.type.size() + parent.size() + 2;
+        }
+    }
+    for (const auto& diagnostic : renderer.diagnostics()) {
+        if (!safe_detail_name(diagnostic.code) || diagnostic.code.size() + 1 > budget) return {};
+        details.diagnostics += diagnostic.code + "\n";
+        budget -= diagnostic.code.size() + 1;
+    }
+    return details;
+}
+
+bool matches_details(const StructureDetails& details, const Structure& structure) {
+    const auto take_line = [](std::string_view& entries) {
+        const auto end = entries.find('\n');
+        if (end == std::string_view::npos) return std::string_view{};
+        const auto line = entries.substr(0, end);
+        entries.remove_prefix(end + 1);
+        return line;
+    };
+
+    auto hash = fingerprint_seed;
+    std::size_t index = 0;
+    std::string_view components = details.components;
+    while (!components.empty()) {
+        const auto line = take_line(components);
+        const auto tab = line.find('\t');
+        if (tab == std::string_view::npos || !safe_detail_name(line.substr(0, tab))) return false;
+        const auto parent = line.substr(tab + 1);
+        if (parent != "root") {
+            std::size_t parent_index = 0;
+            const auto end = parent.data() + parent.size();
+            const auto parsed = std::from_chars(parent.data(), end, parent_index);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || parent_index >= index ||
+                (parent.size() > 1 && parent.front() == '0')) return false;
+        }
+        add_fingerprint(hash, line.substr(0, tab));
+        add_fingerprint(hash, parent);
+        ++index;
+    }
+    if (index != structure.components) return false;
+
+    add_fingerprint(hash, "diagnostics");
+    std::size_t count = 0;
+    std::string_view diagnostics = details.diagnostics;
+    while (!diagnostics.empty()) {
+        const auto code = take_line(diagnostics);
+        if (!safe_detail_name(code)) return false;
+        add_fingerprint(hash, code);
+        ++count;
+    }
+    return count == structure.diagnostics && hash == structure.fingerprint;
+}
+
 } // namespace
 
 std::string_view trace_name(TraceKind kind) {
@@ -115,15 +207,8 @@ std::string_view trace_result(wx::UpdateResult result) {
 Structure structure_of(const wx::RendererPanel& renderer) {
     // Fingerprint only component types, parent positions and diagnostic codes.
     // It is used for local equality checks, never for identifying user data.
-    Structure result{14695981039346656037ull, 0, renderer.diagnostics().size()};
-    const auto add = [&result](std::string_view value) {
-        for (const unsigned char byte : value) {
-            result.fingerprint ^= byte;
-            result.fingerprint *= 1099511628211ull;
-        }
-        result.fingerprint ^= 0xff;
-        result.fingerprint *= 1099511628211ull;
-    };
+    Structure result{fingerprint_seed, 0, renderer.diagnostics().size()};
+    const auto add = [&result](std::string_view value) { add_fingerprint(result.fingerprint, value); };
     if (const auto* snapshot = renderer.inspection()) {
         result.components = snapshot->components.size();
         for (const auto& component : snapshot->components) {
@@ -134,6 +219,10 @@ Structure structure_of(const wx::RendererPanel& renderer) {
     add("diagnostics");
     for (const auto& diagnostic : renderer.diagnostics()) add(diagnostic.code);
     return result;
+}
+
+std::optional<StructureDetails> structure_details_of(const wx::RendererPanel& renderer) {
+    return collect_details(renderer, boundary_detail_limit);
 }
 
 std::uint64_t state_fingerprint(const wx::RendererPanel& renderer) {
@@ -152,6 +241,7 @@ void SourceTrace::start(const wx::RendererPanel& renderer, bool includes_text_in
     events_.clear();
     session_ = renderer.inspection() ? renderer.inspection()->session : 0;
     bytes_ = 0;
+    detail_bytes_ = 0;
     dropped_ = 0;
     start_ = std::chrono::steady_clock::now();
     record(TraceKind::begin, {}, session_ ? wx::UpdateResult::applied : wx::UpdateResult::runtime_failure,
@@ -169,9 +259,11 @@ void SourceTrace::record(TraceKind kind, std::string_view bytes, wx::UpdateResul
     const auto elapsed = std::chrono::steady_clock::now() - start_;
     const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     const auto* snapshot = renderer.inspection();
+    auto details = collect_details(renderer, std::min(boundary_detail_limit, detail_byte_limit - detail_bytes_));
+    if (details) detail_bytes_ += details->size();
     events_.push_back({kind, std::string(bytes), result, static_cast<std::uint64_t>(millis),
                        snapshot ? snapshot->revision : 0, structure_of(renderer), std::string(input_key), caret,
-                       includes_text_input_ ? state_fingerprint(renderer) : 0});
+                       includes_text_input_ ? state_fingerprint(renderer) : 0, std::move(details)});
     bytes_ += bytes.size() + input_key.size();
 }
 
@@ -199,10 +291,9 @@ bool SourceTrace::can_export_replay() const {
 
 bool SourceTrace::write_replay(const wxString& path) const {
     if (!can_export_replay()) return false;
-    const auto magic = includes_text_input_ ? input_magic : source_magic;
     wxTempFile file(path);
-    if (!file.IsOpened() || !file.Write(magic.data(), magic.size()) ||
-        !write_words(file, std::array<std::uint64_t, 2>{session_, events_.size()})) return false;
+    if (!file.IsOpened() || !write_payload(file, details_magic) ||
+        !write_words(file, std::array<std::uint64_t, 3>{session_, events_.size(), includes_text_input_})) return false;
 
     for (std::size_t i = 0; i < events_.size(); ++i) {
         const auto& event = events_[i];
@@ -217,8 +308,13 @@ bool SourceTrace::write_replay(const wxString& path) const {
         if (includes_text_input_ &&
             !write_words(file, std::array<std::uint64_t, input_fields>{
                 event.input_key.size(), event.caret, event.state_fingerprint})) return false;
-        if ((!event.bytes.empty() && !file.Write(event.bytes.data(), event.bytes.size())) ||
-            (!event.input_key.empty() && !file.Write(event.input_key.data(), event.input_key.size()))) return false;
+        const auto* details = event.details ? &*event.details : nullptr;
+        if (!write_words(file, std::array<std::uint64_t, detail_fields>{
+                details != nullptr, details ? details->components.size() : 0, details ? details->diagnostics.size() : 0}) ||
+            !write_payload(file, event.bytes) || !write_payload(file, event.input_key) ||
+            (details && (!write_payload(file, details->components) || !write_payload(file, details->diagnostics)))) {
+            return false;
+        }
     }
     return file.Commit();
 }
@@ -233,13 +329,16 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
     std::array<char, source_magic.size()> magic;
     if (file.Read(magic.data(), magic.size()) != static_cast<wxFileOffset>(magic.size())) return std::nullopt;
     const std::string_view signature(magic.data(), magic.size());
-    const bool includes_text = signature == input_magic;
-    if (!includes_text && signature != source_magic) return std::nullopt;
+    const bool includes_details = signature == details_magic;
+    if (!includes_details && signature != input_magic && signature != source_magic) return std::nullopt;
 
     std::array<std::uint64_t, 2> header;
     if (!read_words(file, header)) return std::nullopt;
     const auto [session, count] = header;
     if (!session || count < 2 || count > event_limit) return std::nullopt;
+    std::array<std::uint64_t, 1> flags{signature == input_magic};
+    if (includes_details && (!read_words(file, flags) || flags.front() > 1)) return std::nullopt;
+    const bool includes_text = flags.front() != 0;
 
     SourceTrace trace;
     trace.session_ = session;
@@ -267,15 +366,30 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
         if (!trace.events_.empty() && (elapsed < trace.events_.back().elapsed_ms ||
                                       revision < trace.events_.back().revision)) return std::nullopt;
 
-        std::string bytes(static_cast<std::size_t>(size), '\0');
-        if (size && file.Read(bytes.data(), bytes.size()) != static_cast<wxFileOffset>(size)) return std::nullopt;
-        std::string key(static_cast<std::size_t>(key_size), '\0');
-        if (key_size && file.Read(key.data(), key.size()) != static_cast<wxFileOffset>(key_size)) return std::nullopt;
-        if ((!key.empty() && !valid_text(key)) || (edit && !valid_text(bytes))) return std::nullopt;
+        std::array<std::uint64_t, detail_fields> detail_header{};
+        if (includes_details && !read_words(file, detail_header)) return std::nullopt;
+        const auto [detail_present, component_size, diagnostic_size] = detail_header;
+        const auto limit = std::min(boundary_detail_limit, detail_byte_limit - trace.detail_bytes_);
+        if (detail_present > 1 || component_size > limit || diagnostic_size > limit - component_size ||
+            (!detail_present && (component_size || diagnostic_size))) return std::nullopt;
+
+        std::string bytes;
+        std::string key;
+        if (!read_payload(file, bytes, static_cast<std::size_t>(size)) ||
+            !read_payload(file, key, static_cast<std::size_t>(key_size)) ||
+            (!key.empty() && !valid_text(key)) || (edit && !valid_text(bytes))) return std::nullopt;
+        const Structure structure{fingerprint, static_cast<std::size_t>(components), static_cast<std::size_t>(diagnostics)};
+        std::optional<StructureDetails> details;
+        if (detail_present) {
+            details.emplace();
+            if (!read_payload(file, details->components, static_cast<std::size_t>(component_size)) ||
+                !read_payload(file, details->diagnostics, static_cast<std::size_t>(diagnostic_size)) ||
+                !matches_details(*details, structure)) return std::nullopt;
+            trace.detail_bytes_ += details->size();
+        }
         trace.bytes_ += bytes.size() + key.size();
-        trace.events_.push_back({kind, std::move(bytes), result, elapsed, revision,
-                                 {fingerprint, static_cast<std::size_t>(components),
-                                  static_cast<std::size_t>(diagnostics)}, std::move(key), caret, state});
+        trace.events_.push_back({kind, std::move(bytes), result, elapsed, revision, structure,
+                                 std::move(key), caret, state, std::move(details)});
     }
 
     char extra;

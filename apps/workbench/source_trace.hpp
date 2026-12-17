@@ -23,6 +23,12 @@ struct Structure {
     bool operator==(const Structure&) const = default;
 };
 
+struct StructureDetails {
+    std::string components;
+    std::string diagnostics;
+    std::size_t size() const { return components.size() + diagnostics.size(); }
+};
+
 struct SourceEvent {
     TraceKind kind;
     std::string bytes;
@@ -33,11 +39,13 @@ struct SourceEvent {
     std::string input_key;
     std::uint64_t caret = 0;
     std::uint64_t state_fingerprint = 0;
+    std::optional<StructureDetails> details;
 };
 
 std::string_view trace_name(TraceKind kind);
 std::string_view trace_result(wx::UpdateResult result);
 Structure structure_of(const wx::RendererPanel& renderer);
+std::optional<StructureDetails> structure_details_of(const wx::RendererPanel& renderer);
 std::uint64_t state_fingerprint(const wx::RendererPanel& renderer);
 
 class SourceTrace {
@@ -59,6 +67,7 @@ private:
     std::chrono::steady_clock::time_point start_;
     wx::SessionId session_ = 0;
     std::size_t bytes_ = 0;
+    std::size_t detail_bytes_ = 0;
     std::size_t dropped_ = 0;
     bool includes_text_input_ = false;
 };

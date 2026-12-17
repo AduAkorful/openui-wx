@@ -16,7 +16,6 @@
 #include <wx/choice.h>
 #include <wx/file.h>
 #include <wx/filedlg.h>
-#include <wx/filefn.h>
 #include <wx/listbox.h>
 #include <wx/msgdlg.h>
 #include <wx/frame.h>
@@ -40,6 +39,7 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -68,9 +68,13 @@ void verify_openrouter_workbench(wxFrame& frame);
 
 namespace {
 
+using openui::workbench::SourceEvent;
 using openui::workbench::SourceTrace;
+using openui::workbench::Structure;
+using openui::workbench::StructureDetails;
 using openui::workbench::TraceKind;
 using openui::workbench::structure_of;
+using openui::workbench::structure_details_of;
 using openui::workbench::state_fingerprint;
 using openui::workbench::trace_name;
 using openui::workbench::trace_result;
@@ -181,6 +185,91 @@ public:
     explicit ComponentRow(std::size_t index) : index(index) {}
     const std::size_t index;
 };
+
+struct TraceDifference {
+    std::size_t event;
+    UpdateResult result;
+    Structure structure;
+    std::uint64_t state_fingerprint;
+    bool clock_set;
+    std::optional<StructureDetails> details;
+};
+
+bool has_source_bytes(TraceKind kind) {
+    return kind == TraceKind::append || kind == TraceKind::batch;
+}
+
+wxString trace_source_excerpt(std::string_view bytes) {
+    constexpr std::size_t preview_limit = 512;
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::string excerpt;
+    for (const unsigned char byte : bytes.substr(0, preview_limit)) {
+        if (byte == '\n' || byte == '\t' || (byte >= 32 && byte <= 126 && byte != '\\')) {
+            excerpt.push_back(static_cast<char>(byte));
+        } else {
+            excerpt += "\\x";
+            excerpt.push_back(hex[byte >> 4]);
+            excerpt.push_back(hex[byte & 15]);
+        }
+    }
+    if (bytes.size() > preview_limit) excerpt += "\n…";
+    return display(excerpt);
+}
+
+wxString trace_comparison_side(UpdateResult result, const Structure& structure,
+                               const std::optional<StructureDetails>& details,
+                               const std::optional<StructureDetails>& other,
+                               std::optional<std::uint64_t> state, bool clock_set) {
+    std::ostringstream side;
+    side << "Result  " << trace_result(result)
+         << "\nStructure fingerprint  " << std::hex << structure.fingerprint << std::dec;
+    if (state) side << "\nState fingerprint  " << std::hex << *state << std::dec;
+    if (!clock_set) side << "\nLogical clock rejected the event time.";
+    const auto write_entries = [&](const std::string StructureDetails::* entries, bool numbered) {
+        if (!details) {
+            side << "Details unavailable.\n";
+            return;
+        }
+        if ((details.value().*entries).empty()) {
+            side << "None\n";
+            return;
+        }
+        std::istringstream lines(details.value().*entries);
+        std::istringstream comparison(other ? other.value().*entries : std::string{});
+        std::string line;
+        std::string counterpart;
+        for (std::size_t index = 0; std::getline(lines, line); ++index) {
+            const bool changed = other && (!std::getline(comparison, counterpart) || line != counterpart);
+            side << (changed ? "* " : "  ");
+            if (numbered) side << index << "  ";
+            side << line << '\n';
+        }
+    };
+    side << "\n\nComponents (" << structure.components << ")  [index, type, parent]\n";
+    write_entries(&StructureDetails::components, true);
+    side << "\nDiagnostic codes (" << structure.diagnostics << ")\n";
+    write_entries(&StructureDetails::diagnostics, false);
+    return display(side.str());
+}
+
+void print_trace_difference(const SourceEvent& expected, const TraceDifference& replayed, bool includes_state) {
+    std::ostringstream report;
+    report.imbue(std::locale::classic());
+    report << R"({"type":"openui-wx-trace-difference","version":1,"event":)" << replayed.event << ",\"kind\":\"" << trace_name(expected.kind)
+           << "\",\"clock_applied\":" << (replayed.clock_set ? "true" : "false");
+    const auto write_side = [&](std::string_view name, UpdateResult result, const Structure& structure,
+                                std::uint64_t state) {
+        report << ",\"" << name << "\":{\"result\":\"" << trace_result(result)
+               << "\",\"components\":" << structure.components << ",\"diagnostics\":" << structure.diagnostics
+               << ",\"structure_fingerprint\":\"" << std::hex << structure.fingerprint << std::dec << '"';
+        if (includes_state) report << ",\"state_fingerprint\":\"" << std::hex << state << std::dec << '"';
+        report << '}';
+    };
+    write_side("expected", expected.result, expected.structure, expected.state_fingerprint);
+    write_side("replayed", replayed.result, replayed.structure, replayed.state_fingerprint);
+    report << "}\n";
+    std::cerr << report.str();
+}
 
 struct TraceSpeed {
     std::string_view label;
@@ -306,6 +395,8 @@ public:
         make_inspectors(*tabs_);
         make_local_editor(*tabs_);
         make_trace_page(*tabs_);
+        make_trace_differences_page(*tabs_);
+        refresh_trace();
         splitter->SplitVertically(preview, tabs_, FromDIP(530));
         layout->Add(splitter, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
         surface->SetSizer(layout);
@@ -356,6 +447,40 @@ public:
     }
 
 #ifdef OPENUIWX_WORKBENCH_VERIFY
+    void verify_trace_difference(const wxString& path) {
+        if (!load_replay_file(path)) {
+            finish_workbench_verification(*this, 1);
+            return;
+        }
+        while (trace_next_->IsEnabled()) next_trace_event();
+        const bool legacy = !trace_.events()[1].details;
+        const bool found_first = first_trace_difference_ && first_trace_difference_->event == 2 &&
+            last_trace_difference_ && last_trace_difference_->event == trace_.events().size();
+        wxCommandEvent button(wxEVT_BUTTON, trace_first_difference_->GetId());
+        trace_first_difference_->ProcessWindowEvent(button);
+        if (trace_timer_.IsRunning()) {
+            wxEventLoop loop;
+            wxTimer poll;
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            poll.Bind(wxEVT_TIMER, [&](wxTimerEvent&) {
+                if (!trace_timer_.IsRunning() || std::chrono::steady_clock::now() >= deadline) loop.Exit();
+            });
+            if (poll.Start(5)) loop.Run();
+        }
+        const bool details_match = found_first && trace_position_ == 2 &&
+            tabs_->GetCurrentPage() == trace_differences_page_ &&
+            trace_difference_event_->GetLabel().Contains("Source bytes [0, ") &&
+            (legacy
+                ? trace_expected_->GetValue().Contains("Details unavailable.") &&
+                  trace_replayed_->GetValue().Contains("0  TextContent")
+                : trace_difference_source_->GetValue().Contains("UnknownTraceWidget") &&
+                  trace_expected_->GetValue().Contains("* 0  InlineHeader") &&
+                  trace_replayed_->GetValue().Contains("Components (0)") &&
+                  trace_replayed_->GetValue().Contains("* unknown-component"));
+        if (!details_match) std::cerr << "The difference inspector did not show the first differing event.\n";
+        finish_workbench_verification(*this, details_match ? 0 : 1);
+    }
+
     void verify_form_capture(const wxString& path) {
         trace_arm_->SetValue(true);
         trace_input_opt_in_->SetValue(true);
@@ -409,21 +534,8 @@ public:
                        && summary.find(R"("replayable":false)") != std::string::npos
                        && summary.find(R"("kind":"stream.end")") != std::string::npos,
                        "The export leaked source or omitted required metadata.")) return false;
-            if (!replay_path.empty()) {
-                if (!check(trace_.write_replay(replay_path), "Could not export the complete trace.")) return false;
-                const auto diverged_path = replay_path + ".diff";
-                if (!check(wxCopyFile(replay_path, diverged_path), "Could not copy the trace fixture.")) return false;
-                wxFile altered(diverged_path, wxFile::read_write);
-                // V1 header (24 bytes), then seven 64-bit words before the first fingerprint.
-                constexpr wxFileOffset first_fingerprint = 24 + 7 * 8;
-                unsigned char byte = 0;
-                if (!check(altered.Seek(first_fingerprint) == first_fingerprint && altered.Read(&byte, 1) == 1 &&
-                           altered.Seek(first_fingerprint) == first_fingerprint,
-                           "Could not locate the trace fingerprint.")) return false;
-                byte ^= 1;
-                if (!check(altered.Write(&byte, 1) == 1 && altered.Close(),
-                           "Could not mutate the trace fingerprint.")) return false;
-            }
+            if (!replay_path.empty() &&
+                !check(trace_.write_replay(replay_path), "Could not export the complete trace.")) return false;
 
             for (int run = 0; run < 2; ++run) {
                 replay_trace();
@@ -621,6 +733,35 @@ public:
                        trace_.summary_jsonl().find("password-canary") == std::string::npos,
                        "A password field was available to the text trace.")) return false;
 
+            if (!replay_path.empty()) {
+                // Keep the recorded observations intact and replace the attempted source bytes.
+                constexpr std::string_view original = "root = InlineHeader(\"Difference\", \"Fixture\")\n";
+                std::string changed = "root = UnknownTraceWidget()";
+                changed.resize(original.size() - 1, ' ');
+                changed += '\n';
+                trace_arm_->SetValue(true);
+                editor_->ChangeValue(display(original));
+                chunk_bytes_->SetValue(256);
+                run_local(true);
+
+                const auto path = replay_path + ".diff";
+                if (!check(trace_.events().size() == 3 && trace_.write_replay(path),
+                           "Could not export the reference trace for the divergence test.")) return false;
+                // V3 header, then two source-only event headers. The begin payload is empty.
+                constexpr wxFileOffset chunk_offset = 32 + 2 * (9 + 3) * 8;
+                wxFile altered(path, wxFile::read_write);
+                if (!check(altered.Seek(chunk_offset) == chunk_offset &&
+                           altered.Write(changed.data(), changed.size()) == changed.size() && altered.Close(),
+                           "Could not replace the source chunk in the divergence fixture.")) return false;
+
+                const auto invalid_path = replay_path + ".bad-details";
+                if (!check(trace_.write_replay(invalid_path), "Could not export the structural detail fixture.")) return false;
+                wxFile invalid(invalid_path, wxFile::read_write);
+                const auto detail_offset = chunk_offset + static_cast<wxFileOffset>(original.size());
+                if (!check(invalid.Seek(detail_offset) == detail_offset && invalid.Write("Z", 1) == 1 &&
+                           invalid.Close(), "Could not corrupt the recorded component detail.")) return false;
+            }
+
             // Verify that after a gap the trace keeps its contiguous recorded prefix.
             SourceTrace bounded;
             bounded.start(*renderer_);
@@ -666,6 +807,8 @@ private:
             trace_rows_->Clear();
             trace_position_ = 0;
             trace_differences_ = 0;
+            first_trace_difference_.reset();
+            last_trace_difference_.reset();
             capturing_ = session_ != 0;
         }
         refresh_trace();
@@ -947,6 +1090,8 @@ private:
             controls->Add(button, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
         }
         controls->Add(trace_speed_, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
+        trace_first_difference_ = new wxButton(page, wxID_ANY, "First difference");
+        controls->Add(trace_first_difference_, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
         layout->Add(controls, 0, wxEXPAND | wxLEFT, FromDIP(6));
         auto* files = new wxWrapSizer(wxHORIZONTAL);
         trace_export_ = new wxButton(page, wxID_ANY, "Export summary");
@@ -979,7 +1124,77 @@ private:
         trace_export_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_trace(); });
         trace_export_replay_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_replay_file(); });
         trace_open_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { open_replay_file(); });
-        refresh_trace();
+        trace_first_difference_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+            if (current_mode_ != Mode::trace || !first_trace_difference_) return;
+            seek_trace(first_trace_difference_->event);
+            tabs_->ChangeSelection(tabs_->FindPage(trace_differences_page_));
+        });
+    }
+
+    void make_trace_differences_page(wxNotebook& tabs) {
+        trace_differences_page_ = new wxPanel(&tabs);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        trace_difference_event_ = new wxStaticText(trace_differences_page_, wxID_ANY, {});
+        layout->Add(trace_difference_event_, 0, wxEXPAND | wxALL, FromDIP(6));
+
+        trace_difference_source_ = readonly_text(trace_differences_page_, "trace-difference-source");
+        trace_difference_source_->SetMinSize(wxSize(-1, FromDIP(72)));
+        layout->Add(trace_difference_source_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+
+        auto* columns = new wxBoxSizer(wxHORIZONTAL);
+        const auto side = [&](const char* label, const char* name) {
+            auto* column = new wxBoxSizer(wxVERTICAL);
+            column->Add(new wxStaticText(trace_differences_page_, wxID_ANY, label), 0, wxBOTTOM, FromDIP(4));
+            auto* text = readonly_text(trace_differences_page_, name, wxTE_DONTWRAP);
+            auto font = text->GetFont();
+            font.SetFamily(wxFONTFAMILY_TELETYPE);
+            text->SetFont(font);
+            column->Add(text, 1, wxEXPAND);
+            columns->Add(column, 1, wxEXPAND | wxRIGHT, FromDIP(6));
+            return text;
+        };
+        trace_expected_ = side("Expected", "trace-expected");
+        trace_replayed_ = side("Replayed", "trace-replayed");
+        layout->Add(columns, 1, wxEXPAND | wxLEFT | wxBOTTOM, FromDIP(6));
+        trace_differences_page_->SetSizer(layout);
+        tabs.AddPage(trace_differences_page_, "Differences");
+    }
+
+    void refresh_trace_difference() {
+        const auto* mismatch = current_mode_ != Mode::trace ? nullptr
+            : last_trace_difference_ && last_trace_difference_->event == trace_position_ ? &*last_trace_difference_
+            : first_trace_difference_ ? &*first_trace_difference_ : nullptr;
+        if (!mismatch) {
+            trace_difference_event_->SetLabel(current_mode_ == Mode::trace
+                ? "No differences through the current event." : "Replay a trace to inspect differences.");
+            show_text(*trace_difference_source_, {});
+            show_text(*trace_expected_, {});
+            show_text(*trace_replayed_, {});
+            return;
+        }
+
+        const auto& events = trace_.events();
+        const auto& expected = events[mismatch->event - 1];
+        auto label = wxString::Format("Event %zu", mismatch->event) + "  " + display(trace_name(expected.kind));
+        if (has_source_bytes(expected.kind)) {
+            std::size_t offset = 0;
+            for (std::size_t i = 0; i + 1 < mismatch->event; ++i) {
+                if (has_source_bytes(events[i].kind)) offset += events[i].bytes.size();
+            }
+            label += wxString::Format("  Source bytes [%zu, %zu)", offset, offset + expected.bytes.size());
+            show_text(*trace_difference_source_, trace_source_excerpt(expected.bytes));
+        } else {
+            show_text(*trace_difference_source_, "This event carries no source chunk.");
+        }
+        trace_difference_event_->SetLabel(label);
+        const auto state = [&](std::uint64_t hash) -> std::optional<std::uint64_t> {
+            return trace_.includes_text_input() ? std::optional(hash) : std::nullopt;
+        };
+        show_text(*trace_expected_, trace_comparison_side(expected.result, expected.structure, expected.details,
+                                                          mismatch->details, state(expected.state_fingerprint), true));
+        show_text(*trace_replayed_, trace_comparison_side(mismatch->result, mismatch->structure, mismatch->details,
+                                                          expected.details, state(mismatch->state_fingerprint),
+                                                          mismatch->clock_set));
     }
 
     void capture_text_position() {
@@ -1030,6 +1245,7 @@ private:
         trace_play_->SetLabel(playing ? "Pause events" : "Play events");
         trace_play_->Enable(replaying && session_ && !seeking && trace_position_ < events.size());
         trace_speed_->Enable(replaying && session_);
+        trace_first_difference_->Enable(replaying && first_trace_difference_.has_value());
         trace_previous_->Enable(replaying && session_ && !seeking && trace_position_ > 1);
         trace_next_->Enable(replaying && session_ && !seeking && trace_position_ < events.size());
         trace_export_->Enable(!capturing_ && !events.empty());
@@ -1041,8 +1257,8 @@ private:
                                       trace_differences_);
             if (seeking) status += wxString::Format("\nSeeking to event %zu", trace_target_);
             if (trace_focus_unavailable_) status += "\nThe recorded text control could not receive focus.";
-            if (last_trace_difference_) {
-                status += wxString::Format("\nLast difference at event %zu.", last_trace_difference_);
+            if (first_trace_difference_) {
+                status += wxString::Format("\nFirst difference at event %zu.", first_trace_difference_->event);
             }
         } else if (capturing_) {
             status = "Recording source updates…";
@@ -1054,6 +1270,7 @@ private:
             trace_status_->SetLabel(status);
             if (trace_status_->IsShownOnScreen()) trace_status_->GetParent()->Layout();
         }
+        refresh_trace_difference();
     }
 
     void replay_trace() {
@@ -1065,7 +1282,8 @@ private:
     void reset_trace_renderer() {
         trace_position_ = 0;
         trace_differences_ = 0;
-        last_trace_difference_ = 0;
+        first_trace_difference_.reset();
+        last_trace_difference_.reset();
         replay_text_focus_.clear();
         trace_focus_unavailable_ = false;
         begin_preview(Mode::trace);
@@ -1164,7 +1382,10 @@ private:
                 }
             }
             std::cout << "Replayed " << trace_position_ << " events. " << trace_differences_ << " differences.\n";
-            if (trace_differences_) std::cerr << "Last difference at event " << last_trace_difference_ << ".\n";
+            if (first_trace_difference_) {
+                const auto& difference = *first_trace_difference_;
+                print_trace_difference(events[difference.event - 1], difference, trace_.includes_text_input());
+            }
             finish_workbench_verification(*this, trace_differences_ ? 1 : 0);
         }
     }
@@ -1200,10 +1421,13 @@ private:
             received_->append(event.bytes);
         }
         ++trace_position_;
-        if (!clock_set || result != event.result || structure_of(*renderer_) != event.structure ||
-            (trace_.includes_text_input() && state_fingerprint(*renderer_) != event.state_fingerprint)) {
+        const auto structure = structure_of(*renderer_);
+        const auto state = trace_.includes_text_input() ? state_fingerprint(*renderer_) : 0;
+        if (!clock_set || result != event.result || structure != event.structure || state != event.state_fingerprint) {
             ++trace_differences_;
-            last_trace_difference_ = trace_position_;
+            last_trace_difference_ = TraceDifference{trace_position_, result, structure, state, clock_set,
+                                                       structure_details_of(*renderer_)};
+            if (!first_trace_difference_) first_trace_difference_ = last_trace_difference_;
         }
     }
 
@@ -1239,7 +1463,7 @@ private:
             ? "\nAlso includes typed text, control IDs, focus and caret positions, and runtime state fingerprints."
             : wxString{};
         const auto message = "Save a replay file to:\n" + dialog.GetPath() +
-            "\n\nIncludes raw source bytes, event results, revisions, and component and diagnostic summaries." +
+            "\n\nIncludes raw source bytes, event results, revisions, component types and parent indexes, and diagnostic codes." +
             inputs + "\nExport only non-sensitive sessions. Recorded source and opted-in text are stored verbatim." +
             "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result)) +
             display(" · ") + wxString::Format("%zu source bytes", sample.bytes.size());
@@ -1468,6 +1692,12 @@ private:
     wxButton* trace_export_ = nullptr;
     wxButton* trace_export_replay_ = nullptr;
     wxButton* trace_open_ = nullptr;
+    wxButton* trace_first_difference_ = nullptr;
+    wxPanel* trace_differences_page_ = nullptr;
+    wxStaticText* trace_difference_event_ = nullptr;
+    wxTextCtrl* trace_difference_source_ = nullptr;
+    wxTextCtrl* trace_expected_ = nullptr;
+    wxTextCtrl* trace_replayed_ = nullptr;
     SourceTrace trace_;
     TracePlaybackClock trace_clock_;
     bool checking_trace_file_ = false;
@@ -1480,7 +1710,8 @@ private:
     std::size_t trace_position_ = 0;
     std::size_t trace_target_ = 0;
     std::size_t trace_differences_ = 0;
-    std::size_t last_trace_difference_ = 0;
+    std::optional<TraceDifference> first_trace_difference_;
+    std::optional<TraceDifference> last_trace_difference_;
     wxTimer playback_;
     wxTimer inspector_timer_;
     wxTimer trace_timer_;
@@ -1507,12 +1738,14 @@ public:
 #ifdef OPENUIWX_WORKBENCH_VERIFY
         const bool verify_form_capture = argc == 3 && wxString(argv[1]) == "--verify-form-capture";
         const bool verify_form_trace = argc == 3 && wxString(argv[1]) == "--verify-form-trace";
+        const bool verify_difference = argc == 3 && wxString(argv[1]) == "--verify-trace-difference";
         const bool verify = argc == 2 && wxString(argv[1]) == "--verify";
         const bool verify_local = argc == 2 && wxString(argv[1]) == "--verify-local";
         const bool verify_trace = (argc == 2 || argc == 3) && wxString(argv[1]) == "--verify-trace";
 #else
         constexpr bool verify_form_capture = false;
         constexpr bool verify_form_trace = false;
+        constexpr bool verify_difference = false;
         bool verify = false;
         bool verify_local = false;
         bool verify_trace = false;
@@ -1528,7 +1761,7 @@ public:
         }
 #endif
         if (verify || verify_local || verify_trace || port || verify_openrouter || check_trace ||
-            verify_form_capture || verify_form_trace) verification_result = 1;
+            verify_form_capture || verify_form_trace || verify_difference) verification_result = 1;
         const auto trace_path = argc == 3 ? wxString(argv[2]) : wxString{};
         auto* frame = new Workbench(verify ? 450 : 3000, port);
         if (!check_trace) frame->Show();
@@ -1538,6 +1771,10 @@ public:
                 return;
             }
 #ifdef OPENUIWX_WORKBENCH_VERIFY
+            if (verify_difference) {
+                frame->verify_trace_difference(trace_path);
+                return;
+            }
             if (verify_form_capture) {
                 frame->verify_form_capture(trace_path);
                 return;
