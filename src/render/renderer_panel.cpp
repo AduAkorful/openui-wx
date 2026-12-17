@@ -2,8 +2,20 @@
 
 #include "openui/wx/utf8_stream.hpp"
 #include "runtime_ffi.hpp"
+#include "catalog_controls.hpp"
 
 #include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
+#include <wx/collpane.h>
+#include <wx/dataview.h>
+#include <wx/datectrl.h>
+#include <wx/dateevt.h>
+#include <wx/notebook.h>
+#include <wx/radiobox.h>
+#include <wx/scrolwin.h>
+#include <wx/slider.h>
+#include <wx/statline.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -12,6 +24,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <unordered_map>
@@ -38,6 +51,12 @@ struct Widget {
     wxBoxSizer* owner = nullptr;
     wxBoxSizer* children = nullptr;
     wxStaticText* heading = nullptr;
+    wxStaticText* footer = nullptr;
+    wxNotebook* notebook = nullptr;
+    wxNotebook* book_owner = nullptr;
+    wxWindow* child_parent = nullptr;
+    detail::NativeRows data;
+    wxString placeholder;
     std::size_t index = 0;
 };
 
@@ -75,8 +94,15 @@ const char* stream_code(StreamStatus status) {
 class RendererPanel::Impl {
 public:
     Impl(RendererPanel& panel, RendererOptions options)
-        : panel_(panel), options_(options), layout_(new wxBoxSizer(wxVERTICAL)) {
-        panel_.SetSizer(layout_);
+        : panel_(panel), options_(std::move(options)),
+          viewport_(new wxScrolledWindow(&panel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                         wxHSCROLL | wxVSCROLL | wxTAB_TRAVERSAL)),
+          layout_(new wxBoxSizer(wxVERTICAL)) {
+        auto* outer = new wxBoxSizer(wxVERTICAL);
+        outer->Add(viewport_, 1, wxEXPAND);
+        panel_.SetSizer(outer);
+        viewport_->SetSizer(layout_);
+        viewport_->SetScrollRate(panel_.FromDIP(16), panel_.FromDIP(16));
     }
 
     SessionId begin() {
@@ -301,7 +327,12 @@ private:
     }
 
     void remove(Widget& widget) {
-        widget.owner->Detach(widget.window);
+        if (widget.book_owner) {
+            const auto page = widget.book_owner->FindPage(widget.window);
+            if (page != wxNOT_FOUND) widget.book_owner->RemovePage(page);
+        } else {
+            widget.owner->Detach(widget.window);
+        }
         widget.window->Hide();
         const wxWeakRef<wxWindow> removed(widget.window);
         panel_.CallAfter([removed] {
@@ -316,54 +347,163 @@ private:
         order_.clear();
         widgets_.clear();
         started_ = false;
+        viewport_->Scroll(0, 0);
+        viewport_->FitInside();
         panel_.Layout();
     }
 
-    Widget create(wxWindow* parent, wxBoxSizer* owner, NodeView node, const std::string& key) {
+    Widget create(wxWindow* parent, wxBoxSizer* owner, wxNotebook* book_owner,
+                  NodeView node, const std::string& key, const detail::NativeRows& data) {
         Widget widget;
         widget.owner = owner;
+        widget.book_owner = book_owner;
         const auto text = display_text(node.text);
         const std::weak_ptr<int> lifetime = lifetime_;
+        const auto choose = [this, key, lifetime](auto* source) {
+            if (lifetime.expired() || !is_current(key, source)) return;
+            const auto index = source->GetSelection();
+            const auto selection = index <= 0 ? no_parent : static_cast<std::size_t>(index - 1);
+            select(key, selection);
+        };
+
         switch (node.kind) {
         case NodeKind::column:
-        case NodeKind::row: {
+        case NodeKind::row:
+        case NodeKind::page: {
             auto* container = new wxPanel(parent);
             auto* outer = new wxBoxSizer(wxVERTICAL);
-            widget.heading = new wxStaticText(container, wxID_ANY, text);
-            outer->Add(widget.heading, 0, wxEXPAND);
-            widget.heading->Show(!text.empty());
+            if (node.kind != NodeKind::page) {
+                widget.heading = new wxStaticText(container, wxID_ANY, {});
+                outer->Add(widget.heading, 0, wxEXPAND);
+                widget.footer = new wxStaticText(container, wxID_ANY, {});
+            }
             widget.children = new wxBoxSizer(node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL);
             outer->Add(widget.children, 1, wxEXPAND);
+            if (widget.footer) outer->Add(widget.footer, 0, wxEXPAND);
             container->SetSizer(outer);
             widget.window = container;
             break;
         }
         case NodeKind::label:
-            widget.window = new wxStaticText(parent, wxID_ANY, text);
+            widget.window = new wxStaticText(parent, wxID_ANY, {});
             break;
         case NodeKind::input: {
-            auto* input = new wxTextCtrl(parent, wxID_ANY, text);
-            input->SetMaxLength(max_input_length);
+            const auto style = node.flags & detail::multiline ? wxTE_MULTILINE : 0;
+            auto* input = new wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize, style);
+            // GTK implements a native single-line length property. Other
+            // controls are also bounded by the event adapter.
+            if (!style) input->SetMaxLength(max_input_length);
             input->Bind(wxEVT_TEXT, [this, key, input, lifetime](wxCommandEvent&) {
                 if (lifetime.expired() || !is_current(key, input)) return;
-                const auto value = input->GetValue().utf8_string();
+                const auto original = input->GetValue();
+                const auto value = original.Left(max_input_length).utf8_string();
                 edit(key, value);
             });
             widget.window = input;
             break;
         }
         case NodeKind::button: {
-            auto* button = new wxButton(parent, wxID_ANY, text);
+            auto* button = new wxButton(parent, wxID_ANY, {});
             button->Bind(wxEVT_BUTTON, [this, key, button, lifetime](wxCommandEvent&) {
                 if (!lifetime.expired() && is_current(key, button)) click(key);
             });
             widget.window = button;
             break;
         }
+        case NodeKind::choice: {
+            auto* choice = new wxChoice(parent, wxID_ANY);
+            choice->Bind(wxEVT_CHOICE, [choose, choice](wxCommandEvent&) { choose(choice); });
+            widget.window = choice;
+            break;
+        }
+        case NodeKind::radio: {
+            auto* radio = new wxRadioBox(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                         choices(data, {}), 1, wxRA_SPECIFY_COLS);
+            for (std::size_t i = 0; i < data.size(); ++i) {
+                if (data[i].front().number) radio->Enable(i + 1, false);
+            }
+            radio->Bind(wxEVT_RADIOBOX, [choose, radio](wxCommandEvent&) { choose(radio); });
+            widget.window = radio;
+            break;
+        }
+        case NodeKind::check: {
+            auto* checkbox = new wxCheckBox(parent, wxID_ANY, {});
+            checkbox->Bind(wxEVT_CHECKBOX, [this, key, checkbox, lifetime](wxCommandEvent&) {
+                if (!lifetime.expired() && is_current(key, checkbox)) {
+                    select(key, checkbox->GetValue() ? 1 : 0);
+                }
+            });
+            widget.window = checkbox;
+            break;
+        }
+        case NodeKind::separator:
+            widget.window = new wxStaticLine(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                             node.flags & detail::vertical_line ? wxLI_VERTICAL : wxLI_HORIZONTAL);
+            break;
+        case NodeKind::table: {
+            auto* table = new wxDataViewListCtrl(parent, wxID_ANY);
+            table->SetMinSize({panel_.FromDIP(200), panel_.FromDIP(150)});
+            widget.window = table;
+            break;
+        }
+        case NodeKind::notebook:
+            widget.notebook = new wxNotebook(parent, wxID_ANY);
+            widget.window = widget.notebook;
+            break;
+        case NodeKind::chart:
+            widget.window = new detail::Chart(parent);
+            break;
+        case NodeKind::slider: {
+            auto* slider = new wxSlider(parent, wxID_ANY, node.aux, 0, node.extent);
+            slider->Bind(wxEVT_SLIDER, [this, key, slider, lifetime](wxCommandEvent&) {
+                if (!lifetime.expired() && is_current(key, slider)) select(key, slider->GetValue());
+            });
+            widget.window = slider;
+            break;
+        }
+        case NodeKind::date: {
+            auto* date = new wxDatePickerCtrl(parent, wxID_ANY, wxDefaultDateTime,
+                                               wxDefaultPosition, wxDefaultSize, wxDP_DROPDOWN | wxDP_ALLOWNONE);
+            date->Bind(wxEVT_DATE_CHANGED, [this, key, date, lifetime](wxDateEvent&) {
+                if (lifetime.expired() || !is_current(key, date)) return;
+                const auto value = date->GetValue();
+                edit(key, value.IsValid() ? value.FormatISODate().utf8_string() : std::string{});
+            });
+            widget.window = date;
+            break;
+        }
+        case NodeKind::accordion_page: {
+            auto* page = new wxCollapsiblePane(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
+                                                wxCP_NO_TLW_RESIZE);
+            widget.child_parent = page->GetPane();
+            widget.children = new wxBoxSizer(wxVERTICAL);
+            widget.child_parent->SetSizer(widget.children);
+            page->Bind(wxEVT_COLLAPSIBLEPANE_CHANGED, [this, key, page, lifetime](wxCollapsiblePaneEvent& event) {
+                if (!lifetime.expired() && is_current(key, page)) {
+                    viewport_->FitInside();
+                    viewport_->Layout();
+                }
+                event.Skip();
+            });
+            widget.window = page;
+            break;
+        }
+        case NodeKind::code: {
+            auto* code = new wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
+                                        wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+            auto font = code->GetFont();
+            font.SetFamily(wxFONTFAMILY_TELETYPE);
+            code->SetFont(font);
+            code->SetMinSize({panel_.FromDIP(180), panel_.FromDIP(100)});
+            widget.window = code;
+            break;
+        }
         }
         const auto statement = display_text(node.statement);
         if (!statement.empty()) {
             widget.window->SetName("openui:" + statement);
+        } else if (node.kind == NodeKind::choice || node.kind == NodeKind::radio) {
+            widget.window->SetName(text);
         }
         return widget;
     }
@@ -373,14 +513,40 @@ private:
         return active_ && !applying_ && found != widgets_.end() && found->second.window == window;
     }
 
-    void update(Widget& widget, NodeView node) {
+    static wxArrayString choices(const detail::NativeRows& data, const wxString& placeholder) {
+        wxArrayString options;
+        options.Add(placeholder.empty() ? wxString("No selection") : placeholder);
+        for (const auto& row : data) options.Add(row.front().text);
+        return options;
+    }
+
+    detail::NativeRows read_data(std::size_t index, std::size_t rows) const {
+        detail::NativeRows data;
+        data.reserve(rows);
+        for (std::size_t row = 0; row < rows; ++row) {
+            auto& values = data.emplace_back();
+            const auto count = detail::ouwx_runtime_columns(runtime_.get(), index, row);
+            values.reserve(count);
+            for (std::size_t column = 0; column < count; ++column) {
+                const auto cell = detail::ouwx_runtime_cell(runtime_.get(), index, row, column);
+                values.push_back({display_text(cell.text),
+                                  std::isfinite(cell.number) ? std::optional{cell.number} : std::nullopt});
+            }
+        }
+        return data;
+    }
+
+    void update(Widget& widget, NodeView node, detail::NativeRows data) {
         const auto text = display_text(node.text);
+        const auto hint = display_text(node.hint);
         switch (node.kind) {
         case NodeKind::column:
         case NodeKind::row:
             widget.children->SetOrientation(node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL);
             if (widget.heading->GetLabelText() != text) widget.heading->SetLabelText(text);
             widget.heading->Show(!text.empty());
+            if (widget.footer->GetLabelText() != hint) widget.footer->SetLabelText(hint);
+            widget.footer->Show(!hint.empty());
             break;
         case NodeKind::label: {
             auto* label = static_cast<wxStaticText*>(widget.window);
@@ -400,8 +566,11 @@ private:
         }
         case NodeKind::input: {
             auto* input = static_cast<wxTextCtrl*>(widget.window);
-            const auto hint = display_text(node.hint);
             if (input->GetHint() != hint) input->SetHint(hint);
+            if (node.flags & detail::multiline) {
+                const wxSize minimum(wxDefaultCoord, node.aux * input->GetCharHeight() + input->FromDIP(12));
+                if (input->GetMinSize() != minimum) input->SetMinSize(minimum);
+            }
             if (input->GetValue() != text) {
                 long from = 0;
                 long to = 0;
@@ -417,6 +586,69 @@ private:
             }
             break;
         }
+        case NodeKind::choice: {
+            auto* choice = static_cast<wxChoice*>(widget.window);
+            if (widget.data != data || widget.placeholder != hint || choice->GetCount() == 0) {
+                choice->Set(choices(data, hint));
+                widget.data = std::move(data);
+                widget.placeholder = hint;
+            }
+            if (choice->GetSelection() != node.aux + 1) choice->SetSelection(node.aux + 1);
+            break;
+        }
+        case NodeKind::radio: {
+            auto* radio = static_cast<wxRadioBox*>(widget.window);
+            if (radio->GetSelection() != node.aux + 1) radio->SetSelection(node.aux + 1);
+            break;
+        }
+        case NodeKind::check: {
+            auto* checkbox = static_cast<wxCheckBox*>(widget.window);
+            if (checkbox->GetLabelText() != text) checkbox->SetLabelText(text);
+            if (checkbox->GetValue() != (node.aux != 0)) checkbox->SetValue(node.aux != 0);
+            if (checkbox->GetToolTipText() != hint) checkbox->SetToolTip(hint);
+            const bool enabled = !(node.flags & detail::disabled);
+            if (checkbox->IsThisEnabled() != enabled) checkbox->Enable(enabled);
+            break;
+        }
+        case NodeKind::table:
+            detail::update_table(*static_cast<wxDataViewListCtrl*>(widget.window), widget.data, data);
+            widget.data = std::move(data);
+            break;
+        case NodeKind::chart:
+            static_cast<detail::Chart*>(widget.window)->update(std::move(data), text, hint, node.aux,
+                                                               node.flags & detail::line_chart);
+            break;
+        case NodeKind::slider: {
+            auto* slider = static_cast<wxSlider*>(widget.window);
+            if (slider->GetMax() != node.extent) slider->SetRange(0, node.extent);
+            if (slider->GetValue() != node.aux) slider->SetValue(node.aux);
+            const auto help = text + ": " + hint;
+            if (slider->GetToolTipText() != help) slider->SetToolTip(help);
+            break;
+        }
+        case NodeKind::date: {
+            auto* picker = static_cast<wxDatePickerCtrl*>(widget.window);
+            wxDateTime desired;
+            if (!text.empty() && !desired.ParseISODate(text)) desired = wxInvalidDateTime;
+            const auto current = picker->GetValue();
+            if (current.IsValid() != desired.IsValid() || (desired.IsValid() && current != desired)) {
+                picker->SetValue(desired);
+            }
+            break;
+        }
+        case NodeKind::accordion_page:
+            if (widget.window->GetLabel() != text) widget.window->SetLabel(text);
+            break;
+        case NodeKind::code: {
+            auto* code = static_cast<wxTextCtrl*>(widget.window);
+            if (code->GetValue() != text) code->ChangeValue(text);
+            if (code->GetToolTipText() != hint) code->SetToolTip(hint);
+            break;
+        }
+        case NodeKind::separator:
+        case NodeKind::notebook:
+        case NodeKind::page:
+            break;
         }
     }
 
@@ -434,6 +666,14 @@ private:
             desired.insert(keys.back());
         }
 
+        std::unordered_map<wxNotebook*, wxWindow*> selected_pages;
+        for (const auto& [key, widget] : widgets_) {
+            if (widget.notebook && widget.notebook->GetSelection() != wxNOT_FOUND) {
+                selected_pages.emplace(widget.notebook, widget.notebook->GetCurrentPage());
+            }
+        }
+        const wxWeakRef<wxWindow> focus(wxWindow::FindFocus());
+
         for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
             if (!desired.contains(*it)) {
                 remove(widgets_.at(*it));
@@ -442,29 +682,57 @@ private:
         }
 
         std::unordered_map<wxBoxSizer*, std::size_t> positions;
+        std::unordered_map<wxNotebook*, std::size_t> book_positions;
         for (std::size_t index = 0; index < views.size(); ++index) {
             const auto node = views[index];
             const auto& key = keys[index];
-            wxWindow* parent = &panel_;
+            wxWindow* parent = viewport_;
             auto* owner = layout_;
+            wxNotebook* book_owner = nullptr;
             if (node.parent != no_parent) {
                 const auto& parent_widget = widgets_.at(keys[node.parent]);
-                parent = parent_widget.window;
+                parent = parent_widget.child_parent ? parent_widget.child_parent : parent_widget.window;
                 owner = parent_widget.children;
+                book_owner = parent_widget.notebook;
             }
+            auto data = read_data(index, node.rows);
             auto it = widgets_.find(key);
             if (it == widgets_.end()) {
-                it = widgets_.emplace(key, create(parent, owner, node, key)).first;
+                it = widgets_.emplace(key, create(parent, owner, book_owner, node, key, data)).first;
             }
             auto& widget = it->second;
             widget.index = index;
-            update(widget, node);
-            const auto position = positions[owner]++;
-            const auto* item = position < owner->GetItemCount() ? owner->GetItem(position) : nullptr;
-            if (!item || item->GetWindow() != widget.window) {
-                owner->Detach(widget.window);
-                owner->Insert(position, widget.window, 0, wxEXPAND | wxALL, panel_.FromDIP(4));
+            update(widget, node, std::move(data));
+
+            if (book_owner) {
+                const auto position = book_positions[book_owner]++;
+                const auto current = book_owner->FindPage(widget.window);
+                const auto label = display_text(node.text);
+                if (current == wxNOT_FOUND || static_cast<std::size_t>(current) != position) {
+                    if (current != wxNOT_FOUND) book_owner->RemovePage(current);
+                    book_owner->InsertPage(position, widget.window, label);
+                } else if (book_owner->GetPageText(position) != label) {
+                    book_owner->SetPageText(position, label);
+                }
+            } else {
+                const auto position = positions[owner]++;
+                const auto* item = position < owner->GetItemCount() ? owner->GetItem(position) : nullptr;
+                if (!item || item->GetWindow() != widget.window) {
+                    owner->Detach(widget.window);
+                    const int proportion = node.kind == NodeKind::notebook ? 1 : 0;
+                    owner->Insert(position, widget.window, proportion, wxEXPAND | wxALL, panel_.FromDIP(4));
+                }
             }
+        }
+
+        for (const auto& [book, position] : book_positions) {
+            if (const auto saved = selected_pages.find(book); saved != selected_pages.end()) {
+                const auto page = book->FindPage(saved->second);
+                if (page != wxNOT_FOUND && book->GetSelection() != page) book->ChangeSelection(page);
+            }
+        }
+        if (focus && wxWindow::FindFocus() != focus.get() && focus->IsShownOnScreen() && focus->IsEnabled()) {
+            focus->SetFocus();
         }
 
         order_ = std::move(keys);
@@ -473,9 +741,14 @@ private:
         }
         panel_.InvalidateBestSize();
         panel_.Layout();
+        viewport_->FitInside();
+        viewport_->Layout();
         for (const auto& key : order_) {
             auto& widget = widgets_.at(key);
-            if (widget.children) widget.window->Layout();
+            if (widget.children) {
+                if (widget.child_parent) widget.child_parent->Layout();
+                widget.window->Layout();
+            }
         }
 
         diagnostics_.clear();
@@ -494,6 +767,18 @@ private:
         }
         sync_clock();
         if (!detail::ouwx_runtime_input(runtime_.get(), found->second.index, detail::view(value))) {
+            runtime_failure();
+            return;
+        }
+        refresh();
+    }
+
+    void select(const std::string& key, std::size_t selection) {
+        const ApplyGuard guard(applying_);
+        const auto found = widgets_.find(key);
+        if (!active_ || found == widgets_.end()) return;
+        sync_clock();
+        if (!detail::ouwx_runtime_select(runtime_.get(), found->second.index, selection)) {
             runtime_failure();
             return;
         }
@@ -556,6 +841,7 @@ private:
     RendererPanel& panel_;
     RendererOptions options_;
     std::chrono::steady_clock::time_point clock_start_;
+    wxScrolledWindow* viewport_;
     wxBoxSizer* layout_;
     std::unique_ptr<Utf8Stream> stream_;
     std::unique_ptr<detail::Session, decltype(&detail::ouwx_runtime_drop)> runtime_{
@@ -574,7 +860,7 @@ private:
 };
 
 RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options)
-    : wxPanel(parent), impl_(std::make_unique<Impl>(*this, options)) {}
+    : wxPanel(parent), impl_(std::make_unique<Impl>(*this, std::move(options))) {}
 
 RendererPanel::~RendererPanel() = default;
 

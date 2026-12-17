@@ -10,7 +10,9 @@ use openui_lang::runtime::{Effect, Event, Runtime};
 use openui_lang::{Element, Library, Stream, Value};
 use openui_lang::value::{Plan, Step};
 
+mod catalog;
 mod tools;
+use catalog::*;
 use tools::{Origin, Tools};
 
 const SCHEMA: &str = include_str!("../../../schemas/standard.json");
@@ -57,6 +59,10 @@ pub struct NodeView {
     text: Text,
     hint: Text,
     bold: u32,
+    flags: u32,
+    aux: i32,
+    extent: i32,
+    rows: usize,
 }
 
 #[repr(C)]
@@ -79,14 +85,12 @@ pub struct EventView {
     form_name: Text,
 }
 
+#[derive(Default)]
 enum Interaction {
+    #[default]
     None,
-    Field {
-        form: Option<String>,
-        name: String,
-        binding: Option<String>,
-        rules: Vec<Rule>,
-    },
+    Field(Field),
+    Toggle { name: String, list: bool },
     Button {
         form: Option<String>,
         plan: Option<Plan>,
@@ -94,6 +98,7 @@ enum Interaction {
     },
 }
 
+#[derive(Default)]
 struct Node {
     parent: usize,
     kind: u32,
@@ -102,6 +107,10 @@ struct Node {
     text: String,
     hint: String,
     bold: bool,
+    flags: u32,
+    aux: i32,
+    extent: i32,
+    data: Vec<Vec<Cell>>,
     interaction: Interaction,
 }
 
@@ -115,6 +124,10 @@ impl Node {
             text: Text::from(&self.text),
             hint: Text::from(&self.hint),
             bold: self.bold.into(),
+            flags: self.flags,
+            aux: self.aux,
+            extent: self.extent,
+            rows: self.data.len(),
         }
     }
 }
@@ -210,13 +223,56 @@ impl Session {
 
     fn input(&mut self, index: usize, value: &str) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
-        let Interaction::Field { form, name, binding, .. } = &node.interaction else {
-            return Err(());
-        };
-        let new_value = Value::Str(value.to_owned());
-        let effects = match binding {
-            Some(binding) => self.runtime.write(binding, new_value),
-            None => self.runtime.set_field(form.as_deref(), "input", name, new_value),
+        let Interaction::Field(field) = &node.interaction else { return Err(()) };
+        let value = if node.kind == DATE && !is_iso_date(value) { Value::Null } else { Value::Str(value.to_owned()) };
+        let effects = field.write(&mut self.runtime, value);
+        self.refresh(effects)
+    }
+
+    fn select(&mut self, index: usize, selection: usize) -> Result<(), ()> {
+        let node = self.snapshot.nodes.get(index).ok_or(())?;
+        let effects = match &node.interaction {
+            Interaction::Field(field) => {
+                if field.disabled_options.contains(&selection) { return Ok(()); }
+                let value = if let Some(range) = &field.range {
+                    let Some(value) = range.value(selection) else { return Ok(()) };
+                    Value::List(vec![Value::Num(value)])
+                } else if selection == usize::MAX {
+                    Value::Null
+                } else {
+                    let Some(value) = field.options.get(selection) else { return Ok(()) };
+                    Value::Str(value.clone())
+                };
+                field.write(&mut self.runtime, value)
+            }
+            Interaction::Toggle { name, list } => {
+                if node.flags & DISABLED != 0 { return Ok(()); }
+                let group = self.snapshot.nodes.get(node.parent).ok_or(())?;
+                let Interaction::Field(field) = &group.interaction else { return Err(()) };
+                let current = field.read(&self.runtime);
+                let value = if *list {
+                    let Value::List(mut values) = (if current.is_null() { field.default.clone() } else { current }) else {
+                        return Err(());
+                    };
+                    values.retain(|value| value.as_str() != Some(name));
+                    if selection != 0 { values.push(Value::Str(name.clone())); }
+                    Value::List(values)
+                } else {
+                    let mut values = match current {
+                        Value::Map(values) => values,
+                        _ => openui_lang::value::Map::new(),
+                    };
+                    if let Value::Map(defaults) = &field.default {
+                        for (name, value) in defaults {
+                            values.entry(name.clone()).or_insert_with(|| value.clone());
+                        }
+                    }
+                    values.insert(name.clone(), Value::Bool(selection != 0));
+                    Value::Map(values)
+                };
+                field.write(&mut self.runtime, value)
+            }
+            _ => return Err(()),
         };
         self.refresh(effects)
     }
@@ -243,11 +299,15 @@ impl Session {
         });
         let needs_validation = self.snapshot.blocked_forms.contains(form);
         let invalid_fields: Vec<_> = self.snapshot.nodes.iter().filter_map(|field| {
-            let Interaction::Field { form: scope, rules, .. } = &field.interaction else { return None };
-            if scope != form || rules.is_empty() {
+            let Interaction::Field(spec) = &field.interaction else { return None };
+            if &spec.form != form || spec.rules.is_empty() {
                 return None;
             }
-            rules::check(&Value::Str(field.text.clone()), rules).map(|_| field.statement.clone())
+            let value = match &spec.value {
+                Value::List(values) if spec.range.is_some() => values.first().unwrap_or(&Value::Null),
+                value => value,
+            };
+            rules::check(value, &spec.rules).map(|_| field.statement.clone())
         }).collect();
         let rejection = if *unsupported || unsupported_step {
             Some("unsupported-action")
@@ -269,7 +329,14 @@ impl Session {
             return Ok(());
         }
         let origin = Origin { component: node.key.clone(), statement: node.statement.clone() };
-        let effects = self.runtime.act(&node.text, form.as_deref(), plan.as_ref());
+        let mut effects = Vec::new();
+        for field in &self.snapshot.nodes {
+            let Interaction::Field(field) = &field.interaction else { continue };
+            if &field.form == form && field.read(&self.runtime).is_null() && !field.default.is_null() {
+                effects.extend(field.write(&mut self.runtime, field.default.clone()));
+            }
+        }
+        effects.extend(self.runtime.act(&node.text, form.as_deref(), plan.as_ref()));
         let events = self.tools.reduce(&mut self.runtime, effects, origin)?;
         self.project(events)
     }
@@ -335,10 +402,7 @@ impl Snapshot {
             kind: LABEL,
             key: format!("{parent_key}/{slot}:{}:{occurrence}", element.name),
             statement: element.statement.clone().unwrap_or_default(),
-            text: String::new(),
-            hint: String::new(),
-            bold: false,
-            interaction: Interaction::None,
+            ..Node::default()
         };
 
         let layout = |default_row| match prop(element, "direction") {
@@ -354,6 +418,15 @@ impl Snapshot {
                 node.kind = layout(false);
                 slots = &["children"];
             }
+            "Accordion" | "Steps" => {
+                node.kind = STACK;
+                slots = &["items"];
+            }
+            "AccordionItem" if slot == "items" => {
+                node.kind = ACCORDION_PAGE;
+                node.text = prop(element, "trigger").to_owned();
+                slots = &["content"];
+            }
             "Buttons" => {
                 node.kind = layout(true);
                 slots = &["buttons"];
@@ -366,6 +439,7 @@ impl Snapshot {
             "FormControl" => {
                 node.kind = STACK;
                 node.text = prop(element, "label").to_owned();
+                node.hint = prop(element, "hint").to_owned();
                 slots = &["input"];
             }
             "CardHeader" => {
@@ -377,28 +451,67 @@ impl Snapshot {
                 }
                 node.bold = true;
             }
+            "InlineHeader" => {
+                node.text = text_pair(prop(element, "heading"), prop(element, "description"));
+                node.bold = true;
+            }
+            "Callout" | "TextCallout" => {
+                let visible = match element.props.get("visible") {
+                    Some(Value::Bind(target)) => runtime.store().get(target),
+                    value => value,
+                };
+                if matches!(visible, Some(Value::Bool(false))) { return Ok(()); }
+                node.text = text_pair(prop(element, "title"), prop(element, "description"));
+            }
+            "StepsItem" => {
+                node.text = text_pair(prop(element, "title"), prop(element, "details"));
+            }
+            "CodeBlock" => {
+                node.kind = CODE;
+                node.text = prop(element, "codeString").to_owned();
+                node.hint = prop(element, "language").to_owned();
+            }
+            "TagBlock" => {
+                node.text = items(element, "tags").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" · ");
+            }
             "TextContent" => {
                 node.text = prop(element, "text").to_owned();
                 node.bold = matches!(prop(element, "size"), "small-heavy" | "large-heavy");
             }
-            "Input" if matches!(prop(element, "type"), "" | "text") => {
-                let name = prop(element, "name");
-                let binding = match element.props.get("value") {
-                    Some(Value::Bind(binding)) => Some(binding.clone()),
-                    _ => None,
-                };
-                let value = match binding.as_deref() {
-                    Some(binding) => runtime.store().get(binding).cloned().unwrap_or(Value::Null),
-                    None => runtime.field(form, name),
-                };
-                node.kind = INPUT;
-                node.key.push_str(":editable");
-                node.text = value.as_str().unwrap_or("").to_owned();
-                node.hint = prop(element, "placeholder").to_owned();
-                node.interaction = Interaction::Field {
-                    form: form.map(str::to_owned), name: name.to_owned(), binding,
-                    rules: element.props.get("rules").map(rules::parse).unwrap_or_default(),
-                };
+            "Label" | "Tag" => node.text = prop(element, "text").to_owned(),
+            "Text" | "BoldText" => {
+                let primary = if element.props.contains_key("value") { "value" } else { "text" };
+                node.text = text_pair(prop(element, primary), prop(element, "subtext"));
+                node.bold = element.name == "BoldText";
+            }
+            "Input" if matches!(prop(element, "type"), "" | "text" | "email" | "url" | "number") => {
+                self.text_field(element, form, runtime, &mut node);
+            }
+            "TextArea" => self.text_field(element, form, runtime, &mut node),
+            "Select" | "RadioGroup" => self.choice(element, form, runtime, &mut node),
+            "Chips" | "OptionCards" if prop(element, "type") != "multiple" => self.choice(element, form, runtime, &mut node),
+            "CheckBoxGroup" | "SwitchGroup" | "Chips" | "OptionCards" => {
+                return self.toggles(element, form, runtime, node);
+            }
+            "Separator" => {
+                node.kind = SEPARATOR;
+                if prop(element, "orientation") == "vertical" {
+                    node.flags |= VERTICAL_LINE;
+                    node.key.push_str(":vertical");
+                }
+            }
+            "Slider" if self.slider(element, form, runtime, &mut node) => {}
+            "DatePicker" if self.date_picker(element, form, runtime, &mut node) => {}
+            "Table" => self.table(element, &mut node),
+            "BarChart" | "LineChart" => self.chart(element, &mut node),
+            "Tabs" => {
+                node.kind = NOTEBOOK;
+                slots = &["items"];
+            }
+            "TabItem" if parent != NO_PARENT && self.nodes[parent].kind == NOTEBOOK => {
+                node.kind = PAGE;
+                node.text = prop(element, "trigger").to_owned();
+                slots = &["content"];
             }
             "Button" => {
                 node.kind = BUTTON;
@@ -415,7 +528,7 @@ impl Snapshot {
             _ => {
                 node.text = format!("Unsupported component: {}", element.name);
                 self.diagnostics.push(("unsupported-component", node.statement.clone()));
-                if slot == "input" || element.name == "Input" {
+                if slot == "input" || matches!(element.name.as_str(), "Input" | "Slider" | "DatePicker") {
                     self.blocked_forms.insert(form.map(str::to_owned));
                 }
             }
@@ -423,7 +536,7 @@ impl Snapshot {
         self.nodes.push(node);
         for &slot in slots {
             match element.props.get(slot) {
-                Some(Value::Element(child)) => {
+                Some(Value::Element(child)) if self.nodes[index].kind != NOTEBOOK => {
                     let occurrence = child.statement.as_deref().unwrap_or("inline");
                     self.push(child, index, slot, occurrence, form_name, runtime)?;
                 }
@@ -431,7 +544,19 @@ impl Snapshot {
                     let mut counts = HashMap::new();
                     for (position, child) in children.iter().enumerate() {
                         let Value::Element(child) = child else { continue };
-                        let occurrence = if let Some(statement) = child.statement.as_deref() {
+                        if self.nodes[index].kind == NOTEBOOK && child.name != "TabItem" {
+                            continue;
+                        }
+                        let occurrence = if self.nodes[index].kind == NOTEBOOK || element.name == "Accordion" {
+                            let name = prop(child, "value");
+                            let count = counts.entry(name).or_insert(0);
+                            if *count != 0 {
+                                self.diagnostics.push(("duplicate-tab-value", child.statement.clone().unwrap_or_default()));
+                                continue;
+                            }
+                            *count += 1;
+                            format!("page:{}:{name}", name.len())
+                        } else if let Some(statement) = child.statement.as_deref() {
                             let count = counts.entry(statement).or_insert(0);
                             let occurrence = format!("named:{statement}:{count}");
                             *count += 1;
@@ -500,6 +625,43 @@ pub unsafe extern "C" fn ouwx_runtime_input(session: *mut Session, index: usize,
     guarded(|| {
         unsafe { session.as_mut() }.ok_or(())?.input(index, unsafe { value.read() }?)?;
         Ok(true)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_select(session: *mut Session, index: usize, value: usize) -> bool {
+    guarded(|| {
+        unsafe { session.as_mut() }.ok_or(())?.select(index, value)?;
+        Ok(true)
+    })
+}
+
+#[repr(C)]
+pub struct CellView {
+    text: Text,
+    number: f64,
+}
+
+impl Default for CellView {
+    fn default() -> Self {
+        Self { text: Text::default(), number: f64::NAN }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_columns(session: *const Session, index: usize, row: usize) -> usize {
+    guarded(|| {
+        Ok(unsafe { session.as_ref() }.ok_or(())?.snapshot.nodes.get(index).ok_or(())?
+            .data.get(row).ok_or(())?.len())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_cell(session: *const Session, index: usize, row: usize, column: usize) -> CellView {
+    guarded(|| {
+        let cell = unsafe { session.as_ref() }.ok_or(())?.snapshot.nodes.get(index).ok_or(())?
+            .data.get(row).ok_or(())?.get(column).ok_or(())?;
+        Ok(CellView { text: Text::from(&cell.text), number: cell.number.unwrap_or(f64::NAN) })
     })
 }
 
@@ -724,7 +886,7 @@ mod tests {
         let mut session = Session::new().unwrap();
         session.ingest(concat!(
             "root = Stack([field, actions])\n",
-            "field = Input(\"email\", \"Email\", \"email\", {required: true})\n",
+            "field = Input(\"password\", \"Password\", \"password\", {required: true})\n",
             "actions = Buttons([Button(\"Send\")])\n",
         ), 2).unwrap();
         let button = session.snapshot.nodes.iter().position(|node| node.kind == BUTTON).unwrap();

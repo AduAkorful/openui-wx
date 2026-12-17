@@ -1,0 +1,329 @@
+#include <openui/wx/renderer_panel.hpp>
+
+#include <wx/app.h>
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
+#include <wx/collpane.h>
+#include <wx/dataview.h>
+#include <wx/datectrl.h>
+#include <wx/dateevt.h>
+#include <wx/evtloop.h>
+#include <wx/frame.h>
+#include <wx/notebook.h>
+#include <wx/radiobox.h>
+#include <wx/sizer.h>
+#include <wx/slider.h>
+#include <wx/statline.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
+#include <wx/timer.h>
+#include <wx/uiaction.h>
+#include <wx/weakref.h>
+
+#include <chrono>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using openui::wx::ActionEvent;
+using openui::wx::RendererPanel;
+using openui::wx::SessionId;
+using openui::wx::UpdateResult;
+
+template <typename Predicate>
+wxWindow* find_child(wxWindow& root, Predicate predicate) {
+    for (auto* child : root.GetChildren()) {
+        if (predicate(*child)) return child;
+        if (auto* found = find_child(*child, predicate)) return found;
+    }
+    return nullptr;
+}
+
+template <typename Control>
+Control* named(RendererPanel& panel, const wxString& statement) {
+    const auto name = "openui:" + statement;
+    return wxDynamicCast(find_child(panel, [&name](const wxWindow& window) {
+        return window.GetName() == name && window.IsShown();
+    }), Control);
+}
+
+void command(wxWindow& window, wxEventType type, int value = 0) {
+    wxCommandEvent event(type, window.GetId());
+    event.SetEventObject(&window);
+    event.SetInt(value);
+    window.GetEventHandler()->ProcessEvent(event);
+}
+
+constexpr std::string_view program = R"($pick = "b"
+root = Stack([late, report, navigation])
+report = Form("report", Buttons([send]), [FormControl("Comment", description, "Two lines are allowed"), FormControl("Pick", choice), FormControl("Radio", radio), FormControl("Checks", checks), FormControl("Tags", tags), FormControl("Level", level), FormControl("Day", day)])
+description = TextArea("comment", "Write here", 3, {required: true})
+choice = Select("selection", [SelectItem("a", "Alpha"), SelectItem("b", "Beta")], "Choose one", null, $pick)
+radio = RadioGroup("frequency", [RadioItem("Daily", "", "d"), RadioItem("Weekly", "", "w")], "w")
+checks = CheckBoxGroup("checks", [notice, CheckBoxItem("Advanced", "", "advanced")], {required: true})
+notice = CheckBoxItem("Updates", "Receive changes", "notice")
+tags = Chips("tags", "multiple", [enabledTag, disabledTag], null, ["all"])
+enabledTag = ChipItem("all", "All reports")
+disabledTag = ChipItem("private", "Private", null, true)
+level = Slider("level", "discrete", 0, 6, 1, [3], "Level", {min: 2})
+day = DatePicker("day", "single", {required: true})
+send = Button("Send", @ToAssistant("Submit report", {selection: $pick}))
+navigation = Tabs([summary, details])
+summary = TabItem("summary", "Summary", [table])
+details = TabItem("details", "Details", [plot, trend, sections])
+table = Table([Col("Label", ["One", "Two"], "string"), Col("Score", [3, 5], "number")])
+plot = BarChart(["Q1", "Q2", "Q3"], [Series("Score", [2, -3, null])], "grouped", "Quarter", "Score", 170)
+trend = LineChart(["Q1", "Q2"], [Series("Trend", [2, 3])], "linear", "Quarter", "Value", 160)
+sections = Accordion([more])
+more = AccordionItem("details", "More details", [code])
+code = CodeBlock("text", "A literal line")
+)";
+
+class CatalogFrame final : public wxFrame {
+public:
+    explicit CatalogFrame(bool preview)
+        : wxFrame(nullptr, wxID_ANY, "OpenUI WX Native Catalog", wxDefaultPosition, {780, 700}),
+          timer_(this), preview_(preview) {
+        panel_ = new RendererPanel(this);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        layout->Add(panel_, 1, wxEXPAND);
+        SetSizer(layout);
+        if (preview_) CreateStatusBar();
+        panel_->set_action_handler([this](const ActionEvent& action) {
+            action_ = action;
+            ++actions_;
+            if (preview_) {
+                SetStatusText(wxString::FromUTF8(action.message + " " + action.form_json));
+            }
+        });
+        Bind(wxEVT_TIMER, &CatalogFrame::tick, this, timer_.GetId());
+    }
+
+    void start() {
+        session_ = panel_->begin_stream();
+        if (preview_) {
+            const auto source = std::string(program) + "late = InlineHeader(\"Native catalog\", \"Offline component sample\")\n";
+            const auto result = panel_->replace_document(session_, source);
+            SetStatusText(result == UpdateResult::applied ? "Offline sample" : "Catalog failed to load");
+            return;
+        }
+        if (!require(session_ && panel_->append_chunk(session_, program) == UpdateResult::applied,
+                     "could not start catalog fixture")) return;
+
+        area_ = named<wxTextCtrl>(*panel_, "description");
+        choice_ = named<wxChoice>(*panel_, "choice");
+        radio_ = named<wxRadioBox>(*panel_, "radio");
+        notice_ = named<wxCheckBox>(*panel_, "notice");
+        tabs_ = named<wxNotebook>(*panel_, "navigation");
+        if (!require(area_ && area_->IsMultiLine() && area_->GetHint() == "Write here"
+                     && choice_ && choice_->GetStringSelection() == "Beta"
+                     && radio_ && radio_->GetStringSelection() == "Weekly"
+                     && notice_ && !notice_->IsChecked() && tabs_ && tabs_->GetPageCount() == 2,
+                     "form defaults or native widget types are incorrect")) return;
+        auto* disabled_tag = named<wxCheckBox>(*panel_, "disabledTag");
+        auto* default_tag = named<wxCheckBox>(*panel_, "enabledTag");
+        if (!require(disabled_tag && !disabled_tag->IsEnabled() && default_tag && default_tag->IsChecked(),
+                     "chip default or disabled state is incorrect")) return;
+
+        auto* slider = named<wxSlider>(*panel_, "level");
+        auto* date = named<wxDatePickerCtrl>(*panel_, "day");
+        if (!require(slider && slider->GetValue() == 3 && date && !date->GetValue().IsValid(),
+                     "slider default or empty native date is incorrect")) return;
+        slider->SetValue(4);
+        command(*slider, wxEVT_SLIDER, 4);
+        const wxDateTime picked(29, wxDateTime::Feb, 2024);
+        date->SetValue(picked);
+        wxDateEvent date_changed(date, picked, wxEVT_DATE_CHANGED);
+        date->GetEventHandler()->ProcessEvent(date_changed);
+
+        area_->SetValue("first\nsecond");
+        choice_->SetSelection(1);
+        command(*choice_, wxEVT_CHOICE, 1);
+        radio_->SetSelection(1);
+        command(*radio_, wxEVT_RADIOBOX, 1);
+        notice_->SetFocus();
+        deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+        timer_.Start(20);
+    }
+
+private:
+    void complete(bool passed, const char* message) {
+        timer_.Stop();
+        (passed ? std::cout : std::cerr) << message << '\n';
+        for (const auto& diagnostic : panel_->diagnostics()) {
+            if (!passed) std::cerr << diagnostic.code << ' ' << diagnostic.statement << '\n';
+        }
+        wxTheApp->GetMainLoop()->Exit(passed ? 0 : 1);
+        Close();
+    }
+
+    bool require(bool condition, const char* message) {
+        if (!condition) complete(false, message);
+        return condition;
+    }
+
+    void tick(wxTimerEvent&) {
+        if (!require(std::chrono::steady_clock::now() <= deadline_, "native checkbox did not receive the Space key")) return;
+        if (!pressed_) {
+            if (wxWindow::FindFocus() != notice_) return;
+            pressed_ = true;
+            if (!require(simulator_.Char(WXK_SPACE), "could not send native Space")) return;
+        }
+        if (notice_->IsChecked()) verify_changes();
+    }
+
+    void verify_changes() {
+        auto* selected_page = tabs_->GetPage(1);
+        tabs_->ChangeSelection(1);
+        notice_->SetFocus();
+        if (!require(panel_->append_chunk(session_, "late = TextContent(\"Arrived after the form\")\n") == UpdateResult::applied
+                     && panel_->finish_stream(session_) == UpdateResult::applied
+                     && named<wxTextCtrl>(*panel_, "description") == area_
+                     && named<wxChoice>(*panel_, "choice") == choice_
+                     && named<wxCheckBox>(*panel_, "notice") == notice_
+                     && wxWindow::FindFocus() == notice_
+                     && area_->GetValue() == "first\nsecond"
+                     && choice_->GetStringSelection() == "Alpha" && notice_->IsChecked()
+                     && tabs_->GetCurrentPage() == selected_page, "streaming changed native widget identity, focus or state")) return;
+
+        auto* table = named<wxDataViewListCtrl>(*panel_, "table");
+        // The first page can be hidden while its child DataView stays realized.
+        if (!require(table && table->GetColumnCount() == 2 && table->GetItemCount() == 2
+                     && table->GetTextValue(1, 1) == "5", "read-only table did not preserve typed column data")) return;
+        auto* chart = named<wxPanel>(*panel_, "plot");
+        auto* line = named<wxPanel>(*panel_, "trend");
+        if (!require(chart && line, "chart panels were missing")) return;
+        auto* values_button = find_child(*chart, [](wxWindow& window) {
+            const auto* button = wxDynamicCast(&window, wxButton);
+            return button && button->GetLabelText() == "Show chart values";
+        });
+        if (!require(values_button, "chart did not offer native data access")) return;
+        command(*values_button, wxEVT_BUTTON);
+        auto* chart_values = wxDynamicCast(find_child(*chart, [](wxWindow& window) {
+            return window.GetName() == "Chart values" && window.IsShown();
+        }), wxDataViewListCtrl);
+        if (!require(chart_values && chart_values->GetItemCount() == 3
+                     && chart_values->GetTextValue(1, 1) == "-3"
+                     && chart_values->GetTextValue(2, 1).empty(),
+                     "chart data did not preserve negative and missing values")) return;
+        auto* accordion = named<wxCollapsiblePane>(*panel_, "more");
+        if (!require(accordion && accordion->IsCollapsed(), "accordion was not initially collapsed")) return;
+        accordion->Expand();
+        auto* code = named<wxTextCtrl>(*panel_, "code");
+        if (!require(code && !code->IsEditable() && code->GetValue() == "A literal line",
+                     "accordion content did not offer a literal read-only code block")) return;
+
+        auto* send = named<wxButton>(*panel_, "send");
+        if (!require(send, "form button did not render")) return;
+        command(*send, wxEVT_BUTTON);
+        if (!require(actions_ == 1 && action_ && action_->form_name == "report"
+                     && action_->context_json == R"({"selection":"a"})"
+                     && action_->form_json.find(R"("frequency":{"componentType":"radio-group","value":"d"})") != std::string::npos
+                     && action_->form_json.find(R"("advanced":false,"notice":true)") != std::string::npos
+                     && action_->form_json.find(R"("tags":{"componentType":"chips","value":["all"]})") != std::string::npos
+                     && action_->form_json.find(R"("day":{"componentType":"date-picker","value":"2024-02-29"})") != std::string::npos
+                     && action_->form_json.find(R"("level":{"componentType":"slider","value":[4]})") != std::string::npos,
+                     "native form submission did not preserve typed values")) return;
+
+        constexpr std::string_view edit = R"(navigation = Tabs([details, summary])
+details = TabItem("details", "Edited", [plot, trend, sections])
+choice = Select("selection", [SelectItem("b", "Beta"), SelectItem("a", "Alpha")], "Choose one", null, $pick)
+more = AccordionItem("details", "Renamed section", [code])
+)";
+        if (!require(panel_->apply_edit(session_, edit) == UpdateResult::applied
+                     && named<wxChoice>(*panel_, "choice") == choice_
+                     && choice_->GetStringSelection() == "Alpha"
+                     && tabs_->GetCurrentPage() == selected_page && tabs_->GetSelection() == 0
+                     && named<wxCollapsiblePane>(*panel_, "more") == accordion && !accordion->IsCollapsed()
+                     && tabs_->GetPageText(0) == "Edited", "option or tab reordering lost stable selection")) return;
+
+        const wxWeakRef<wxCheckBox> previous(notice_);
+        for (int cycle = 0; cycle < 24; ++cycle) {
+            session_ = panel_->begin_stream();
+            if (!require(session_ && panel_->replace_document(session_, "root = Stack([TextContent(\"Fresh\")])") == UpdateResult::applied,
+                         "repeated session replacement failed")) return;
+        }
+        if (previous) command(*previous, wxEVT_CHECKBOX, 0);
+        if (!require(actions_ == 1, "an old control reached the new session")) return;
+        if (!verify_basic_widgets()) return;
+        complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
+    }
+
+    bool verify_basic_widgets() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"($visible = true
+root = Stack([card, label, header, detail, bold, callout, quiet, marks, tag, divider, progress, switches, cards])
+card = Card([heading, body])
+heading = CardHeader("Card", "Subtitle")
+body = TextContent("Body")
+label = Label("Name")
+header = InlineHeader("Heading", "Description")
+detail = Text("text", "Main", "Subtext")
+bold = BoldText("text", "Bold")
+callout = Callout("info", "Notice", "Details", $visible)
+quiet = TextCallout("neutral", "Plain", "Message")
+marks = TagBlock(["First", "Second"])
+tag = Tag("Local")
+divider = Separator("horizontal")
+progress = Steps([step])
+step = StepsItem("First step", "Description")
+switches = SwitchGroup("notifications", [notify])
+notify = SwitchItem("Enabled", "Receive notifications", "notify", true)
+cards = OptionCards("plan", "single", [OptionCard("a", "Standard"), OptionCard("b", "Premium", "Unavailable", null, true)], null, "a")
+)";
+        if (!require(session && panel_->replace_document(session, source) == UpdateResult::applied,
+                     "basic native showcase did not parse")) return false;
+        const auto label = [this](const wxString& name) {
+            const auto* widget = named<wxStaticText>(*panel_, name);
+            return widget ? widget->GetLabelText() : wxString{};
+        };
+        const auto* check = named<wxCheckBox>(*panel_, "notify");
+        const auto* cards = named<wxRadioBox>(*panel_, "cards");
+        if (!require(named<wxPanel>(*panel_, "card") && label("heading") == "Card\nSubtitle"
+                     && label("body") == "Body" && label("label") == "Name"
+                     && label("header") == "Heading\nDescription" && label("detail") == "Main\nSubtext"
+                     && label("bold") == "Bold" && label("callout") == "Notice\nDetails"
+                     && label("quiet") == "Plain\nMessage" && label("marks") == wxString::FromUTF8("First · Second")
+                     && label("tag") == "Local" && label("step") == "First step\nDescription"
+                     && named<wxStaticLine>(*panel_, "divider") && check && check->IsChecked()
+                     && cards && cards->GetStringSelection() == "Standard" && !cards->IsItemEnabled(2),
+                     "a basic layout component, switch, or option card did not project")) return false;
+        return require(panel_->apply_edit(session, "$visible = false") == UpdateResult::applied
+                       && !named<wxStaticText>(*panel_, "callout"), "callout did not respond to its visibility binding");
+    }
+
+    RendererPanel* panel_ = nullptr;
+    wxTimer timer_;
+    wxUIActionSimulator simulator_;
+    SessionId session_ = 0;
+    wxTextCtrl* area_ = nullptr;
+    wxChoice* choice_ = nullptr;
+    wxRadioBox* radio_ = nullptr;
+    wxCheckBox* notice_ = nullptr;
+    wxNotebook* tabs_ = nullptr;
+    std::optional<ActionEvent> action_;
+    std::size_t actions_ = 0;
+    bool pressed_ = false;
+    std::chrono::steady_clock::time_point deadline_;
+    bool preview_;
+};
+
+} // namespace
+
+class CatalogApp final : public wxApp {
+public:
+    bool OnInit() override {
+        const bool preview = argc == 2 && wxString(argv[1]) == "--preview";
+        auto* frame = new CatalogFrame(preview);
+        frame->Show();
+        frame->Raise();
+        frame->CallAfter([frame] { frame->start(); });
+        return true;
+    }
+};
+
+wxIMPLEMENT_APP(CatalogApp);

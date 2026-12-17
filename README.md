@@ -1,10 +1,10 @@
 # OpenUI WX
 
-OpenUI WX is a C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The first working slice renders editable controls while source arrives, evaluates reactive text, and sends typed button actions to the host. Completed edits preserve compatible widgets and dirty state. Allowlisted queries and confirmed mutations run through a host-owned provider.
+OpenUI WX is a C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The renderer updates native forms, tabs, tables, and basic charts as source arrives. It evaluates reactive state and sends typed actions to the host. Completed edits preserve compatible widgets and dirty state. Allowlisted queries and confirmed mutations run through a host-owned provider.
 
 ## Build, install and run the independent host
 
-Use CMake 3.27+, a C++20 compiler, Cargo with a Rust 2024 toolchain, and wxWidgets 3.2 with the core and base modules. The example also requires wxWidgets' native UI action simulator. The verified configuration uses Linux x86-64, Clang 21, Rust 1.98, wxGTK 3.2.9 and Xvfb. Cargo resolves the locked dependencies at build time. Once cached, use `-DOPENUIWX_CARGO_OFFLINE=ON` for an offline build. The Rust adapter currently uses Cargo's development profile for every CMake configuration.
+Use CMake 3.27+, a C++20 compiler, Cargo with a Rust 2024 toolchain, and wxWidgets 3.2 with the core, base, and adv modules. The example also requires wxWidgets' native UI action simulator. The verified configuration uses Linux x86-64, Clang 21, Rust 1.98, wxGTK 3.2.9 and Xvfb. Cargo resolves the locked dependencies at build time. Once cached, use `-DOPENUIWX_CARGO_OFFLINE=ON` for an offline build. The Rust adapter currently uses Cargo's development profile for every CMake configuration.
 
 ```sh
 cmake -S . -B build/dev-linux -DCMAKE_BUILD_TYPE=Debug
@@ -19,8 +19,10 @@ build/minimal/openuiwx_minimal_host
 
 The host replays a bundled OpenUI Lang program in three chunks. Edit the name while the replay is running, then activate **Record name** to see the event and its context in the host window. The installed example runs without Cargo, Node.js, network access or credentials.
 
+With `BUILD_TESTING=ON` in the independent host, run `build/minimal/openuiwx_catalog_test --preview` to explore the offline catalog. Submitting the sample form displays its data in the host status bar.
+
 Run `GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/minimal --output-on-failure` for the automated verification. On an X11 desktop, use `ctest --test-dir build/minimal --output-on-failure` to test on the active display. The automated test uses native keyboard and mouse input, so an isolated Xvfb display is preferable.
 
 For a transport-only build, configure with `-DOPENUIWX_BUILD_RENDERER=OFF -DOPENUIWX_NATIVE_SMOKE=OFF`.
 
-See [build status](docs/BUILD_STATUS.md), [streaming behavior](docs/STREAMING.md), [conformance](docs/CONFORMANCE.md), and [upstream provenance](docs/UPSTREAM.md) for results, limitations and version pins.
+See [build status](docs/BUILD_STATUS.md), [streaming behavior](docs/STREAMING.md), [component coverage](docs/COMPONENT_COVERAGE.md), [conformance](docs/CONFORMANCE.md), and [upstream provenance](docs/UPSTREAM.md) for results, limitations and version pins.

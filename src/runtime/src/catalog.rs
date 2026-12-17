@@ -1,0 +1,499 @@
+use super::*;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use openui_lang::value::Map;
+
+pub(super) const CHOICE: u32 = 6;
+pub(super) const RADIO: u32 = 7;
+pub(super) const CHECK: u32 = 8;
+pub(super) const SEPARATOR: u32 = 9;
+pub(super) const TABLE: u32 = 10;
+pub(super) const NOTEBOOK: u32 = 11;
+pub(super) const PAGE: u32 = 12;
+pub(super) const CHART: u32 = 13;
+pub(super) const SLIDER: u32 = 14;
+pub(super) const DATE: u32 = 15;
+pub(super) const ACCORDION_PAGE: u32 = 16;
+pub(super) const CODE: u32 = 17;
+
+pub(super) const MULTILINE: u32 = 1;
+pub(super) const VERTICAL_LINE: u32 = 2;
+pub(super) const LINE_CHART: u32 = 4;
+pub(super) const DISABLED: u32 = 8;
+
+const MAX_OPTIONS: usize = 128;
+const MAX_COLUMNS: usize = 24;
+const MAX_TABLE_ROWS: usize = 1024;
+const MAX_CATEGORIES: usize = 128;
+const MAX_SERIES: usize = 12;
+
+#[derive(Default)]
+pub(super) struct Cell {
+    pub text: String,
+    pub number: Option<f64>,
+}
+
+impl Cell {
+    fn label(text: impl Into<String>) -> Self {
+        Self { text: text.into(), number: None }
+    }
+}
+
+pub(super) struct Field {
+    pub form: Option<String>,
+    pub name: String,
+    pub binding: Option<String>,
+    pub rules: Vec<Rule>,
+    pub component: &'static str,
+    pub value: Value,
+    pub default: Value,
+    pub options: Vec<String>,
+    pub disabled_options: HashSet<usize>,
+    pub range: Option<SliderRange>,
+}
+
+pub(super) struct SliderRange {
+    min: f64,
+    max: f64,
+    step: f64,
+    steps: usize,
+}
+
+impl SliderRange {
+    pub fn value(&self, tick: usize) -> Option<f64> {
+        (tick <= self.steps).then(|| (self.min + self.step * tick as f64).min(self.max))
+    }
+
+    fn tick(&self, value: f64) -> usize {
+        ((value.clamp(self.min, self.max) - self.min) / self.step).round().clamp(0.0, self.steps as f64) as usize
+    }
+}
+
+impl Field {
+    fn new(element: &Element, form: Option<&str>, runtime: &Runtime, component: &'static str) -> Self {
+        let name = prop(element, "name").to_owned();
+        let binding = match element.props.get("value") {
+            Some(Value::Bind(binding)) => Some(binding.clone()),
+            _ => None,
+        };
+        let value = match binding.as_deref() {
+            Some(binding) => runtime.store().get(binding).cloned().unwrap_or(Value::Null),
+            None => runtime.field(form, &name),
+        };
+        let rules = element.props.get("rules").map(rules::parse).unwrap_or_default();
+        Self {
+            form: form.map(str::to_owned), name, binding, rules, component,
+            value, default: Value::Null, options: Vec::new(), disabled_options: HashSet::new(), range: None,
+        }
+    }
+
+    pub fn write(&self, runtime: &mut Runtime, value: Value) -> Vec<Effect> {
+        match self.binding.as_deref() {
+            Some(binding) => runtime.write(binding, value),
+            None => runtime.set_field(self.form.as_deref(), self.component, &self.name, value),
+        }
+    }
+
+    pub fn read(&self, runtime: &Runtime) -> Value {
+        match self.binding.as_deref() {
+            Some(binding) => runtime.store().get(binding).cloned().unwrap_or(Value::Null),
+            None => runtime.field(self.form.as_deref(), &self.name),
+        }
+    }
+}
+
+pub(super) fn items<'a>(element: &'a Element, prop: &str) -> &'a [Value] {
+    match element.props.get(prop) {
+        Some(Value::List(items)) => items,
+        _ => &[],
+    }
+}
+
+pub(super) fn text_pair(title: &str, detail: &str) -> String {
+    match (title.is_empty(), detail.is_empty()) {
+        (false, false) => format!("{title}\n{detail}"),
+        (false, true) => title.to_owned(),
+        _ => detail.to_owned(),
+    }
+}
+
+fn number(element: &Element, key: &str) -> Option<f64> {
+    match element.props.get(key) {
+        Some(Value::Num(value)) if value.is_finite() => Some(*value),
+        _ => None,
+    }
+}
+
+fn label_value(value: &Value) -> String {
+    match value {
+        Value::Str(text) => text.clone(),
+        Value::Null => String::new(),
+        Value::Num(_) | Value::Bool(_) => value.to_json().to_string(),
+        _ => String::new(),
+    }
+}
+
+fn option_elements(element: &Element) -> impl Iterator<Item = &Element> {
+    items(element, "items").iter().take(MAX_OPTIONS).filter_map(|item| match item {
+        Value::Element(item) => Some(item.as_ref()),
+        _ => None,
+    })
+}
+
+pub(super) fn is_iso_date(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-'
+        || !bytes.iter().enumerate().all(|(i, byte)| matches!(i, 4 | 7) || byte.is_ascii_digit()) {
+        return false;
+    }
+    let year = date[..4].parse::<u32>().unwrap_or(0);
+    let month = date[5..7].parse::<usize>().unwrap_or(0);
+    let day = date[8..].parse::<u32>().unwrap_or(0);
+    let days = [31, if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
+                31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    year > 0 && month > 0 && month <= days.len() && day > 0 && day <= days[month - 1]
+}
+
+impl Snapshot {
+    pub(super) fn text_field(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) {
+        let multiline = element.name == "TextArea";
+        let mut field = Field::new(element, form, runtime, if multiline { "textarea" } else { "input" });
+        let input_type = prop(element, "type");
+        let rule = if input_type == "number" { "numeric" } else { input_type };
+        if matches!(rule, "numeric" | "email" | "url") && !field.rules.iter().any(|r| r.kind == rule) {
+            field.rules.push(Rule { kind: rule.to_owned(), arg: None });
+        }
+        node.kind = INPUT;
+        node.key.push_str(":editable");
+        node.text = field.value.as_str().unwrap_or("").to_owned();
+        node.hint = prop(element, "placeholder").to_owned();
+        if multiline {
+            node.flags |= MULTILINE;
+            node.aux = number(element, "rows").unwrap_or(3.0).clamp(1.0, 20.0) as i32;
+        }
+
+        node.interaction = Interaction::Field(field);
+    }
+
+    pub(super) fn choice(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) {
+        let radio = element.name != "Select";
+        let component = match element.name.as_str() {
+            "RadioGroup" => "radio-group",
+            "Chips" => "chips",
+            "OptionCards" => "option-cards",
+            _ => "select",
+        };
+        let mut field = Field::new(element, form, runtime, component);
+        let mut seen = HashSet::new();
+        let mut fingerprint = DefaultHasher::new();
+        for item in option_elements(element) {
+            let value = prop(item, "value");
+            if !seen.insert(value) {
+                self.diagnostics.push(("duplicate-option", node.statement.clone()));
+                continue;
+            }
+            let label = if item.name == "OptionCard" {
+                text_pair(prop(item, "title"), prop(item, "subtitle"))
+            } else {
+                text_pair(prop(item, "label"), prop(item, "description"))
+            };
+            let disabled = matches!(item.props.get("disabled"), Some(Value::Bool(true)));
+            value.hash(&mut fingerprint);
+            label.hash(&mut fingerprint);
+            disabled.hash(&mut fingerprint);
+            if disabled { field.disabled_options.insert(field.options.len()); }
+            field.options.push(value.to_owned());
+            node.data.push(vec![Cell { text: label, number: disabled.then_some(1.0) }]);
+        }
+        if items(element, "items").len() > MAX_OPTIONS {
+            self.diagnostics.push(("option-limit", node.statement.clone()));
+        }
+        let default = prop(element, "defaultValue");
+        if radio && element.props.contains_key("defaultValue")
+            && field.options.iter().any(|option| option == default) {
+            field.default = Value::Str(default.to_owned());
+        }
+        if field.value.is_null() {
+            field.value = field.default.clone();
+        }
+        node.aux = field.value.as_str().and_then(|selected| {
+            field.options.iter().position(|option| option == selected)
+        }).map_or(-1, |index| index as i32);
+        node.kind = if radio { RADIO } else { CHOICE };
+        if radio {
+            // wxRadioBox takes its choice set at construction.
+            node.key.push_str(&format!(":{:016x}", fingerprint.finish()));
+        }
+        node.text = field.name.clone();
+        node.hint = prop(element, "placeholder").to_owned();
+        node.interaction = Interaction::Field(field);
+    }
+
+    pub(super) fn toggles(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, mut node: Node) -> Result<(), ()> {
+        let component = match element.name.as_str() {
+            "SwitchGroup" => "switch-group",
+            "Chips" => "chips",
+            "OptionCards" => "option-cards",
+            _ => "checkbox-group",
+        };
+        let list = matches!(element.name.as_str(), "Chips" | "OptionCards");
+        let mut field = Field::new(element, form, runtime, component);
+        let list_defaults: HashSet<&str> = match element.props.get("defaultValue") {
+            Some(Value::Str(value)) if list => HashSet::from([value.as_str()]),
+            Some(Value::List(values)) if list => values.iter().filter_map(Value::as_str).collect(),
+            _ => HashSet::new(),
+        };
+        let selected: Option<HashSet<&str>> = match &field.value {
+            Value::List(values) if list => Some(values.iter().filter_map(Value::as_str).collect()),
+            _ => None,
+        };
+        let mut checks = match &field.value {
+            Value::Map(values) => values.clone(),
+            _ => Map::new(),
+        };
+        let mut defaults = Map::new();
+        let mut children = Vec::new();
+        let parent = self.nodes.len();
+        for item in option_elements(element) {
+            let key = if list { "value" } else { "name" };
+            let name = prop(item, key);
+            if defaults.contains_key(name) {
+                self.diagnostics.push(("duplicate-option", node.statement.clone()));
+                continue;
+            }
+            let default = if list { list_defaults.contains(name) } else {
+                matches!(item.props.get("defaultChecked"), Some(Value::Bool(true)))
+            };
+            defaults.insert(name.to_owned(), Value::Bool(default));
+            let checked = if list {
+                selected.as_ref().map_or(default, |selected| selected.contains(name))
+            } else {
+                matches!(checks.entry(name.to_owned()).or_insert(Value::Bool(default)), Value::Bool(true))
+            };
+            let (label, hint) = if item.name == "OptionCard" {
+                (prop(item, "title"), prop(item, "subtitle"))
+            } else {
+                (prop(item, "label"), prop(item, "description"))
+            };
+            children.push(Node {
+                parent,
+                kind: CHECK,
+                key: format!("{}/toggle:{}:{name}", node.key, name.len()),
+                statement: item.statement.clone().unwrap_or_default(),
+                text: if label.is_empty() { name.to_owned() } else { label.to_owned() },
+                hint: hint.to_owned(),
+                flags: if matches!(item.props.get("disabled"), Some(Value::Bool(true))) { DISABLED } else { 0 },
+                aux: i32::from(checked),
+                interaction: Interaction::Toggle { name: name.to_owned(), list },
+                ..Node::default()
+            });
+        }
+        if items(element, "items").len() > MAX_OPTIONS {
+            self.diagnostics.push(("option-limit", node.statement.clone()));
+        }
+        if self.nodes.len() + 1 + children.len() > MAX_NODES {
+            return Err(());
+        }
+        // Validate only the options that are currently displayed, retaining
+        // other map entries in the runtime when a known option is toggled.
+        if list {
+            field.default = Value::List(defaults.iter().filter_map(|(name, value)| {
+                matches!(value, Value::Bool(true)).then(|| Value::Str(name.clone()))
+            }).collect());
+            field.value = Value::List(children.iter().filter_map(|child| {
+                let Interaction::Toggle { name, .. } = &child.interaction else { return None };
+                (child.aux != 0).then(|| Value::Str(name.clone()))
+            }).collect());
+        } else {
+            field.value = Value::Map(defaults.iter().map(|(name, _)| {
+                (name.clone(), checks[name].clone())
+            }).collect());
+            field.default = Value::Map(defaults);
+        }
+        node.kind = STACK;
+        node.interaction = Interaction::Field(field);
+        self.nodes.push(node);
+        self.nodes.extend(children);
+        Ok(())
+    }
+
+    pub(super) fn slider(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) -> bool {
+        let (Some(min), Some(max)) = (number(element, "min"), number(element, "max")) else { return false };
+        let mut step = number(element, "step").unwrap_or(1.0);
+        if prop(element, "variant") != "discrete" { step = step.max(1.0); }
+        let span = max - min;
+        let steps = (span / step).floor();
+        if !span.is_finite() || span <= 0.0 || step <= 0.0 || !(1.0..=4096.0).contains(&steps) {
+            return false;
+        }
+
+        let mut field = Field::new(element, form, runtime, "slider");
+        let range = SliderRange { min, max, step, steps: steps as usize };
+        let default = items(element, "defaultValue");
+        let list = match &field.value {
+            Value::List(values) => values.as_slice(),
+            Value::Null => default,
+            _ => return false,
+        };
+        if list.len() > 1 || default.len() > 1 {
+            return false;
+        }
+        let actual = match list.first() {
+            Some(Value::Num(value)) if value.is_finite() => *value,
+            None => min,
+            _ => return false,
+        };
+        let tick = range.tick(actual);
+        let display = range.value(tick).unwrap_or(min);
+        let default_tick = match default.first() {
+            Some(Value::Num(value)) if value.is_finite() => range.tick(*value),
+            _ => 0,
+        };
+        field.default = Value::List(vec![Value::Num(range.value(default_tick).unwrap_or(min))]);
+        field.value = Value::List(vec![Value::Num(display)]);
+        node.kind = SLIDER;
+        node.key.push_str(":single");
+        node.aux = tick as i32;
+        node.extent = range.steps as i32;
+        let label = prop(element, "label");
+        node.text = if label.is_empty() { field.name.clone() } else { label.to_owned() };
+        node.hint = label_value(&Value::Num(display));
+        field.range = Some(range);
+        node.interaction = Interaction::Field(field);
+        true
+    }
+
+    pub(super) fn date_picker(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) -> bool {
+        if prop(element, "mode") == "range" { return false; }
+        let mut field = Field::new(element, form, runtime, "date-picker");
+        if matches!(&field.value, Value::Str(value) if !is_iso_date(value))
+            || !matches!(field.value, Value::Null | Value::Str(_)) {
+            self.diagnostics.push(("invalid-date-value", node.statement.clone()));
+            field.value = Value::Null;
+        }
+        node.kind = DATE;
+        node.key.push_str(":single");
+        node.text = field.value.as_str().unwrap_or("").to_owned();
+        node.interaction = Interaction::Field(field);
+        true
+    }
+
+    pub(super) fn table(&mut self, element: &Element, node: &mut Node) {
+        node.kind = TABLE;
+        let mut headers = Vec::new();
+        let mut columns = Vec::new();
+        for value in items(element, "columns").iter().take(MAX_COLUMNS) {
+            let Value::Element(column) = value else { continue };
+            headers.push(Cell::label(prop(column, "label")));
+            columns.push(items(column, "data"));
+            if prop(column, "type") == "action" {
+                self.diagnostics.push(("unsupported-table-column-action", node.statement.clone()));
+            }
+        }
+        let rows = columns.iter().map(|column| column.len()).max().unwrap_or(0);
+        if items(element, "columns").len() > MAX_COLUMNS || rows > MAX_TABLE_ROWS {
+            self.diagnostics.push(("table-size-limit", node.statement.clone()));
+        }
+        node.data.push(headers);
+        for row in 0..rows.min(MAX_TABLE_ROWS) {
+            node.data.push(columns.iter().map(|column| {
+                Cell::label(column.get(row).map_or_else(String::new, label_value))
+            }).collect());
+        }
+    }
+
+    pub(super) fn chart(&mut self, element: &Element, node: &mut Node) {
+        node.kind = CHART;
+        node.aux = number(element, "height").unwrap_or(240.0).clamp(140.0, 600.0) as i32;
+        node.text = prop(element, "xLabel").to_owned();
+        node.hint = prop(element, "yLabel").to_owned();
+        if element.name == "LineChart" {
+            node.flags |= LINE_CHART;
+        }
+        if !matches!(prop(element, "variant"), "" | "grouped" | "linear")
+            || element.props.get("stackGroups").is_some_and(|value| !value.is_null()) {
+            self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
+            return;
+        }
+        let labels = items(element, "labels");
+        let series = items(element, "series");
+        if labels.len() > MAX_CATEGORIES || series.len() > MAX_SERIES {
+            self.diagnostics.push(("chart-size-limit", node.statement.clone()));
+        }
+        node.data.push(labels.iter().take(MAX_CATEGORIES).map(|value| Cell::label(label_value(value))).collect());
+        for value in series.iter().take(MAX_SERIES) {
+            let Value::Element(series) = value else { continue };
+            let mut row = vec![Cell::label(prop(series, "category"))];
+            for value in items(series, "values").iter().take(MAX_CATEGORIES) {
+                row.push(Cell {
+                    text: String::new(),
+                    number: match value {
+                        Value::Num(number) if number.is_finite() => Some(*number),
+                        _ => None,
+                    },
+                });
+            }
+            node.data.push(row);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choice_keys_and_values_survive_reordering() {
+        let mut page = Session::new().unwrap();
+        page.ingest(concat!(
+            "root = Stack([pick, send])\n",
+            "pick = Select(\"topic\", [SelectItem(\"1\", \"Same label\"), SelectItem(\"2\", \"Same label\")])\n",
+            "send = Button(\"Send\")\n",
+        ), 2).unwrap();
+        let key = page.snapshot.nodes[1].key.clone();
+        page.select(1, 1).unwrap();
+        assert_eq!(page.snapshot.nodes[1].aux, 1);
+        assert_eq!(page.apply_edit("pick = Select(\"topic\", [SelectItem(\"2\", \"Same label\"), SelectItem(\"1\", \"Same label\")])", 1024).unwrap(), EditOutcome::Applied);
+        assert_eq!(page.snapshot.nodes[1].key, key);
+        assert_eq!(page.snapshot.nodes[1].aux, 0);
+        page.click(2).unwrap();
+        assert!(page.events[0].form_json.contains(r#""topic":{"componentType":"select","value":"2"}"#));
+    }
+
+    #[test]
+    fn duplicate_tabs_and_wide_tables_have_bounded_projection() {
+        let mut page = Session::new().unwrap();
+        let mut source = String::from(concat!(
+            "root = Stack([tabs, table])\n",
+            "tabs = Tabs([TabItem(\"a\", \"First\", [TextContent(\"One\")]), TabItem(\"a\", \"Duplicate\", [TextContent(\"Two\")])])\n",
+            "table = Table([",
+        ));
+        source.push_str(&vec!["Col(\"Name\", [\"Value\"])"; MAX_COLUMNS + 1].join(","));
+        source.push_str("])\n");
+        page.ingest(&source, 2).unwrap();
+        assert_eq!(page.snapshot.nodes.iter().filter(|node| node.kind == PAGE).count(), 1);
+        let table = page.snapshot.nodes.iter().find(|node| node.kind == TABLE).unwrap();
+        assert_eq!(table.data[0].len(), MAX_COLUMNS);
+        assert!(page.snapshot.diagnostics.iter().any(|(code, _)| *code == "duplicate-tab-value"));
+        assert!(page.snapshot.diagnostics.iter().any(|(code, _)| *code == "table-size-limit"));
+    }
+
+    #[test]
+    fn date_and_slider_reject_unsupported_bounds() {
+        assert!(is_iso_date("2000-02-29"));
+        assert!(!is_iso_date("1900-02-29"));
+        assert!(!is_iso_date("2024-02-31"));
+        assert!(!is_iso_date("2024-00-01"));
+        assert!(!is_iso_date("2024-01-01T00:00:00"));
+        let mut page = Session::new().unwrap();
+        page.ingest(concat!(
+            "root = Stack([bad, range, send])\n",
+            "bad = Slider(\"bad\", \"discrete\", 0, 1, 0.00001)\n",
+            "range = DatePicker(\"range\", \"range\")\n",
+            "send = Button(\"Send\")\n",
+        ), 2).unwrap();
+        assert_eq!(page.snapshot.nodes[1].kind, LABEL);
+        assert_eq!(page.snapshot.nodes[2].kind, LABEL);
+        page.click(3).unwrap();
+        assert!(page.events.is_empty());
+    }
+}

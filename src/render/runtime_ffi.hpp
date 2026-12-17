@@ -22,7 +22,15 @@ inline std::string copy(Text text) {
     return text.size ? std::string(reinterpret_cast<const char*>(text.data), text.size) : std::string{};
 }
 
-enum class NodeKind : std::uint32_t { column = 1, row, label, input, button };
+enum class NodeKind : std::uint32_t {
+    column = 1, row, label, input, button, choice, radio, check, separator,
+    table, notebook, page, chart, slider, date, accordion_page, code
+};
+
+constexpr std::uint32_t multiline = 1;
+constexpr std::uint32_t vertical_line = 2;
+constexpr std::uint32_t line_chart = 4;
+constexpr std::uint32_t disabled = 8;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {
@@ -33,6 +41,15 @@ struct NodeView {
     Text text;
     Text hint;
     std::uint32_t bold;
+    std::uint32_t flags;
+    std::int32_t aux;
+    std::int32_t extent;
+    std::size_t rows;
+};
+
+struct CellView {
+    Text text;
+    double number;
 };
 
 struct Counts {
@@ -73,9 +90,12 @@ void ouwx_runtime_drop(Session* session);
 bool ouwx_runtime_ingest(Session* session, Text source, IngestMode mode);
 std::uint32_t ouwx_runtime_edit(Session* session, Text patch, std::size_t byte_limit);
 bool ouwx_runtime_input(Session* session, std::size_t index, Text value);
+bool ouwx_runtime_select(Session* session, std::size_t index, std::size_t selection);
 bool ouwx_runtime_click(Session* session, std::size_t index);
 Counts ouwx_runtime_counts(const Session* session);
 NodeView ouwx_runtime_node(const Session* session, std::size_t index);
+std::size_t ouwx_runtime_columns(const Session* session, std::size_t index, std::size_t row);
+CellView ouwx_runtime_cell(const Session* session, std::size_t index, std::size_t row, std::size_t column);
 DiagnosticView ouwx_runtime_diagnostic(const Session* session, std::size_t index);
 EventView ouwx_runtime_event(const Session* session, std::size_t index);
 bool ouwx_runtime_allow_tool(Session* session, Text name, bool mutation);

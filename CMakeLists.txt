@@ -18,7 +18,9 @@ target_include_directories(openuiwx_core PUBLIC
 install(TARGETS openuiwx_core EXPORT OpenUIWXTargets)
 install(FILES include/openui/wx/utf8_stream.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/openui/wx")
 
-if(OPENUIWX_BUILD_RENDERER OR (BUILD_TESTING AND OPENUIWX_NATIVE_SMOKE))
+if(OPENUIWX_BUILD_RENDERER)
+    find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base adv)
+elseif(BUILD_TESTING AND OPENUIWX_NATIVE_SMOKE)
     find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base)
 endif()
 
@@ -37,13 +39,13 @@ if(OPENUIWX_BUILD_RENDERER)
                 --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/Cargo.toml"
                 --target-dir "${cargo_target}"
         DEPENDS src/runtime/Cargo.toml src/runtime/Cargo.lock src/runtime/src/lib.rs
-                src/runtime/src/tools.rs src/runtime/vendor/openui-lang/Cargo.toml
+                src/runtime/src/tools.rs src/runtime/src/catalog.rs src/runtime/vendor/openui-lang/Cargo.toml
                 ${runtime_vendor_sources} schemas/standard.json
         COMMENT "Building the pinned OpenUI Lang runtime adapter"
         VERBATIM)
     add_custom_target(openuiwx_runtime_build DEPENDS "${runtime_archive}")
 
-    add_library(openuiwx_renderer SHARED src/render/renderer_panel.cpp)
+    add_library(openuiwx_renderer SHARED src/render/renderer_panel.cpp src/render/catalog_controls.cpp)
     add_library(OpenUIWX::Renderer ALIAS openuiwx_renderer)
     add_dependencies(openuiwx_renderer openuiwx_runtime_build)
     set_target_properties(openuiwx_renderer PROPERTIES

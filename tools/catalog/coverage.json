@@ -1,0 +1,241 @@
+{
+  "implemented": {
+    "Stack": [
+      "Partial",
+      "wxBoxSizer row and column. Other flow, gap and alignment props remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Card": [
+      "Partial",
+      "Native container with children and row/column direction. Card appearance, wrapping and alignment remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "CardHeader": [
+      "Partial",
+      "Plain title and subtitle with native bold heading. Semantic heading accessibility needs verification.",
+      "installed_sdk.native_catalog"
+    ],
+    "TextContent": [
+      "Partial",
+      "Plain native text and heavy weight. Markdown and exact sizes remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Text": [
+      "Partial",
+      "Plain value and subtext. Number styling, size and metric style remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "BoldText": [
+      "Partial",
+      "Bold native text with optional subtext. Size and metric style remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Label": [
+      "Native",
+      "The text prop maps to a native static label.",
+      "installed_sdk.native_catalog"
+    ],
+    "InlineHeader": [
+      "Partial",
+      "Native heading and description rendered as text. Heading roles need verification.",
+      "installed_sdk.native_catalog"
+    ],
+    "Separator": [
+      "Partial",
+      "Native horizontal or vertical divider. Decorative accessibility behavior needs verification.",
+      "installed_sdk.native_catalog"
+    ],
+    "TextCallout": [
+      "Partial",
+      "Plain title and description. Variant styling remains open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Callout": [
+      "Partial",
+      "Plain title and description with optional visible binding. Variant styling and announcement roles remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "CodeBlock": [
+      "Partial",
+      "Selectable, read-only monospaced literal text with the language as help. Syntax highlighting remains open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Tag": [
+      "Partial",
+      "Plain tag text. Icon, size and variant styling remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "TagBlock": [
+      "Partial",
+      "Native text rendering of the tag list. Individual pill styling and sizes remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Form": [
+      "Partial",
+      "Native field and button layout with scoped submission and supported field validation. Error navigation and wider field coverage remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "FormControl": [
+      "Partial",
+      "Native text label, input and hint. Toolkit label associations and announcement behavior remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Buttons": [
+      "Partial",
+      "Native button group in row or column direction. Group accessibility needs verification.",
+      "installed_sdk.native_catalog"
+    ],
+    "Button": [
+      "Partial",
+      "Native button dispatches the configured action. Variant, destructive styling and sizing remain open.",
+      "installed_sdk.offline_stream, installed_sdk.native_catalog"
+    ],
+    "Input": [
+      "Partial",
+      "Editable single-line text with hint and rules. Email, URL and numeric entry add format rules. Password handling remains unsupported.",
+      "installed_sdk.offline_stream"
+    ],
+    "TextArea": [
+      "Partial",
+      "Native multiline input, hint, bounded rows, rules and text state. IME and screen-reader behavior remain unverified.",
+      "installed_sdk.native_catalog"
+    ],
+    "Select": [
+      "Partial",
+      "Native wxChoice uses option values for identity, including when labels repeat or options reorder. Styling and other toolkits remain unverified.",
+      "choice_keys_and_values_survive_reordering, installed_sdk.native_catalog"
+    ],
+    "SelectItem": [
+      "Data mapping",
+      "Select consumes the canonical value and label. Repeated values are diagnosed and the first is retained.",
+      "choice_keys_and_values_survive_reordering, installed_sdk.native_catalog"
+    ],
+    "RadioGroup": [
+      "Partial",
+      "Native wxRadioBox, defaults, rules, and string state. An option-set change recreates the radio group while retaining the valid value.",
+      "installed_sdk.native_catalog"
+    ],
+    "RadioItem": [
+      "Data mapping",
+      "RadioGroup consumes the value, label and description.",
+      "installed_sdk.native_catalog"
+    ],
+    "CheckBoxGroup": [
+      "Partial",
+      "Native checkbox group, defaults and typed boolean-map state. Group accessibility needs verification.",
+      "installed_sdk.native_catalog"
+    ],
+    "CheckBoxItem": [
+      "Data mapping",
+      "Checkbox identity and state use name and defaultChecked. Label is native, with the description as help.",
+      "installed_sdk.native_catalog"
+    ],
+    "SwitchGroup": [
+      "Partial",
+      "Native checkboxes expose switch state as a boolean map. Dedicated switch appearance and layout variants remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "SwitchItem": [
+      "Data mapping",
+      "SwitchGroup consumes name, label, description and defaultChecked, using checkbox visuals.",
+      "installed_sdk.native_catalog"
+    ],
+    "Chips": [
+      "Partial",
+      "Single selection uses a native radio group, multiple selection uses native checkboxes. Value, defaults, rules and disabled items are supported. Chip styling and icons remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "ChipItem": [
+      "Data mapping",
+      "Chips consumes value, label and disabled. Icon remains unsupported.",
+      "installed_sdk.native_catalog"
+    ],
+    "OptionCards": [
+      "Partial",
+      "Native radio or checkbox controls expose single or multiple selection, defaults, rules and disabled items. Card appearance and leading media remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "OptionCard": [
+      "Data mapping",
+      "OptionCards consumes value, title, subtitle and disabled. Leading image or icon remains unsupported.",
+      "installed_sdk.native_catalog"
+    ],
+    "DatePicker": [
+      "Partial",
+      "Native nullable single-date control uses YYYY-MM-DD values. Range mode and date-time values remain open.",
+      "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog"
+    ],
+    "Slider": [
+      "Partial",
+      "Native single-thumb control with finite bounds, increments and a one-item numeric list. Range mode and very large tick sets remain open.",
+      "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog"
+    ],
+    "Tabs": [
+      "Partial",
+      "Native wxNotebook retains the selected page on compatible edits. Overflow and screen-reader behavior need verification.",
+      "duplicate_tabs_and_wide_tables_have_bounded_projection, installed_sdk.native_catalog"
+    ],
+    "TabItem": [
+      "Data mapping",
+      "Tabs uses value for page identity and trigger for label, with nested content on the page.",
+      "installed_sdk.native_catalog"
+    ],
+    "Accordion": [
+      "Partial",
+      "Native collapsible sections preserve expansion across compatible edits. Cross-platform keyboard and accessibility behavior remain unverified.",
+      "installed_sdk.native_catalog"
+    ],
+    "AccordionItem": [
+      "Data mapping",
+      "Accordion uses value for identity and trigger for pane text, with nested native content.",
+      "installed_sdk.native_catalog"
+    ],
+    "Steps": [
+      "Partial",
+      "Native vertical flow of step labels and details. Step styling remains open.",
+      "installed_sdk.native_catalog"
+    ],
+    "StepsItem": [
+      "Data mapping",
+      "Steps consumes title and details and renders text.",
+      "installed_sdk.native_catalog"
+    ],
+    "Table": [
+      "Partial",
+      "Native read-only data view with bounded rows and columns. Action cells, editing, virtualization and richer cell semantics remain open.",
+      "duplicate_tabs_and_wide_tables_have_bounded_projection, installed_sdk.native_catalog"
+    ],
+    "Col": [
+      "Data mapping",
+      "Table consumes label and scalar data. Action-typed cells remain unsupported.",
+      "installed_sdk.native_catalog"
+    ],
+    "BarChart": [
+      "Partial",
+      "Native-drawn grouped bars with axes, legend and tabular values. Stacks, interaction and wider chart variants remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "LineChart": [
+      "Partial",
+      "Native-drawn linear series with gaps, axes, legend and tabular values. Natural and step variants and chart interaction remain open.",
+      "installed_sdk.native_catalog"
+    ],
+    "Series": [
+      "Data mapping",
+      "BarChart and LineChart consume category and finite values, preserving missing values as gaps. Other chart families remain open.",
+      "installed_sdk.native_catalog"
+    ]
+  },
+  "gaps": {
+    "MarkDownRenderer": "A native rich-text Markdown subset is pending.",
+    "Image ImageBlock ImageGallery Icon ImageText ImageTextLarge": "Native image and icon loading, resource policy and fallback are pending.",
+    "AreaChart RadarChart HorizontalBarChart PieChart RadialChart SingleStackedBarChart Slice ScatterChart ScatterSeries Point": "This chart type or its data projection is pending.",
+    "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
+    "IconButton": "Native icon resolution and accessible icon button behavior are pending.",
+    "Carousel": "Native paging, current-page state and input navigation are pending.",
+    "EntityList ListBlock ListItem IconText": "Native list rows, structured content and row actions are pending.",
+    "MetricIndicatorInline MetricIndicatorWithStrikethrough": "Native metric formatting and semantic values are pending.",
+    "SnippetCardItem SnippetCardBlock OverviewCardItem OverviewCardBlock ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending.",
+    "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending."
+  }
+}
