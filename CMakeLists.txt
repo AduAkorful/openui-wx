@@ -7,6 +7,7 @@ include(CMakePackageConfigHelpers)
 option(OPENUIWX_BUILD_WORKBENCH "Build the native developer Workbench" ON)
 option(OPENUIWX_BUILD_RENDERER "Build the native renderer and Rust runtime adapter" ON)
 option(OPENUIWX_NATIVE_SMOKE "Build the wxWidgets display smoke test" ON)
+option(OPENUIWX_PACKAGE_LINUX "Enable the Linux SDK and offline Workbench archive" OFF)
 option(OPENUIWX_CARGO_OFFLINE "Build the locked Rust runtime without contacting the registry" OFF)
 
 # Co-locate the in-tree Workbench and renderer DLL for Windows launches.
@@ -112,4 +113,8 @@ if(BUILD_TESTING)
         add_test(NAME native.wxwidgets_smoke COMMAND openuiwx_native_smoke)
         set_tests_properties(native.wxwidgets_smoke PROPERTIES TIMEOUT 15 LABELS native)
     endif()
+endif()
+
+if(OPENUIWX_PACKAGE_LINUX)
+    include(cmake/LinuxPackage.cmake)
 endif()

@@ -18,6 +18,12 @@ endif()
 target_include_directories(openuiwx_workbench PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(openuiwx_workbench PRIVATE OpenUIWX::Renderer OpenUIWX::Core)
 
+if(OPENUIWX_PACKAGE_LINUX)
+    file(RELATIVE_PATH workbench_libdir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+    set_target_properties(openuiwx_workbench PROPERTIES INSTALL_RPATH "$ORIGIN/${workbench_libdir}")
+    install(TARGETS openuiwx_workbench RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
+
 option(OPENUIWX_WORKBENCH_OPENAI "Build the Workbench Responses API client (OpenAI and OpenRouter)" OFF)
 if(OPENUIWX_WORKBENCH_OPENAI)
     find_package(CURL 7.85 REQUIRED)

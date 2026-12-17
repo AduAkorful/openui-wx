@@ -1,0 +1,6 @@
+execute_process(
+    COMMAND "@Python3_EXECUTABLE@" "@CMAKE_CURRENT_SOURCE_DIR@/tools/package_notices.py"
+        --cargo "@OPENUIWX_CARGO@" --rustc "@OPENUIWX_RUSTC@"
+        --manifest "@CMAKE_CURRENT_SOURCE_DIR@/src/runtime/Cargo.toml"
+        --output "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/@notices_dir@"
+    COMMAND_ERROR_IS_FATAL ANY)

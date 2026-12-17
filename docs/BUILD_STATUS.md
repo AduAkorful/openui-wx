@@ -119,6 +119,10 @@ Native keyboard tests step the offline stream with F6 and submit the edited repo
 
 The clean desktop verification command builds and installs the C++ SDK, then tests an independent host and Workbench against that install. The complete procedure passed on Linux x86-64 under Xvfb. The Rust adapter cross-compiled for Windows x64 MSVC and macOS arm64. Native C++ linking and desktop interaction on those two platforms are pending. [Desktop verification commands](DESKTOP_VERIFICATION.md)
 
+## M8 Linux archive
+
+Built the Linux x86-64 SDK and standalone offline Workbench archive on Ubuntu 26.04.1 with Clang 21 and wxGTK 3.2.9. A fresh filesystem and network namespace verified the SHA-256 sidecar, unpacked into a path containing spaces, resolved the SDK through its relocated CMake package, and built the two included C++ examples. All three example tests passed. The unpacked Workbench replayed the bundled trace without IPv4 or IPv6 socket calls and preserved the focused edit during the interactive report stream. The archive includes the Cargo lock file, notices for 54 Rust dependencies, Rust standard-library notices, and the matched wxGTK package's license text. The system libraries are installed separately. [Linux archive guide](LINUX_PACKAGE.md)
+
 ## Open gates
 
-Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Windows and macOS verification and packaging, and public release signoff are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

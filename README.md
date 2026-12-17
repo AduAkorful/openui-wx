@@ -2,6 +2,10 @@
 
 OpenUI WX is a C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The renderer updates native forms, tabs, tables, and basic charts as source arrives. It evaluates reactive state and sends typed actions to the host. Completed edits preserve compatible widgets and dirty state. Allowlisted queries and confirmed mutations run through a host-owned provider.
 
+## Linux binary archive
+
+The Linux x86-64 archive includes the SDK, the offline Workbench, and two independent C++ examples. The package guide covers checksum verification, runtime dependencies, and building an example against the unpacked SDK. [Linux archive guide](docs/LINUX_PACKAGE.md)
+
 ## Run the Workbench
 
 Build the Workbench with the SDK and launch the bundled offline replay.
