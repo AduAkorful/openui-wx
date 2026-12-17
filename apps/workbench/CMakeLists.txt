@@ -12,6 +12,9 @@ file(READ "${quarterly_report}" QUARTERLY_REPORT)
 configure_file(report_fixture.hpp.in report_fixture.hpp @ONLY)
 
 add_executable(openuiwx_workbench WIN32 MACOSX_BUNDLE main.cpp source_trace.cpp)
+if(MSVC)
+    target_compile_options(openuiwx_workbench PRIVATE /utf-8)
+endif()
 target_include_directories(openuiwx_workbench PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(openuiwx_workbench PRIVATE OpenUIWX::Renderer OpenUIWX::Core)
 

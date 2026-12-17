@@ -25,7 +25,7 @@ build/workbench/openuiwx_workbench
 GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/workbench --output-on-failure
 ```
 
-Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build.
+Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build. The desktop verification command builds and tests the installed SDK with independent applications. [Windows, macOS, and Linux verification](docs/DESKTOP_VERIFICATION.md)
 
 ### Capture and replay a source stream
 

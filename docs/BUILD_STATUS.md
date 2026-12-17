@@ -115,6 +115,10 @@ xvfb-run -a env LD_PRELOAD="$asan_libdir/libclang_rt.asan-x86_64.so" \
 
 Native keyboard tests step the offline stream with F6 and submit the edited report with Tab and Space. The AT-SPI probe confirmed the Name field and Submit report button in both hosts, kept focus on the field across banner insertion, and read 25%, 75%, and 100% from the same wxPython progress bar. [Verification scope and commands](ACCESSIBILITY.md)
 
+## M7 desktop verification procedure
+
+The clean desktop verification command builds and installs the C++ SDK, then tests an independent host and Workbench against that install. The complete procedure passed on Linux x86-64 under Xvfb. The Rust adapter cross-compiled for Windows x64 MSVC and macOS arm64. Native C++ linking and desktop interaction on those two platforms are pending. [Desktop verification commands](DESKTOP_VERIFICATION.md)
+
 ## Open gates
 
 Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

@@ -9,6 +9,11 @@ option(OPENUIWX_BUILD_RENDERER "Build the native renderer and Rust runtime adapt
 option(OPENUIWX_NATIVE_SMOKE "Build the wxWidgets display smoke test" ON)
 option(OPENUIWX_CARGO_OFFLINE "Build the locked Rust runtime without contacting the registry" OFF)
 
+# Co-locate the in-tree Workbench and renderer DLL for Windows launches.
+if(WIN32 AND NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+endif()
+
 add_library(openuiwx_core STATIC src/core/utf8_stream.cpp)
 add_library(OpenUIWX::Core ALIAS openuiwx_core)
 set_target_properties(openuiwx_core PROPERTIES EXPORT_NAME Core POSITION_INDEPENDENT_CODE ON)
@@ -61,6 +66,10 @@ if(OPENUIWX_BUILD_RENDERER)
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
     target_link_libraries(openuiwx_renderer PUBLIC wxWidgets::wxWidgets
         PRIVATE OpenUIWX::Core "${runtime_archive}" Threads::Threads ${CMAKE_DL_LIBS})
+    if(MSVC)
+        # System imports reported by rustc --print=native-static-libs for the MSVC archive.
+        target_link_libraries(openuiwx_renderer PRIVATE kernel32 ntdll userenv ws2_32 dbghelp)
+    endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(openuiwx_renderer PRIVATE "LINKER:--exclude-libs,ALL" "LINKER:--no-undefined")
     endif()
@@ -97,7 +106,7 @@ if(BUILD_TESTING)
     endif()
 
     if(OPENUIWX_NATIVE_SMOKE)
-        add_executable(openuiwx_native_smoke tests/native/smoke.cpp)
+        add_executable(openuiwx_native_smoke WIN32 MACOSX_BUNDLE tests/native/smoke.cpp)
         target_link_libraries(openuiwx_native_smoke PRIVATE wxWidgets::wxWidgets)
         target_compile_features(openuiwx_native_smoke PRIVATE cxx_std_20)
         add_test(NAME native.wxwidgets_smoke COMMAND openuiwx_native_smoke)
