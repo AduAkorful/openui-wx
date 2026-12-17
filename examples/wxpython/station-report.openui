@@ -1,0 +1,12 @@
+$station = "All"
+root = Stack([heading, station, readings, chart])
+heading = InlineHeader("Station readings", "Choose a station to load its sensor readings.")
+station = Select("station", [SelectItem("All", "All stations"), SelectItem("North", "North"), SelectItem("South", "South")], "Choose station", null, $station)
+requested = $station == null ? "All" : $station
+observations = Query("station_readings", {station: requested}, {station: null, labels: [], temperatures: [], humidity: []})
+current = observations.station == requested
+labels = current ? observations.labels : []
+temperatures = current ? observations.temperatures : []
+humidity = current ? observations.humidity : []
+readings = Table([Col("Reading", labels, "string"), Col("Temperature (°C)", temperatures, "number"), Col("Humidity (%)", humidity, "number")])
+chart = BarChart(labels, [Series("Humidity (%)", humidity)], "grouped", "Reading", "Humidity (%)", 170)

@@ -51,6 +51,22 @@ A mutation appears as a pending proposal with its tool and arguments. Confirm it
 The broker bounds each panel to 32 pending requests, 1 MiB of JSON per tool argument/result, a 30-second deadline and a 250-ms minimum query refresh interval. Mutation requests are serialized per panel. Providers should apply their domain schemas, resource and authorization rules, cancellation and idempotency using the request metadata. The renderer performs no network or filesystem effects on their behalf.
 
 
+## Python query providers
+
+Pass a mapping from exact query names to Python functions when constructing a wxPython `RendererPanel`. The example's loaded dataset is immutable, and its provider validates the station argument before looking up readings.
+
+```python
+panel = RendererPanel(parent, queries={"station_readings": read_station})
+session = panel.begin_stream()
+panel.append_chunk(session, source_bytes)
+panel.finish_stream(session)
+```
+
+The C++ broker allowlists only the named read-only queries. After the stream finishes, the panel polls on the GUI thread and submits enabled requests to a pool of up to four workers per panel. A provider receives its decoded arguments as a dictionary and returns a JSON-compatible value. It must be thread-safe and avoid calling wxWidgets from the worker. Exceptions and invalid results produce the generic `tool-error` diagnostic, available through `panel.diagnostics()`.
+
+The broker accepts results only for the current request ID and session. Pending work from an earlier session or a destroyed panel loses its delivery path, and queued work can be cancelled. A running Python function can finish after cancellation or window close. Use finite I/O timeouts in providers so those workers can also finish when the process exits. The broker's own request timeout limits how long a result can be applied.
+
+
 ## Workbench replay file format
 
 Version 1 uses an eight-byte signature, `OUWXTR1` followed by a line feed. Two little-endian unsigned 64-bit words follow, the original renderer session ID and event count. The format covers source transport and stores raw bytes without redaction. The payload consists of source bytes delivered to the renderer. Sensitive material present in generated or drafted source is stored verbatim. Use the separate JSON Lines summary for metadata-only sharing.

@@ -67,6 +67,10 @@ All five SDK CTest entries passed. The provider-enabled standalone Workbench bui
 
 The installed C++ SDK rendered the Workbench report inside an independent wxPython app on Ubuntu 26.04.1 x86-64 under Xvfb. The native test verified the same name control, focus, caret, and edited value across banner insertion, form submission into Python, and parent-owned teardown. It also exercised a separate panel, cancellation, stale sessions, and GUI-thread checks. [Embedding decision and ABI boundary](adr/0002-wxpython-embedding.md)
 
+## M6 Python station queries
+
+The wxPython station demo uses a bundled CSV with the native choice, table, and chart controls. Verification held a North request open while a South request updated the visible data. It checked that the late North result left South in place, provider errors recovered, and a pending result was discarded after the window closed. [Python provider contract](STREAMING.md#python-query-providers)
+
 ## Open gates
 
-Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Python tool and custom component integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Python confirmed mutations and custom component integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

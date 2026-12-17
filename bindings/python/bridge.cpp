@@ -20,6 +20,7 @@ namespace {
 using openui::wx::ActionEvent;
 using openui::wx::RendererPanel;
 using openui::wx::SessionId;
+using openui::wx::ToolKind;
 using openui::wx::UpdateResult;
 using PyRef = std::unique_ptr<PyObject, decltype(&Py_DecRef)>;
 
@@ -82,8 +83,11 @@ Mount* active_mount(PyObject* capsule) {
     return nullptr;
 }
 
-PyObject* attach(PyObject*, PyObject* parent_object) {
+PyObject* attach(PyObject*, PyObject* args) {
     if (!on_gui_thread()) return nullptr;
+    PyObject* parent_object;
+    PyObject* names;
+    if (!PyArg_ParseTuple(args, "OO!", &parent_object, &PyTuple_Type, &names)) return nullptr;
     return guarded([&]() -> PyObject* {
         void* pointer = nullptr;
         if (!wxPyConvertWrappedPtr(parent_object, &pointer, "wxPanel") || !pointer) {
@@ -96,6 +100,19 @@ PyObject* attach(PyObject*, PyObject* parent_object) {
             return nullptr;
         }
 
+        openui::wx::RendererOptions options;
+        for (Py_ssize_t index = 0; index < PyTuple_GET_SIZE(names); ++index) {
+            Py_ssize_t size;
+            const char* name = PyUnicode_AsUTF8AndSize(PyTuple_GET_ITEM(names, index), &size);
+            if (!name) return nullptr;
+            const std::string_view value(name, static_cast<std::size_t>(size));
+            if (value.empty() || value.find('\0') != std::string_view::npos) {
+                PyErr_SetString(PyExc_ValueError, "Query names must be nonempty and contain no NUL characters.");
+                return nullptr;
+            }
+            options.allowed_tools.push_back({std::string(value), ToolKind::query});
+        }
+
         auto mount = std::make_shared<Mount>();
         auto handle = std::make_unique<MountRef>(mount);
         PyRef capsule(PyCapsule_New(handle.get(), mount_capsule, release_mount), Py_DecRef);
@@ -103,7 +120,7 @@ PyObject* attach(PyObject*, PyObject* parent_object) {
         handle.release();
 
         auto sizer = std::make_unique<wxBoxSizer>(wxVERTICAL);
-        auto panel = std::make_unique<RendererPanel>(&parent, openui::wx::RendererOptions{},
+        auto panel = std::make_unique<RendererPanel>(&parent, std::move(options),
                                                      openui::wx::InspectionMode::enabled);
         panel->SetClientObject(new MountLifetime(mount));
         mount->window = panel.get();
@@ -160,6 +177,76 @@ PyObject* end_stream(PyObject*, PyObject* args) {
     return guarded([&] {
         return PyLong_FromLong(static_cast<long>((mount->renderer().*operation)(session)));
     });
+}
+
+PyObject* alive(PyObject*, PyObject* capsule) {
+    if (!on_gui_thread()) return nullptr;
+    const auto* handle = static_cast<MountRef*>(PyCapsule_GetPointer(capsule, mount_capsule));
+    if (!handle) return nullptr;
+    const auto* panel = dynamic_cast<RendererPanel*>((*handle)->window);
+    return PyBool_FromLong(panel && !panel->IsBeingDeleted());
+}
+
+PyObject* poll_queries(PyObject*, PyObject* args) {
+    PyObject* capsule;
+    PyObject* token;
+    if (!PyArg_ParseTuple(args, "OO", &capsule, &token)) return nullptr;
+    const auto session = PyLong_AsUnsignedLongLong(token);
+    if (PyErr_Occurred()) return nullptr;
+    auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    return guarded([&]() -> PyObject* {
+        PyRef requests(PyList_New(0), Py_DecRef);
+        if (!requests) return nullptr;
+        for (const auto& request : mount->renderer().poll_tools(session)) {
+            if (request.kind != ToolKind::query) continue;
+            PyRef row(Py_BuildValue("(Ks#s#)",
+                static_cast<unsigned long long>(request.id),
+                request.name.data(), static_cast<Py_ssize_t>(request.name.size()),
+                request.arguments_json.data(), static_cast<Py_ssize_t>(request.arguments_json.size())), Py_DecRef);
+            if (!row || PyList_Append(requests.get(), row.get()) < 0) return nullptr;
+        }
+        return requests.release();
+    });
+}
+
+PyObject* complete_query(PyObject*, PyObject* args) {
+    PyObject* capsule;
+    PyObject* token;
+    PyObject* request;
+    PyObject* payload;
+    if (!PyArg_ParseTuple(args, "OOOO", &capsule, &token, &request, &payload)) return nullptr;
+    const auto session = PyLong_AsUnsignedLongLong(token);
+    if (PyErr_Occurred()) return nullptr;
+    const auto id = PyLong_AsUnsignedLongLong(request);
+    if (PyErr_Occurred()) return nullptr;
+    auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    const bool success = payload != Py_None;
+    std::string_view result;
+    if (success) {
+        char* data;
+        Py_ssize_t size;
+        if (PyBytes_AsStringAndSize(payload, &data, &size) < 0) return nullptr;
+        result = {data, static_cast<std::size_t>(size)};
+    }
+    return guarded([&] {
+        return PyLong_FromLong(static_cast<long>(mount->renderer().complete_tool(session, id, success, result)));
+    });
+}
+
+PyObject* diagnostics(PyObject*, PyObject* capsule) {
+    const auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    const auto& entries = mount->renderer().diagnostics();
+    PyRef result(PyList_New(0), Py_DecRef);
+    if (!result) return nullptr;
+    for (const auto& entry : entries) {
+        PyRef row(Py_BuildValue("(s#s#)", entry.code.data(), static_cast<Py_ssize_t>(entry.code.size()),
+            entry.statement.data(), static_cast<Py_ssize_t>(entry.statement.size())), Py_DecRef);
+        if (!row || PyList_Append(result.get(), row.get()) < 0) return nullptr;
+    }
+    return result.release();
 }
 
 PyObject* state_json(PyObject*, PyObject* capsule) {
@@ -236,11 +323,15 @@ int verify_wx_build(PyObject*) {
 }
 
 PyMethodDef methods[] = {
-    {"attach", attach, METH_O, nullptr},
+    {"attach", attach, METH_VARARGS, nullptr},
     {"begin", begin, METH_O, nullptr},
     {"append", append, METH_VARARGS, nullptr},
     {"finish", end_stream<&RendererPanel::finish_stream>, METH_VARARGS, nullptr},
     {"cancel", end_stream<&RendererPanel::cancel_stream>, METH_VARARGS, nullptr},
+    {"alive", alive, METH_O, nullptr},
+    {"poll_queries", poll_queries, METH_VARARGS, nullptr},
+    {"complete_query", complete_query, METH_VARARGS, nullptr},
+    {"diagnostics", diagnostics, METH_O, nullptr},
     {"state_json", state_json, METH_O, nullptr},
     {"take_action", take_action, METH_O, nullptr},
     {nullptr, nullptr, 0, nullptr},

@@ -107,6 +107,14 @@ GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/wxpython --output-on-failure
 
 Type in the name field and press **F6** to deliver the banner while the field has focus. Keep stepping until the chart appears, then submit the form to see its action in the host. The example uses the same report source and installed C++ renderer as the Workbench. The offline demo needs no provider credentials. [Embedding decision and verified scope](docs/adr/0002-wxpython-embedding.md)
 
+### Run the Python station queries
+
+```sh
+python3 examples/wxpython/stations.py --binding-dir build/wxpython
+```
+
+Choose a station to load the bundled readings into a native table and chart. The named Python provider runs in a worker thread and submits its result through the C++ query broker. Changing stations clears the previous readings while the new query is pending. [Python query API and cancellation behavior](docs/STREAMING.md#python-query-providers)
+
 ## Run the Data Inspector
 
 The independent Data Inspector host demonstrates two registered wxWidgets controls and an offline, read-only sensor query. Load the bundled dataset or open a CSV with the header `station,temperature,humidity` and rows for North or South stations. The station filter drives the custom summary and humidity gauge. **View → Compare stations** adds a computed table and chart.

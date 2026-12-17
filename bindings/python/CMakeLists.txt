@@ -27,6 +27,14 @@ if(BUILD_TESTING)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/wxpython/report.py"
             --verify --binding-dir "$<TARGET_FILE_DIR:_openui_wx>")
     set_tests_properties(installed_sdk.wxpython_embedding PROPERTIES TIMEOUT 25 LABELS native)
+    add_test(NAME installed_sdk.wxpython_queries
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/wxpython/verify_queries.py"
+            "$<TARGET_FILE_DIR:_openui_wx>")
+    add_test(NAME installed_sdk.wxpython_queries_destroy_event
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/wxpython/verify_queries.py"
+            "$<TARGET_FILE_DIR:_openui_wx>" --consume-destroy)
+    set_tests_properties(installed_sdk.wxpython_queries installed_sdk.wxpython_queries_destroy_event
+        PROPERTIES TIMEOUT 25 LABELS native)
     add_test(NAME installed_sdk.wxpython_abi_guard
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/verify_abi.py"
             "$<TARGET_FILE_DIR:_openui_wx>")
