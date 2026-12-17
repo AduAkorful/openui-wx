@@ -80,6 +80,14 @@ A generated action can propose an allowlisted mutation. The native confirmation 
 
 The panel runs at most one approved write at a time, including across restarts. Cancellation retires its request and discards any late result. A provider that already started can still finish its write. Hosts own validation, resource authorization, and idempotency for durable effects.
 
+## Python native components
+
+Pass a tuple of `NativeComponent` definitions as `native_components` when constructing a wxPython `RendererPanel`. Each definition declares a component name, an ordered tuple of `NativeProperty` schemas, a factory, and an updater. OpenUI Lang calls the component by its registered name with positional properties. The renderer uses the same schema validation and reconciliation as C++ factories.
+
+The factory and updater run on the wx GUI thread. The factory receives a borrowed `wx.Panel` and creates one direct child. Return that live, parent-owned `wx.Window` and put any subordinate widgets inside it. Use the supplied mount only while creating the control. Let wxWidgets parent ownership handle destruction and keep both callbacks synchronous.
+
+The updater receives the original Python control and a tuple of properties in declaration order. Values arrive as `str`, `float`, `bool`, or `None` for an omitted optional property. The renderer updates the control after creation and whenever those values change. A callback exception records `native-component-failed` for that instance. The renderer uses a placeholder for a failed factory and disables controls whose update failed. [Offline report example](../examples/wxpython/report.py)
+
 ## Workbench replay file format
 
 Version 1 uses an eight-byte signature, `OUWXTR1` followed by a line feed. Two little-endian unsigned 64-bit words follow, the original renderer session ID and event count. The format covers source transport and stores raw bytes without redaction. The payload consists of source bytes delivered to the renderer. Sensitive material present in generated or drafted source is stored verbatim. Use the separate JSON Lines summary for metadata-only sharing.

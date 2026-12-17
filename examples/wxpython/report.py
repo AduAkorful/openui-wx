@@ -1,12 +1,14 @@
 """Run or verify an independent wxPython host using the installed OpenUI SDK."""
 
 import argparse
+import gc
 import json
 from pathlib import Path
 import sys
 from threading import Thread
 import time
 import traceback
+import weakref
 
 import wx
 
@@ -25,11 +27,37 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+class ReportProgress(wx.Panel):
+    def __init__(self, parent: wx.Panel):
+        super().__init__(parent)
+        self.label = wx.StaticText(self)
+        self.gauge = wx.Gauge(self, range=100)
+        self.updates = 0
+        layout = wx.BoxSizer(wx.VERTICAL)
+        layout.Add(self.label, flag=wx.BOTTOM, border=4)
+        layout.Add(self.gauge, flag=wx.EXPAND)
+        self.SetSizer(layout)
+
+    def apply_values(self, values) -> None:
+        label, percent = values
+        progress = int(max(0, min(100, percent)))
+        self.label.SetLabelText(f"{label} · {progress}%")
+        self.gauge.SetValue(progress)
+        self.updates += 1
+
+
+def progress_chunks() -> tuple[bytes, ...]:
+    first, banner, chart, series = report_chunks()
+    first = first.replace(b"[heading, banner, report, chart]", b"[heading, banner, report, progress, chart]", 1)
+    progress = b'progress = WxReportProgress("Report data", finalProgress == null ? (partialProgress == null ? 25 : partialProgress) : finalProgress)\n'
+    return (first + progress, banner + b"partialProgress = 75\n", chart, series + b"finalProgress = 100\n")
+
+
 class ReportFrame(wx.Frame):
-    def __init__(self, renderer_class, verify: bool):
+    def __init__(self, renderer_class, progress_component, verify: bool):
         super().__init__(None, title="OpenUI report in wxPython", size=(600, 620))
-        self.renderer = renderer_class(self)
-        self.chunks = report_chunks()
+        self.renderer = renderer_class(self, native_components=(progress_component,))
+        self.chunks = progress_chunks()
 
         controls = wx.Panel(self)
         buttons = wx.BoxSizer(wx.HORIZONTAL)
@@ -86,6 +114,30 @@ class ReportFrame(wx.Frame):
             self.SetStatusText(action["message"])
 
 
+def failing_components():
+    from openui_wx import NativeComponent, NativeProperty, NativePropertyType
+
+    failed_children = []
+    update_calls = []
+
+    def raise_on_create(parent):
+        failed_children.append(wx.Panel(parent))
+        raise RuntimeError("Example factory failure")
+
+    def raise_on_update(widget, values):
+        update_calls.append((widget, values))
+        raise RuntimeError("Example update failure")
+
+    components = (
+        NativeComponent("BrokenFactory", (), raise_on_create, raise_on_update),
+        NativeComponent("BrokenUpdate", (
+            NativeProperty("enabled", NativePropertyType.BOOLEAN),
+            NativeProperty("label", NativePropertyType.STRING, required=False),
+        ), wx.Panel, raise_on_update),
+    )
+    return components, failed_children, update_calls
+
+
 class Verification:
     def __init__(self, frame: ReportFrame, update_result):
         self.frame = frame
@@ -95,6 +147,7 @@ class Verification:
         self.deadline = time.monotonic() + 12
         self.passed = False
         self.edits = 0
+        self.progress_destroyed = 0
         self.simulator = wx.UIActionSimulator()
         self.timer = wx.Timer(frame)
         frame.Bind(wx.EVT_TIMER, self.tick, self.timer)
@@ -113,6 +166,11 @@ class Verification:
         return wx.Window.FindWindowByName(name, self.renderer)
 
     def setup(self) -> None:
+        progress = self.find("openui:progress")
+        require(isinstance(progress, ReportProgress) and progress.gauge.GetValue() == 25 and progress.updates == 1,
+                "The factory did not mount a wxPython progress control with the initial value.")
+        self.progress = weakref.ref(progress)
+        progress.Bind(wx.EVT_WINDOW_DESTROY, self.on_progress_destroy)
         self.field = self.find("openui:nameField")
         require(isinstance(self.field, wx.TextCtrl), "The first chunk must mount a genuine wx.TextCtrl.")
         require(self.find("openui:banner") is None, "The banner arrived before its source chunk.")
@@ -134,6 +192,16 @@ class Verification:
         self.field.SetFocus()
         self.phase = self.type_name
 
+    def on_progress_destroy(self, event: wx.WindowDestroyEvent) -> None:
+        if event.GetEventObject() is self.progress():
+            self.progress_destroyed += 1
+        event.Skip()
+
+    def check_progress(self, value: int, updates: int) -> None:
+        progress = self.find("openui:progress")
+        require(progress is self.progress() and progress.gauge.GetValue() == value and progress.updates == updates,
+                "Streaming replaced the custom widget or delivered an incorrect update.")
+
     def observe_edit(self, event: wx.CommandEvent) -> None:
         self.edits += 1
         event.Skip()
@@ -152,6 +220,8 @@ class Verification:
         if self.field.GetValue() != "Ada" or '"Ada"' not in json.dumps(self.renderer.state()):
             return
         self.field.SetInsertionPoint(1)
+        gc.collect()
+        require(self.progress() is not None, "The native child lost its Python wrapper between updates.")
         require(self.simulator.Char(wx.WXK_F6), "Could not advance the report with F6.")
         self.phase = self.check_banner
 
@@ -160,6 +230,7 @@ class Verification:
             return
         require(self.find("openui:banner") and self.preserved("Ada", 1),
                 "Inserting the banner changed native widget identity, focus, caret, or value.")
+        self.check_progress(75, 2)
         require(self.simulator.Text(b"x"), "Could not type after the banner arrived.")
         self.phase = self.finish_report
 
@@ -168,7 +239,9 @@ class Verification:
             return
         require(self.edits > 0 and self.preserved("Axda", 2), "Native edits did not reach both the host and runtime.")
         self.frame.next_chunk()
+        self.check_progress(75, 2)
         self.frame.next_chunk()
+        self.check_progress(100, 3)
         require(self.find("openui:chart") and self.preserved("Axda", 2),
                 "Finishing the report changed the native form or omitted the chart.")
         button = self.find("openui:send")
@@ -183,14 +256,40 @@ class Verification:
         self.phase = self.check_teardown
 
         self.other_frame = wx.Frame(self.frame, title="Second host")
-        self.other_panel = type(self.renderer)(self.other_frame)
+        components, failed_children, update_calls = failing_components()
+        self.other_panel = type(self.renderer)(self.other_frame, native_components=components)
         session = self.other_panel.begin_stream()
-        require(self.other_panel.append_chunk(session, self.frame.chunks[0]) == self.result.APPLIED
+        require(self.other_panel.append_chunk(session, report_chunks()[0]) == self.result.APPLIED
                 and self.other_panel.state() == {} and '"Axda"' in json.dumps(self.renderer.state()),
                 "The second panel did not have independent runtime state.")
         require(self.other_panel.cancel_stream(session) == self.result.APPLIED
                 and self.other_panel.append_chunk(session, self.frame.chunks[1]) == self.result.CLOSED,
                 "Cancelling the second preview did not close its stream.")
+        replacement = self.other_panel.begin_stream()
+        require(self.other_panel.append_chunk(replacement, report_chunks()[0]) == self.result.APPLIED
+                and self.other_panel.append_chunk(session, report_chunks()[1]) == self.result.STALE_SESSION
+                and self.other_panel.state() == {}, "Restart accepted an old session or retained its form state.")
+        faults = self.other_panel.begin_stream()
+        first = b"""
+root = Stack([badFactory, badUpdate, healthy])
+badFactory = BrokenFactory()
+badUpdate = BrokenUpdate(flag == null ? true : flag)
+healthy = InlineHeader("Still rendering", "Healthy sibling")
+"""
+        require(self.other_panel.append_chunk(faults, first) == self.result.APPLIED,
+                "A factory or updater failure interrupted the source stream.")
+        require(len(failed_children) == 1 and not failed_children[0],
+                "The factory's partially constructed child survived its failure.")
+        require(len(update_calls) == 1 and update_calls[0][1][0] is True and update_calls[0][1][1] is None,
+                "The updater did not receive the boolean and omitted property.")
+        failed = {statement for code, statement in self.other_panel.diagnostics()
+                  if code == "native-component-failed"}
+        require(failed == {"badFactory", "badUpdate"}, "The renderer omitted a custom component failure.")
+        require(self.other_panel.append_chunk(faults, b"flag = false\n") == self.result.APPLIED,
+                "A failed updater interrupted a later source chunk.")
+        require(len(update_calls) == 1, "The failed updater ran again.")
+        require(wx.Window.FindWindowByName("openui:healthy", self.other_panel),
+                "A callback failure prevented its sibling from rendering.")
         self.consumed_destroy = False
         self.other_panel.GetChildren()[0].Bind(wx.EVT_WINDOW_DESTROY, self.consume_destroy)
         self.other_frame.Destroy()
@@ -209,14 +308,12 @@ class Verification:
             require("destroyed" in str(error), "Destroyed panel reported the wrong failure.")
         else:
             raise RuntimeError("A retained stream handle could access a destroyed child.")
-        previous = self.frame.session
-        self.frame.restart()
-        require(self.renderer.append_chunk(previous, self.frame.chunks[1]) == self.result.STALE_SESSION
-                and self.renderer.state() == {}, "Restart accepted an old session or retained its form state.")
+        self.retained_progress = self.progress()
+        require(self.retained_progress and self.progress_destroyed == 0,
+                "The updated widget did not survive until host close.")
         self.passed = True
         self.timer.Stop()
-        print("wxPython preserved widget identity, focus, caret, and form edits. Native action and teardown passed.")
-        self.frame.Destroy()
+        self.frame.Close()
 
 
 def main() -> int:
@@ -227,14 +324,28 @@ def main() -> int:
     if args.binding_dir:
         sys.path.insert(0, str(args.binding_dir.resolve()))
 
-    from openui_wx import RendererPanel, UpdateResult
+    from openui_wx import NativeComponent, NativeProperty, NativePropertyType, RendererPanel, UpdateResult
 
+    component = NativeComponent("WxReportProgress", (
+        NativeProperty("label", NativePropertyType.STRING),
+        NativeProperty("percent", NativePropertyType.NUMBER),
+    ), ReportProgress, ReportProgress.apply_values)
     app = wx.App(False)
-    frame = ReportFrame(RendererPanel, args.verify)
+    frame = ReportFrame(RendererPanel, component, args.verify)
     frame.Show()
     verification = Verification(frame, UpdateResult) if args.verify else None
     app.MainLoop()
-    return int(verification is not None and not verification.passed)
+    if verification is None:
+        return 0
+    if not verification.passed:
+        return 1
+    require(not verification.retained_progress and verification.progress_destroyed == 1,
+            "Closing the host did not destroy the native widget exactly once.")
+    del verification.retained_progress
+    gc.collect()
+    require(verification.progress() is None, "The native mount retained the destroyed Python wrapper.")
+    print("The wxPython widget updated in place and was destroyed when its host closed.")
+    return 0
 
 
 if __name__ == "__main__":

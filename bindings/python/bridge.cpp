@@ -35,6 +35,15 @@ struct Mount {
 };
 
 using MountRef = std::shared_ptr<Mount>;
+using CallbackOwner = std::shared_ptr<PyRef>;
+using WeakCallbackOwner = std::weak_ptr<PyRef>;
+
+// Only the capsule owns the Python weakref. The C++ widget registry can
+// survive the Python host without holding its callbacks or creating a cycle.
+struct MountHandle {
+    MountRef mount;
+    CallbackOwner callbacks;
+};
 
 class MountLifetime final : public wxClientData {
 public:
@@ -70,14 +79,14 @@ bool on_gui_thread() {
 
 void release_mount(PyObject* capsule) {
     // The capsule may be finalized off the GUI thread. It owns no wxWindow.
-    delete static_cast<MountRef*>(PyCapsule_GetPointer(capsule, mount_capsule));
+    delete static_cast<MountHandle*>(PyCapsule_GetPointer(capsule, mount_capsule));
 }
 
 Mount* active_mount(PyObject* capsule) {
     if (!on_gui_thread()) return nullptr;
-    const auto* handle = static_cast<MountRef*>(PyCapsule_GetPointer(capsule, mount_capsule));
+    const auto* handle = static_cast<MountHandle*>(PyCapsule_GetPointer(capsule, mount_capsule));
     if (!handle) return nullptr;
-    auto* mount = handle->get();
+    auto* mount = handle->mount.get();
     if (auto* panel = dynamic_cast<RendererPanel*>(mount->window); panel && !panel->IsBeingDeleted()) return mount;
     PyErr_SetString(PyExc_RuntimeError, "The OpenUI preview has been destroyed.");
     return nullptr;
@@ -98,13 +107,138 @@ bool add_tools(openui::wx::RendererOptions& options, PyObject* names, ToolKind k
     return true;
 }
 
+struct NativeCallbackFailed {};
+
+[[noreturn]] void callback_failed() {
+    PyErr_Clear();
+    throw NativeCallbackFailed{};
+}
+
+bool python_runtime_available() {
+    if (!Py_IsInitialized()) return false;
+#if PY_VERSION_HEX >= 0x030D0000
+    if (Py_IsFinalizing()) return false;
+#endif
+    return true;
+}
+
+// Phoenix can recreate a dropped wrapper as the base wx class. The private
+// native mount keeps the factory's exact wrapper through child destruction.
+class PythonWidget final : public wxClientData {
+public:
+    explicit PythonWidget(PyRef widget) : widget_(std::move(widget)) {}
+    ~PythonWidget() override {
+        if (!python_runtime_available()) {
+            widget_.release();
+            return;
+        }
+        wxPyThreadBlocker gil;
+        widget_.reset();
+    }
+
+    PyObject* get() const { return widget_.get(); }
+
+private:
+    PyRef widget_;
+};
+
+PyObject* wrap_native_value(const openui::wx::NativeValue& value) {
+    if (const auto* text = std::get_if<std::string>(&value)) {
+        return PyUnicode_DecodeUTF8(text->data(), static_cast<Py_ssize_t>(text->size()), "strict");
+    }
+    if (const auto* number = std::get_if<double>(&value)) return PyFloat_FromDouble(*number);
+    if (const auto* flag = std::get_if<bool>(&value)) return PyBool_FromLong(*flag);
+    return Py_NewRef(Py_None);
+}
+
+// The caller holds the GIL while using the weakref and borrowing its target.
+PyRef lock_component_owner(const WeakCallbackOwner& owner) {
+    const auto anchor = owner.lock();
+    PyRef target(anchor ? PyObject_CallNoArgs(anchor->get()) : nullptr, Py_DecRef);
+    if (!target || target.get() == Py_None) callback_failed();
+    return target;
+}
+
+wxWindow* make_widget(const WeakCallbackOwner& owner, Py_ssize_t index, wxWindow* parent) {
+    if (owner.expired() || !python_runtime_available()) return nullptr;
+    wxPyThreadBlocker gil;
+    auto target = lock_component_owner(owner);
+    PyRef wrapper(wxPyConstructObject(parent, "wxPanel", false), Py_DecRef);
+    if (!wrapper) callback_failed();
+    PyRef child(PyObject_CallMethod(target.get(), "_create_native_widget", "nO", index, wrapper.get()), Py_DecRef);
+    if (!child) callback_failed();
+    void* pointer = nullptr;
+    if (!wxPyConvertWrappedPtr(child.get(), &pointer, "wxWindow") || !pointer) callback_failed();
+    auto* window = static_cast<wxWindow*>(pointer);
+    if (window->IsTopLevel() || window->IsBeingDeleted() || window->GetParent() != parent ||
+        parent->GetChildren().GetCount() != 1) callback_failed();
+    parent->SetClientObject(new PythonWidget(std::move(child)));
+    return window;
+}
+
+void update_widget(const WeakCallbackOwner& owner, Py_ssize_t index, wxWindow& child,
+                   std::span<const openui::wx::NativeValue> values) {
+    if (owner.expired() || !python_runtime_available()) throw NativeCallbackFailed{};
+    wxPyThreadBlocker gil;
+    auto target = lock_component_owner(owner);
+    auto* widget = dynamic_cast<PythonWidget*>(child.GetParent()->GetClientObject());
+    if (!widget) callback_failed();
+    PyRef control(Py_NewRef(widget->get()), Py_DecRef);
+    PyRef props(PyTuple_New(static_cast<Py_ssize_t>(values.size())), Py_DecRef);
+    if (!props) callback_failed();
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        auto* value = wrap_native_value(values[i]);
+        if (!value) callback_failed();
+        PyTuple_SET_ITEM(props.get(), static_cast<Py_ssize_t>(i), value);
+    }
+    PyRef result(PyObject_CallMethod(target.get(), "_update_native_widget", "nOO", index,
+                                     control.get(), props.get()), Py_DecRef);
+    if (!result) callback_failed();
+}
+
+bool add_components(openui::wx::NativeComponentRegistry& registry, PyObject* schemas,
+                    const WeakCallbackOwner& owner) {
+    for (Py_ssize_t index = 0; index < PyTuple_GET_SIZE(schemas); ++index) {
+        const char* name;
+        Py_ssize_t name_size;
+        PyObject* properties;
+        if (!PyArg_ParseTuple(PyTuple_GET_ITEM(schemas, index), "s#O!", &name, &name_size,
+                              &PyTuple_Type, &properties)) return false;
+
+        openui::wx::NativeComponent entry;
+        entry.name.assign(name, static_cast<std::size_t>(name_size));
+        for (Py_ssize_t prop = 0; prop < PyTuple_GET_SIZE(properties); ++prop) {
+            const char* key;
+            Py_ssize_t size;
+            int kind;
+            PyObject* required;
+            if (!PyArg_ParseTuple(PyTuple_GET_ITEM(properties, prop), "s#iO!", &key, &size, &kind,
+                                  &PyBool_Type, &required)) return false;
+            using Type = openui::wx::NativePropertyType;
+            if (kind < static_cast<int>(Type::string) || kind > static_cast<int>(Type::boolean)) {
+                PyErr_SetString(PyExc_ValueError, "Unknown native property type.");
+                return false;
+            }
+            entry.properties.push_back({std::string(key, static_cast<std::size_t>(size)),
+                                        static_cast<Type>(kind), required == Py_True});
+        }
+        entry.create = [owner, index](wxWindow* parent) { return make_widget(owner, index, parent); };
+        entry.update = [owner, index](wxWindow& child, std::span<const openui::wx::NativeValue> values) {
+            update_widget(owner, index, child, values);
+        };
+        registry.push_back(std::move(entry));
+    }
+    return true;
+}
+
 PyObject* attach(PyObject*, PyObject* args) {
     if (!on_gui_thread()) return nullptr;
     PyObject* parent_object;
     PyObject* queries;
     PyObject* mutations;
-    if (!PyArg_ParseTuple(args, "OO!O!", &parent_object, &PyTuple_Type, &queries,
-                          &PyTuple_Type, &mutations)) return nullptr;
+    PyObject* schemas;
+    if (!PyArg_ParseTuple(args, "OO!O!O!", &parent_object, &PyTuple_Type, &queries,
+                          &PyTuple_Type, &mutations, &PyTuple_Type, &schemas)) return nullptr;
     return guarded([&]() -> PyObject* {
         void* pointer = nullptr;
         if (!wxPyConvertWrappedPtr(parent_object, &pointer, "wxPanel") || !pointer) {
@@ -122,14 +256,21 @@ PyObject* attach(PyObject*, PyObject* args) {
             !add_tools(options, mutations, ToolKind::mutation)) return nullptr;
 
         auto mount = std::make_shared<Mount>();
-        auto handle = std::make_unique<MountRef>(mount);
+        auto handle = std::make_unique<MountHandle>(MountHandle{mount, {}});
+        openui::wx::NativeComponentRegistry registry;
+        if (PyTuple_GET_SIZE(schemas)) {
+            PyRef owner(PyWeakref_NewRef(parent_object, nullptr), Py_DecRef);
+            if (!owner) return nullptr;
+            handle->callbacks = std::make_shared<PyRef>(std::move(owner));
+            if (!add_components(registry, schemas, handle->callbacks)) return nullptr;
+        }
         PyRef capsule(PyCapsule_New(handle.get(), mount_capsule, release_mount), Py_DecRef);
         if (!capsule) return nullptr;
         handle.release();
 
         auto sizer = std::make_unique<wxBoxSizer>(wxVERTICAL);
         auto panel = std::make_unique<RendererPanel>(&parent, std::move(options),
-                                                     openui::wx::InspectionMode::enabled);
+                                                     openui::wx::InspectionMode::enabled, std::move(registry));
         panel->SetClientObject(new MountLifetime(mount));
         mount->window = panel.get();
         panel->set_action_handler([mount](const ActionEvent& action) {
@@ -189,9 +330,9 @@ PyObject* end_stream(PyObject*, PyObject* args) {
 
 PyObject* alive(PyObject*, PyObject* capsule) {
     if (!on_gui_thread()) return nullptr;
-    const auto* handle = static_cast<MountRef*>(PyCapsule_GetPointer(capsule, mount_capsule));
+    const auto* handle = static_cast<MountHandle*>(PyCapsule_GetPointer(capsule, mount_capsule));
     if (!handle) return nullptr;
-    const auto* panel = dynamic_cast<RendererPanel*>((*handle)->window);
+    const auto* panel = dynamic_cast<RendererPanel*>(handle->mount->window);
     return PyBool_FromLong(panel && !panel->IsBeingDeleted());
 }
 

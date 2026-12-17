@@ -66,7 +66,7 @@ struct Widget {
     detail::NativeRows data;
     wxString placeholder;
     const NativeComponent* native = nullptr;
-    wxWindow* native_child = nullptr;
+    wxWeakRef<wxWindow> native_child;
     std::optional<std::vector<NativeValue>> native_values;
     bool native_failed = false;
     std::size_t index = 0;
@@ -525,7 +525,7 @@ private:
                 widget.native_failed = true;
                 widget.native_child = new wxStaticText(mount, wxID_ANY, "Custom component unavailable");
             }
-            layout->Add(widget.native_child, 1, wxEXPAND);
+            layout->Add(widget.native_child.get(), 1, wxEXPAND);
             break;
         }
         case NodeKind::input: {
@@ -651,7 +651,7 @@ private:
         }
         const auto statement = display_text(node.statement);
         if (!statement.empty()) {
-            auto* named = widget.native_child ? widget.native_child : widget.window;
+            auto* named = widget.native_child ? widget.native_child.get() : widget.window;
             named->SetName("openui:" + statement);
         } else if (node.kind == NodeKind::choice || node.kind == NodeKind::radio) {
             widget.window->SetName(text);
@@ -689,6 +689,16 @@ private:
 
     bool update_native(Widget& widget) {
         if (!widget.native || widget.native_failed) return false;
+        const auto child_is_attached = [&] {
+            return widget.native_child && !widget.native_child->IsBeingDeleted()
+                && widget.native_child->GetParent() == widget.window;
+        };
+        if (!child_is_attached()) {
+            widget.native_failed = true;
+            widget.window->Disable();
+            return true;
+        }
+
         std::vector<NativeValue> values;
         values.reserve(widget.native->properties.size());
         for (std::size_t i = 0; i < widget.native->properties.size(); ++i) {
@@ -703,12 +713,16 @@ private:
         if (widget.native_values == values) return false;
         try {
             widget.native->update(*widget.native_child, values);
-            widget.window->Layout();
-            widget.native_values = std::move(values);
+            if (child_is_attached()) {
+                widget.window->Layout();
+                widget.native_values = std::move(values);
+                return true;
+            }
         } catch (...) {
-            widget.native_failed = true;
-            widget.window->Disable();
+            // Host callback failed. Keep diagnostics local to this widget.
         }
+        widget.native_failed = true;
+        widget.window->Disable();
         return true;
     }
 

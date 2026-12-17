@@ -105,7 +105,7 @@ python3 examples/wxpython/report.py --binding-dir build/wxpython
 GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/wxpython --output-on-failure
 ```
 
-Type in the name field and press **F6** to deliver the banner while the field has focus. Keep stepping until the chart appears, then submit the form to see its action in the host. The example uses the same report source and installed C++ renderer as the Workbench. The offline demo needs no provider credentials. [Embedding decision and verified scope](docs/adr/0002-wxpython-embedding.md)
+Type in the name field and press **F6** to deliver the banner while the field has focus. Keep stepping until the chart appears, then submit the form to see its action in the host. The report's custom wxPython gauge advances from 25% to 75% to 100% as data arrives. The report uses the installed C++ renderer and runs without provider credentials. [Python native component contract](docs/STREAMING.md#python-native-components)
 
 ### Run the Python station queries
 

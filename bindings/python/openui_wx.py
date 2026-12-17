@@ -8,6 +8,7 @@ import json
 import weakref
 
 import wx
+import wx.siplib
 
 import _openui_wx as _native
 
@@ -34,6 +35,32 @@ class MutationProvider:
 
     resource: str
     perform: Callable[[dict], object]
+
+
+class NativePropertyType(IntEnum):
+    STRING = 1
+    NUMBER = 2
+    BOOLEAN = 3
+
+
+NativeValue = str | float | bool | None
+
+
+@dataclass(frozen=True)
+class NativeProperty:
+    name: str
+    type: NativePropertyType
+    required: bool = True
+
+
+@dataclass(frozen=True)
+class NativeComponent:
+    """Schema and GUI-thread callbacks for one host-registered native control."""
+
+    name: str
+    properties: tuple[NativeProperty, ...]
+    create: Callable[[wx.Panel], wx.Window]
+    update: Callable[[wx.Window, tuple[NativeValue, ...]], None]
 
 
 _TOOL_WORKERS = 4
@@ -233,7 +260,8 @@ class RendererPanel(wx.Panel):
     """
 
     def __init__(self, parent: wx.Window, *, queries: Mapping[str, QueryProvider] | None = None,
-                 mutations: Mapping[str, MutationProvider] | None = None):
+                 mutations: Mapping[str, MutationProvider] | None = None,
+                 native_components: tuple[NativeComponent, ...] = ()):
         if not wx.IsMainThread() or not wx.GetApp():
             raise RuntimeError("An active wx.App and its GUI thread are required.")
         if not isinstance(parent, wx.Window) or not parent:
@@ -248,9 +276,25 @@ class RendererPanel(wx.Panel):
                not isinstance(provider.resource, str) or not provider.resource.strip()
                for name, provider in writes.items()):
             raise ValueError("Mutations require a name, a resource description, and a callable provider.")
+        self._components = tuple(native_components)
+        schemas = tuple(
+            (item.name, tuple((prop.name, prop.type, prop.required) for prop in item.properties))
+            for item in self._components
+        )
         super().__init__(parent)
-        self._mount = _native.attach(self, tuple(providers), tuple(writes))
+        self._mount = _native.attach(self, tuple(providers), tuple(writes), schemas)
         self._tools = _Tools(self, providers, writes) if providers or writes else None
+
+    def _create_native_widget(self, index: int, parent: wx.Panel) -> wx.Window:
+        widget = self._components[index].create(parent)
+        if not isinstance(widget, wx.Window) or not widget:
+            raise TypeError("A native component factory must return a live wx.Window.")
+        if wx.siplib.ispyowned(widget):
+            raise ValueError("The native mount must own the factory's wx.Window.")
+        return widget
+
+    def _update_native_widget(self, index: int, widget: wx.Window, values: tuple[NativeValue, ...]) -> None:
+        self._components[index].update(widget, values)
 
     def begin_stream(self) -> int:
         session = _native.begin(self._mount)

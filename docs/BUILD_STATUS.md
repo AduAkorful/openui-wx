@@ -75,6 +75,10 @@ The wxPython station demo uses a bundled CSV with the native choice, table, and 
 
 The independent note demo verifies refusal, approval, action resumption, stale approvals after restart, and serialization across sessions for a write that was already running. [Python mutation contract](STREAMING.md#python-mutation-providers)
 
+## M6 Python custom components
+
+The offline report mounts a Python-defined native wxPython gauge through the installed SDK. Verification checked wrapper identity and visible progress at 25%, 75%, and 100%, skipped an unchanged update, and confirmed native destruction and Python wrapper release on host close. The test also checked that factory and updater failures stay local to their components. [Python native component contract](STREAMING.md#python-native-components)
+
 ## Open gates
 
-Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Python custom component integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
