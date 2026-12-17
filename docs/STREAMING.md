@@ -38,6 +38,8 @@ Stopping a local stream retains the last native snapshot and disables its contro
 
 Pass `InspectionMode::enabled` when constructing a renderer to access its latest `inspection()` snapshot on the GUI thread. It contains the session and revision, projected components in parent-first order, and the runtime store as JSON. Stable component keys correspond to the renderer's reconciliation keys. The store can contain user-entered values, including scoped form edits, and a host controls how it displays or retains them. The Workbench displays these values in memory.
 
+Call `set_stream_profiling(true)` on the GUI thread to measure append, batch, and finish updates. Read the borrowed `stream_profile()` immediately after the update. The runtime duration covers the runtime call, including parsing and evaluation. Native reconciliation covers the projected view, widget reconciliation, and layout. A skipped phase has no duration. Widget events carry a session-local native instance number and the component and statement identifiers when available. Removal records when a widget leaves the preview and is queued for destruction. Replacing a widget records the outgoing and incoming instances. The panel bounds each update to 128 widget events and counts omitted events.
+
 ## Edits and offline tool providers
 
 Use `apply_edit(session, patch)` with a completed patch after finishing a stream or replacing a document. A compatible edit keeps its widget identity and dirty state. A malformed UTF-8 patch or an oversized result is rejected before changing the active program. Wait for pending mutations to resolve or decline them before editing.
@@ -91,3 +93,8 @@ New recordings keep details where the types and codes fit a 4 KiB budget per eve
 
 
 A failing-prefix export contains the original events from the start through the first observed mismatch, inclusive. A marked prefix can contain only the begin event, or end at an intermediate source or interaction event. Import still requires a valid begin and rejects events after any recorded stream termination. The Workbench and CLI replay only the stored events. The prefix format preserves the original offsets, timings, and expected observations for those events.
+
+
+Version 4 starts with `OUWXTR4` and a line feed. It retains the v3 header and adds four little-endian unsigned 64-bit words after the structural detail fields and before the payload. They describe measurement flags, runtime nanoseconds, native reconciliation nanoseconds, and the byte count of the widget payload. Flag bits 0 through 3 indicate a profile, a runtime duration, a native reconciliation duration, and widget payload omitted at the capture limit. Duration words are zero when the corresponding phase flag is unset.
+
+Widget observations follow the v3 payload. Each line contains an operation (`Created`, `Updated`, `Moved`, or `Removed`), a positive session-local widget ID, a component identifier, and a statement identifier. Fields are space-separated and a dash represents an unavailable identifier. An optional final `Omitted N - -` line gives the number of additional operations omitted for that event. The payload is bounded at 4 KiB per event and 512 KiB per capture. Widget observations exclude resolved component property values and internal reconciliation keys. Replay measures each event again, while captured measurements remain available in the Renderer tab. Neither set of measurements participates in parity checks. The reader also accepts versions 1 through 3.

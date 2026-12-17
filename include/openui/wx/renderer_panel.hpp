@@ -87,6 +87,23 @@ struct InspectionSnapshot {
     std::string state_json; // Runtime store, including scoped form edits. May contain user data.
 };
 
+enum class WidgetChangeKind { created, updated, moved, removed };
+
+struct WidgetChange {
+    WidgetChangeKind kind;
+    std::uint64_t instance;
+    std::string component;
+    std::string statement;
+};
+
+struct StreamProfile {
+    SessionId session = 0;
+    std::optional<std::uint64_t> runtime_ns;
+    std::optional<std::uint64_t> reconciliation_ns;
+    std::vector<WidgetChange> changes;
+    std::size_t omitted_changes = 0;
+};
+
 enum class InspectionMode { disabled, enabled };
 
 enum class NativePropertyType : std::uint32_t { string = 1, number, boolean };
@@ -165,6 +182,13 @@ public:
     [[nodiscard]] std::string focused_text_input_key() const;
     [[nodiscard]] UpdateResult replay_text_edit(SessionId session, std::string_view key, std::string_view value);
     [[nodiscard]] const std::vector<Diagnostic>& diagnostics() const noexcept;
+
+    // GUI thread only. Profiles append, replace, and finish operations.
+    // The borrowed profile lasts until the next stream operation, session start,
+    // or profiling toggle. Missing values indicate phases the update did not reach.
+    // Widget instance IDs identify native controls within the profiled session.
+    void set_stream_profiling(bool enabled);
+    [[nodiscard]] const StreamProfile* stream_profile() const noexcept;
 
     // GUI thread only. The borrowed snapshot lasts until the next update.
     // Available after begin_stream() with inspection enabled. Cancellation

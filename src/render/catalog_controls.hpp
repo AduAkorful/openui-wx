@@ -19,12 +19,12 @@ struct NativeCell {
 
 using NativeRows = std::vector<std::vector<NativeCell>>;
 
-void update_table(wxDataViewListCtrl& table, const NativeRows& previous, const NativeRows& current);
+bool update_table(wxDataViewListCtrl& table, const NativeRows& previous, const NativeRows& current);
 
 class Chart final : public wxPanel {
 public:
     explicit Chart(wxWindow* parent);
-    void update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line);
+    bool update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line);
 
 private:
     void paint(wxPaintEvent& event);

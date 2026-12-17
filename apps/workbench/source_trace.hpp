@@ -29,6 +29,13 @@ struct StructureDetails {
     std::size_t size() const { return components.size() + diagnostics.size(); }
 };
 
+struct StreamMetrics {
+    std::optional<std::uint64_t> runtime_ns;
+    std::optional<std::uint64_t> reconciliation_ns;
+    std::string changes;
+    bool changes_omitted = false;
+};
+
 struct SourceEvent {
     TraceKind kind;
     std::string bytes;
@@ -40,8 +47,11 @@ struct SourceEvent {
     std::uint64_t caret = 0;
     std::uint64_t state_fingerprint = 0;
     std::optional<StructureDetails> details;
+    std::optional<StreamMetrics> metrics;
 };
 
+std::optional<StreamMetrics> stream_metrics_of(TraceKind kind, wx::UpdateResult result,
+                                                const wx::RendererPanel& renderer);
 std::string_view trace_name(TraceKind kind);
 std::string_view trace_result(wx::UpdateResult result);
 Structure structure_of(const wx::RendererPanel& renderer);
@@ -72,6 +82,7 @@ private:
     wx::SessionId session_ = 0;
     std::size_t bytes_ = 0;
     std::size_t detail_bytes_ = 0;
+    std::size_t metrics_bytes_ = 0;
     std::size_t dropped_ = 0;
     bool includes_text_input_ = false;
     bool is_prefix_ = false;

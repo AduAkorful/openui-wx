@@ -31,8 +31,8 @@ void append_row(wxDataViewListCtrl& table, const std::vector<NativeCell>& row) {
 
 } // namespace
 
-void update_table(wxDataViewListCtrl& table, const NativeRows& previous, const NativeRows& current) {
-    if (previous == current) return;
+bool update_table(wxDataViewListCtrl& table, const NativeRows& previous, const NativeRows& current) {
+    if (previous == current) return false;
     const bool columns_changed = previous.empty() || current.empty() || previous.front() != current.front();
     const auto old_rows = row_count(previous);
     const auto new_rows = row_count(current);
@@ -45,7 +45,7 @@ void update_table(wxDataViewListCtrl& table, const NativeRows& previous, const N
                 }
             }
         }
-        return;
+        return true;
     }
 
     const auto selected = table.GetSelectedRow();
@@ -68,6 +68,7 @@ void update_table(wxDataViewListCtrl& table, const NativeRows& previous, const N
         const auto replacement = std::find(first, current.end(), old_selection);
         if (replacement != current.end()) table.SelectRow(std::distance(first, replacement));
     }
+    return true;
 }
 
 Chart::Chart(wxWindow* parent)
@@ -90,8 +91,8 @@ Chart::Chart(wxWindow* parent)
     values_button_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { toggle_values(); });
 }
 
-void Chart::update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line) {
-    if (rows_ == rows && x_label_ == x_label && y_label_ == y_label && height_ == height && line_ == line) return;
+bool Chart::update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line) {
+    if (rows_ == rows && x_label_ == x_label && y_label_ == y_label && height_ == height && line_ == line) return false;
     rows_ = std::move(rows);
     x_label_ = std::move(x_label);
     y_label_ = std::move(y_label);
@@ -102,6 +103,7 @@ void Chart::update(NativeRows rows, wxString x_label, wxString y_label, int heig
     values_button_->Enable(rows_.size() > 1 && !rows_.front().empty());
     if (values_->IsShown()) update_values();
     canvas_->Refresh();
+    return true;
 }
 
 void Chart::toggle_values() {

@@ -50,11 +50,12 @@ file(COPY_FILE "${trace}" "${trace}.trailing")
 file(APPEND "${trace}.trailing" "trailing data")
 run_workbench(2 --check-trace "${trace}.trailing")
 run_workbench(2 --check-trace "${trace}.bad-details")
+run_workbench(2 --check-trace "${trace}.bad-profile")
 file(WRITE "${trace}.summary" [=[{"version":1,"replayable":false}]=])
 run_workbench(2 --check-trace "${trace}.summary")
 file(WRITE "${trace}.truncated" "OUWXTR1\n")
 run_workbench(2 --check-trace "${trace}.truncated")
-string(REPEAT "x" 3000000 oversized)
+string(REPEAT "x" 3400000 oversized)
 file(WRITE "${trace}.oversized" "${oversized}")
 run_workbench(2 --check-trace "${trace}.oversized")
 
@@ -63,10 +64,11 @@ run_workbench(0 --verify-form-capture "${form}")
 run_workbench(0 --check-trace "${form}")
 run_workbench(0 --verify-form-trace "${form}")
 
-# These fixtures come from the previous Workbench writer.
+# These fixtures come from previous Workbench writers.
 set(legacy "${CMAKE_CURRENT_LIST_DIR}/fixtures")
 run_workbench(0 --check-trace "${legacy}/source-v1.ouwxtrace")
 run_workbench(0 --check-trace "${legacy}/form-v2.ouwxtrace")
+run_workbench(0 --check-trace "${legacy}/diagnostics-v3.ouwxtrace")
 run_workbench(0 --verify-trace-difference "${legacy}/divergence-v1.ouwxtrace")
 
 file(REMOVE_RECURSE "${scratch}")

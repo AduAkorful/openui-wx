@@ -39,6 +39,13 @@ using detail::NodeKind;
 using detail::NodeView;
 
 constexpr std::size_t no_parent = std::numeric_limits<std::size_t>::max();
+using ProfileClock = std::chrono::steady_clock;
+
+std::uint64_t elapsed_ns(ProfileClock::time_point start) {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(ProfileClock::now() - start).count());
+}
+
 constexpr int max_input_length = 16 * 1024;
 
 wxString display_text(detail::Text text) {
@@ -63,7 +70,19 @@ struct Widget {
     std::optional<std::vector<NativeValue>> native_values;
     bool native_failed = false;
     std::size_t index = 0;
+    std::uint64_t instance = 0;
+    std::string component;
+    std::string statement;
 };
+
+void record_change(StreamProfile* profile, WidgetChangeKind kind, const Widget& widget) {
+    if (!profile) return;
+    if (profile->changes.size() < 128) {
+        profile->changes.push_back({kind, widget.instance, widget.component, widget.statement});
+    } else {
+        ++profile->omitted_changes;
+    }
+}
 
 class ApplyGuard {
 public:
@@ -120,6 +139,8 @@ public:
         clear_widgets();
         diagnostics_.clear();
         inspection_.reset();
+        profile_.reset();
+        last_instance_ = 0;
         stream_.reset();
         runtime_.reset(create_runtime());
         active_ = false;
@@ -160,10 +181,24 @@ public:
         return true;
     }
 
+    void set_stream_profiling(bool enabled) {
+        if (!wxIsMainThread() || applying_) return;
+        profiling_ = enabled;
+        profile_.reset();
+    }
+
+    const StreamProfile* stream_profile() const noexcept {
+        return wxIsMainThread() && profile_ ? &*profile_ : nullptr;
+    }
+
     UpdateResult ingest(SessionId session, std::string_view bytes, IngestMode mode) {
-        if (const auto gate = check_stream(session); gate != UpdateResult::applied) {
-            return gate;
+        const auto gate = check_stream(session);
+        if (gate == UpdateResult::wrong_thread || gate == UpdateResult::busy) return gate;
+        if (profiling_) {
+            profile_.emplace();
+            profile_->session = session;
         }
+        if (gate != UpdateResult::applied) return gate;
         const ApplyGuard guard(applying_);
         if (mode == IngestMode::batch && started_) {
             return UpdateResult::closed;
@@ -189,11 +224,13 @@ public:
         }
 
         sync_clock();
-        if (!detail::ouwx_runtime_ingest(runtime_.get(), detail::view(delta), mode)) {
-            return runtime_failure();
-        }
+        auto* profile = profile_ ? &*profile_ : nullptr;
+        const auto start = profile ? ProfileClock::now() : ProfileClock::time_point{};
+        const bool succeeded = detail::ouwx_runtime_ingest(runtime_.get(), detail::view(delta), mode);
+        if (profile) profile->runtime_ns = elapsed_ns(start);
+        if (!succeeded) return runtime_failure();
         delivered_ = source.size();
-        refresh();
+        refresh(profile);
         return UpdateResult::applied;
     }
 
@@ -650,8 +687,8 @@ private:
         return data;
     }
 
-    void update_native(Widget& widget) {
-        if (!widget.native || widget.native_failed) return;
+    bool update_native(Widget& widget) {
+        if (!widget.native || widget.native_failed) return false;
         std::vector<NativeValue> values;
         values.reserve(widget.native->properties.size());
         for (std::size_t i = 0; i < widget.native->properties.size(); ++i) {
@@ -663,7 +700,7 @@ private:
             default: values.emplace_back(std::monostate{}); break;
             }
         }
-        if (widget.native_values == values) return;
+        if (widget.native_values == values) return false;
         try {
             widget.native->update(*widget.native_child, values);
             widget.window->Layout();
@@ -672,42 +709,68 @@ private:
             widget.native_failed = true;
             widget.window->Disable();
         }
+        return true;
     }
 
-    void update(Widget& widget, NodeView node, detail::NativeRows data) {
+    bool update(Widget& widget, NodeView node, detail::NativeRows data) {
         const auto text = display_text(node.text);
         const auto hint = display_text(node.hint);
+        bool changed = false;
         switch (node.kind) {
         case NodeKind::column:
-        case NodeKind::row:
-            widget.children->SetOrientation(node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL);
-            if (widget.heading->GetLabelText() != text) widget.heading->SetLabelText(text);
-            widget.heading->Show(!text.empty());
-            if (widget.footer->GetLabelText() != hint) widget.footer->SetLabelText(hint);
-            widget.footer->Show(!hint.empty());
+        case NodeKind::row: {
+            const auto orientation = node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL;
+            if (widget.children->GetOrientation() != orientation) {
+                widget.children->SetOrientation(orientation);
+                changed = true;
+            }
+            if (widget.heading->GetLabelText() != text) {
+                widget.heading->SetLabelText(text);
+                changed = true;
+            }
+            changed |= widget.heading->Show(!text.empty());
+            if (widget.footer->GetLabelText() != hint) {
+                widget.footer->SetLabelText(hint);
+                changed = true;
+            }
+            changed |= widget.footer->Show(!hint.empty());
             break;
+        }
         case NodeKind::label: {
             auto* label = static_cast<wxStaticText*>(widget.window);
-            if (label->GetLabelText() != text) label->SetLabelText(text);
+            if (label->GetLabelText() != text) {
+                label->SetLabelText(text);
+                changed = true;
+            }
             const auto weight = node.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL;
             auto font = label->GetFont();
             if (font.GetWeight() != weight) {
                 font.SetWeight(weight);
                 label->SetFont(font);
+                changed = true;
             }
             break;
         }
         case NodeKind::button: {
             auto* button = static_cast<wxButton*>(widget.window);
-            if (button->GetLabelText() != text) button->SetLabelText(text);
+            if (button->GetLabelText() != text) {
+                button->SetLabelText(text);
+                changed = true;
+            }
             break;
         }
         case NodeKind::input: {
             auto* input = static_cast<wxTextCtrl*>(widget.window);
-            if (input->GetHint() != hint) input->SetHint(hint);
+            if (input->GetHint() != hint) {
+                input->SetHint(hint);
+                changed = true;
+            }
             if (node.flags & detail::multiline) {
                 const wxSize minimum(wxDefaultCoord, node.aux * input->GetCharHeight() + input->FromDIP(12));
-                if (input->GetMinSize() != minimum) input->SetMinSize(minimum);
+                if (input->GetMinSize() != minimum) {
+                    input->SetMinSize(minimum);
+                    changed = true;
+                }
             }
             if (input->GetValue() != text) {
                 long from = 0;
@@ -715,6 +778,7 @@ private:
                 input->GetSelection(&from, &to);
                 const auto caret = input->GetInsertionPoint();
                 input->ChangeValue(text);
+                changed = true;
                 const auto last = input->GetLastPosition();
                 if (from == to) {
                     input->SetInsertionPoint(std::min(caret, last));
@@ -728,40 +792,68 @@ private:
             auto* choice = static_cast<wxChoice*>(widget.window);
             if (widget.data != data || widget.placeholder != hint || choice->GetCount() == 0) {
                 choice->Set(choices(data, hint));
+                changed = true;
                 widget.data = std::move(data);
                 widget.placeholder = hint;
             }
-            if (choice->GetSelection() != node.aux + 1) choice->SetSelection(node.aux + 1);
+            if (choice->GetSelection() != node.aux + 1) {
+                choice->SetSelection(node.aux + 1);
+                changed = true;
+            }
             break;
         }
         case NodeKind::radio: {
             auto* radio = static_cast<wxRadioBox*>(widget.window);
-            if (radio->GetSelection() != node.aux + 1) radio->SetSelection(node.aux + 1);
+            if (radio->GetSelection() != node.aux + 1) {
+                radio->SetSelection(node.aux + 1);
+                changed = true;
+            }
             break;
         }
         case NodeKind::check: {
             auto* checkbox = static_cast<wxCheckBox*>(widget.window);
-            if (checkbox->GetLabelText() != text) checkbox->SetLabelText(text);
-            if (checkbox->GetValue() != (node.aux != 0)) checkbox->SetValue(node.aux != 0);
-            if (checkbox->GetToolTipText() != hint) checkbox->SetToolTip(hint);
+            if (checkbox->GetLabelText() != text) {
+                checkbox->SetLabelText(text);
+                changed = true;
+            }
+            if (checkbox->GetValue() != (node.aux != 0)) {
+                checkbox->SetValue(node.aux != 0);
+                changed = true;
+            }
+            if (checkbox->GetToolTipText() != hint) {
+                checkbox->SetToolTip(hint);
+                changed = true;
+            }
             const bool enabled = !replay_ && !(node.flags & detail::disabled);
-            if (checkbox->IsThisEnabled() != enabled) checkbox->Enable(enabled);
+            if (checkbox->IsThisEnabled() != enabled) {
+                checkbox->Enable(enabled);
+                changed = true;
+            }
             break;
         }
         case NodeKind::table:
-            detail::update_table(*static_cast<wxDataViewListCtrl*>(widget.window), widget.data, data);
-            widget.data = std::move(data);
+            changed = detail::update_table(*static_cast<wxDataViewListCtrl*>(widget.window), widget.data, data);
+            if (changed) widget.data = std::move(data);
             break;
         case NodeKind::chart:
-            static_cast<detail::Chart*>(widget.window)->update(std::move(data), text, hint, node.aux,
-                                                               node.flags & detail::line_chart);
+            changed = static_cast<detail::Chart*>(widget.window)->update(std::move(data), text, hint, node.aux,
+                                                                         node.flags & detail::line_chart);
             break;
         case NodeKind::slider: {
             auto* slider = static_cast<wxSlider*>(widget.window);
-            if (slider->GetMax() != node.extent) slider->SetRange(0, node.extent);
-            if (slider->GetValue() != node.aux) slider->SetValue(node.aux);
+            if (slider->GetMax() != node.extent) {
+                slider->SetRange(0, node.extent);
+                changed = true;
+            }
+            if (slider->GetValue() != node.aux) {
+                slider->SetValue(node.aux);
+                changed = true;
+            }
             const auto help = text + ": " + hint;
-            if (slider->GetToolTipText() != help) slider->SetToolTip(help);
+            if (slider->GetToolTipText() != help) {
+                slider->SetToolTip(help);
+                changed = true;
+            }
             break;
         }
         case NodeKind::date: {
@@ -771,29 +863,41 @@ private:
             const auto current = picker->GetValue();
             if (current.IsValid() != desired.IsValid() || (desired.IsValid() && current != desired)) {
                 picker->SetValue(desired);
+                changed = true;
             }
             break;
         }
         case NodeKind::accordion_page:
-            if (widget.window->GetLabel() != text) widget.window->SetLabel(text);
+            if (widget.window->GetLabel() != text) {
+                widget.window->SetLabel(text);
+                changed = true;
+            }
             break;
         case NodeKind::code: {
             auto* code = static_cast<wxTextCtrl*>(widget.window);
-            if (code->GetValue() != text) code->ChangeValue(text);
-            if (code->GetToolTipText() != hint) code->SetToolTip(hint);
+            if (code->GetValue() != text) {
+                code->ChangeValue(text);
+                changed = true;
+            }
+            if (code->GetToolTipText() != hint) {
+                code->SetToolTip(hint);
+                changed = true;
+            }
             break;
         }
         case NodeKind::native:
-            update_native(widget);
+            changed = update_native(widget);
             break;
         case NodeKind::separator:
         case NodeKind::notebook:
         case NodeKind::page:
             break;
         }
+        return changed;
     }
 
-    void refresh() {
+    void refresh(StreamProfile* profile = nullptr) {
+        const auto start = profile ? ProfileClock::now() : ProfileClock::time_point{};
         const auto counts = detail::ouwx_runtime_counts(runtime_.get());
         std::vector<std::string> keys;
         keys.reserve(counts.nodes);
@@ -817,8 +921,10 @@ private:
 
         for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
             if (!desired.contains(*it)) {
-                remove(widgets_.at(*it));
-                widgets_.erase(*it);
+                auto widget = widgets_.find(*it);
+                remove(widget->second);
+                record_change(profile, WidgetChangeKind::removed, widget->second);
+                widgets_.erase(widget);
             }
         }
 
@@ -838,12 +944,19 @@ private:
             }
             auto data = read_data(index, node.rows);
             auto it = widgets_.find(key);
-            if (it == widgets_.end()) {
+            const bool created = it == widgets_.end();
+            if (created) {
                 it = widgets_.emplace(key, create(parent, owner, book_owner, node, key, data)).first;
+                auto& widget = it->second;
+                widget.instance = ++last_instance_;
+                if (node.component.size <= 128) widget.component = detail::copy(node.component);
+                if (node.statement.size <= 128) widget.statement = detail::copy(node.statement);
+                record_change(profile, WidgetChangeKind::created, widget);
             }
             auto& widget = it->second;
             widget.index = index;
-            update(widget, node, std::move(data));
+            bool changed = update(widget, node, std::move(data));
+            bool moved = false;
 
             if (book_owner) {
                 const auto position = book_positions[book_owner]++;
@@ -852,8 +965,10 @@ private:
                 if (current == wxNOT_FOUND || static_cast<std::size_t>(current) != position) {
                     if (current != wxNOT_FOUND) book_owner->RemovePage(current);
                     book_owner->InsertPage(position, widget.window, label);
+                    moved = true;
                 } else if (book_owner->GetPageText(position) != label) {
                     book_owner->SetPageText(position, label);
+                    changed = true;
                 }
             } else {
                 const auto position = positions[owner]++;
@@ -862,8 +977,11 @@ private:
                     owner->Detach(widget.window);
                     const int proportion = node.kind == NodeKind::notebook ? 1 : 0;
                     owner->Insert(position, widget.window, proportion, wxEXPAND | wxALL, panel_.FromDIP(4));
+                    moved = true;
                 }
             }
+            if (!created && changed) record_change(profile, WidgetChangeKind::updated, widget);
+            if (!created && moved) record_change(profile, WidgetChangeKind::moved, widget);
         }
 
         for (const auto& [book, position] : book_positions) {
@@ -891,6 +1009,8 @@ private:
                 widget.window->Layout();
             }
         }
+
+        if (profile) profile->reconciliation_ns = elapsed_ns(start);
 
         diagnostics_.clear();
         for (std::size_t i = 0; i < counts.diagnostics; ++i) {
@@ -1008,6 +1128,9 @@ private:
     std::vector<std::string> order_;
     std::vector<Diagnostic> diagnostics_;
     std::optional<InspectionSnapshot> inspection_;
+    std::optional<StreamProfile> profile_;
+    bool profiling_ = false;
+    std::uint64_t last_instance_ = 0;
     std::function<void(const ActionEvent&)> handler_;
     SessionId generation_ = 0;
     std::uint64_t revision_ = 0;
@@ -1083,6 +1206,10 @@ void RendererPanel::set_action_handler(std::function<void(const ActionEvent&)> h
 }
 
 const std::vector<Diagnostic>& RendererPanel::diagnostics() const noexcept { return impl_->diagnostics(); }
+
+void RendererPanel::set_stream_profiling(bool enabled) { impl_->set_stream_profiling(enabled); }
+
+const StreamProfile* RendererPanel::stream_profile() const noexcept { return impl_->stream_profile(); }
 
 const InspectionSnapshot* RendererPanel::inspection() const noexcept { return impl_->inspection(); }
 

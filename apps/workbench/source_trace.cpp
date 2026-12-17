@@ -20,18 +20,31 @@ constexpr std::size_t event_limit = 4096;
 constexpr std::size_t byte_limit = 1024 * 1024;
 constexpr std::size_t detail_byte_limit = 1024 * 1024;
 constexpr std::size_t boundary_detail_limit = 4096;
+constexpr std::size_t metrics_byte_limit = 512 * 1024;
+constexpr std::size_t boundary_metrics_limit = 4096;
+
+bool profiles_stream(TraceKind kind) {
+    return kind == TraceKind::append || kind == TraceKind::batch || kind == TraceKind::finish;
+}
 
 // Replay traces use little-endian unsigned 64-bit words.
 constexpr std::string_view source_magic = "OUWXTR1\n";
 constexpr std::string_view input_magic = "OUWXTR2\n";
 constexpr std::string_view details_magic = "OUWXTR3\n";
+constexpr std::string_view metrics_magic = "OUWXTR4\n";
 constexpr std::uint64_t text_input_flag = 1;
 constexpr std::uint64_t prefix_flag = 2;
 constexpr std::size_t source_fields = 9;
 constexpr std::size_t input_fields = 3;
 constexpr std::size_t detail_fields = 3;
-constexpr std::size_t max_file_bytes = details_magic.size() + 24
-    + event_limit * (source_fields + input_fields + detail_fields) * 8 + byte_limit + detail_byte_limit;
+constexpr std::size_t metrics_fields = 4;
+constexpr std::uint64_t profile_present = 1;
+constexpr std::uint64_t runtime_present = 2;
+constexpr std::uint64_t reconciliation_present = 4;
+constexpr std::uint64_t changes_omitted = 8;
+constexpr std::size_t max_file_bytes = metrics_magic.size() + 24
+    + event_limit * (source_fields + input_fields + detail_fields + metrics_fields) * 8
+    + byte_limit + detail_byte_limit + metrics_byte_limit;
 constexpr std::size_t input_key_limit = 4096;
 constexpr std::size_t text_byte_limit = 64 * 1024;
 constexpr std::size_t caret_limit = 16 * 1024;
@@ -43,6 +56,48 @@ constexpr std::array results{
     UpdateResult::invalid_utf8, UpdateResult::truncated_utf8, UpdateResult::runtime_failure,
     UpdateResult::wrong_thread, UpdateResult::busy, UpdateResult::tool_rejected
 };
+
+constexpr std::array<std::string_view, 4> widget_operations{"Created", "Updated", "Moved", "Removed"};
+constexpr std::size_t widget_identifier_limit = 128;
+
+bool valid_widget_identifier(std::string_view value) {
+    constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    return value == "-" || (!value.empty() && value.size() <= widget_identifier_limit &&
+        letters.find(value.front()) != std::string_view::npos &&
+        value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") ==
+            std::string_view::npos);
+}
+
+bool valid_positive_word(std::string_view value) {
+    std::uint64_t number = 0;
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
+    return error == std::errc{} && end == value.data() + value.size() && number > 0;
+}
+
+bool valid_widget_changes(std::string_view changes) {
+    while (!changes.empty()) {
+        const auto line_end = changes.find('\n');
+        if (line_end == std::string_view::npos) return false;
+        auto line = changes.substr(0, line_end);
+        changes.remove_prefix(line_end + 1);
+        std::array<std::string_view, 3> fields;
+        for (auto& field : fields) {
+            const auto separator = line.find(' ');
+            if (separator == std::string_view::npos) return false;
+            field = line.substr(0, separator);
+            line.remove_prefix(separator + 1);
+        }
+        const auto [operation, id, component] = fields;
+        if (operation == "Omitted") {
+            return valid_positive_word(id) && component == "-" && line == "-" && changes.empty();
+        }
+        if (std::ranges::find(widget_operations, operation) == widget_operations.end() ||
+            !valid_positive_word(id) || !valid_widget_identifier(component) || !valid_widget_identifier(line)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 bool valid_text(std::string_view value) {
     if (value.find('\0') != std::string_view::npos) return false;
@@ -238,6 +293,37 @@ std::uint64_t state_fingerprint(const wx::RendererPanel& renderer) {
     return hash;
 }
 
+std::optional<StreamMetrics> stream_metrics_of(TraceKind kind, wx::UpdateResult result,
+                                                const wx::RendererPanel& renderer) {
+    if (!profiles_stream(kind) || result == UpdateResult::busy || result == UpdateResult::wrong_thread) {
+        return std::nullopt;
+    }
+    const auto* profile = renderer.stream_profile();
+    const auto* snapshot = renderer.inspection();
+    if (!profile || !snapshot || profile->session != snapshot->session) return std::nullopt;
+
+    StreamMetrics metrics{profile->runtime_ns, profile->reconciliation_ns, {}};
+    auto omitted = profile->omitted_changes;
+    for (const auto& change : profile->changes) {
+        const auto safe_identifier = [](std::string_view value) -> std::string_view {
+            return valid_widget_identifier(value) ? value : "-";
+        };
+        std::string line(widget_operations[static_cast<std::size_t>(change.kind)]);
+        line += " " + std::to_string(change.instance) + " ";
+        line += safe_identifier(change.component);
+        line += ' ';
+        line += safe_identifier(change.statement);
+        line += '\n';
+        if (metrics.changes.size() + line.size() > boundary_metrics_limit - 64) {
+            ++omitted;
+            continue;
+        }
+        metrics.changes += line;
+    }
+    if (omitted) metrics.changes += "Omitted " + std::to_string(omitted) + " - -\n";
+    return metrics;
+}
+
 void SourceTrace::start(const wx::RendererPanel& renderer, bool includes_text_input) {
     includes_text_input_ = includes_text_input;
     is_prefix_ = false;
@@ -245,6 +331,7 @@ void SourceTrace::start(const wx::RendererPanel& renderer, bool includes_text_in
     session_ = renderer.inspection() ? renderer.inspection()->session : 0;
     bytes_ = 0;
     detail_bytes_ = 0;
+    metrics_bytes_ = 0;
     dropped_ = 0;
     start_ = std::chrono::steady_clock::now();
     record(TraceKind::begin, {}, session_ ? wx::UpdateResult::applied : wx::UpdateResult::runtime_failure,
@@ -264,9 +351,19 @@ void SourceTrace::record(TraceKind kind, std::string_view bytes, wx::UpdateResul
     const auto* snapshot = renderer.inspection();
     auto details = collect_details(renderer, std::min(boundary_detail_limit, detail_byte_limit - detail_bytes_));
     if (details) detail_bytes_ += details->size();
+    auto metrics = stream_metrics_of(kind, result, renderer);
+    if (metrics) {
+        if (metrics->changes.size() > metrics_byte_limit - metrics_bytes_) {
+            metrics->changes.clear();
+            metrics->changes.shrink_to_fit();
+            metrics->changes_omitted = true;
+        } else {
+            metrics_bytes_ += metrics->changes.size();
+        }
+    }
     events_.push_back({kind, std::string(bytes), result, static_cast<std::uint64_t>(millis),
                        snapshot ? snapshot->revision : 0, structure_of(renderer), std::string(input_key), caret,
-                       includes_text_input_ ? state_fingerprint(renderer) : 0, std::move(details)});
+                       includes_text_input_ ? state_fingerprint(renderer) : 0, std::move(details), std::move(metrics)});
     bytes_ += bytes.size() + input_key.size();
 }
 
@@ -306,7 +403,7 @@ bool SourceTrace::write_failing_prefix(const wxString& path, std::size_t last_ev
 bool SourceTrace::write_events(const wxString& path, std::size_t count, bool prefix) const {
     const auto flags = (includes_text_input_ ? text_input_flag : 0) | (prefix ? prefix_flag : 0);
     wxTempFile file(path);
-    if (!file.IsOpened() || !write_payload(file, details_magic) ||
+    if (!file.IsOpened() || !write_payload(file, metrics_magic) ||
         !write_words(file, std::array<std::uint64_t, 3>{session_, count, flags})) return false;
 
     for (std::size_t i = 0; i < count; ++i) {
@@ -323,10 +420,19 @@ bool SourceTrace::write_events(const wxString& path, std::size_t count, bool pre
             !write_words(file, std::array<std::uint64_t, input_fields>{
                 event.input_key.size(), event.caret, event.state_fingerprint})) return false;
         const auto* details = event.details ? &*event.details : nullptr;
+        const auto* metrics = event.metrics ? &*event.metrics : nullptr;
+        const auto profile_flags = !metrics ? 0 : profile_present |
+            (metrics->runtime_ns ? runtime_present : 0) |
+            (metrics->reconciliation_ns ? reconciliation_present : 0) |
+            (metrics->changes_omitted ? changes_omitted : 0);
         if (!write_words(file, std::array<std::uint64_t, detail_fields>{
                 details != nullptr, details ? details->components.size() : 0, details ? details->diagnostics.size() : 0}) ||
+            !write_words(file, std::array<std::uint64_t, metrics_fields>{
+                profile_flags, metrics ? metrics->runtime_ns.value_or(0) : 0,
+                metrics ? metrics->reconciliation_ns.value_or(0) : 0, metrics ? metrics->changes.size() : 0}) ||
             !write_payload(file, event.bytes) || !write_payload(file, event.input_key) ||
-            (details && (!write_payload(file, details->components) || !write_payload(file, details->diagnostics)))) {
+            (details && (!write_payload(file, details->components) || !write_payload(file, details->diagnostics))) ||
+            (metrics && !write_payload(file, metrics->changes))) {
             return false;
         }
     }
@@ -343,7 +449,8 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
     std::array<char, source_magic.size()> magic;
     if (file.Read(magic.data(), magic.size()) != static_cast<wxFileOffset>(magic.size())) return std::nullopt;
     const std::string_view signature(magic.data(), magic.size());
-    const bool includes_details = signature == details_magic;
+    const bool includes_metrics = signature == metrics_magic;
+    const bool includes_details = includes_metrics || signature == details_magic;
     if (!includes_details && signature != input_magic && signature != source_magic) return std::nullopt;
 
     std::array<std::uint64_t, 2> header;
@@ -395,6 +502,19 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
         if (detail_present > 1 || component_size > limit || diagnostic_size > limit - component_size ||
             (!detail_present && (component_size || diagnostic_size))) return std::nullopt;
 
+        std::array<std::uint64_t, metrics_fields> metrics_header{};
+        if (includes_metrics && !read_words(file, metrics_header)) return std::nullopt;
+        const auto [profile_flags, runtime_ns, reconciliation_ns, changes_size] = metrics_header;
+        if ((profile_flags & ~(profile_present | runtime_present | reconciliation_present | changes_omitted)) ||
+            (profile_flags && (!(profile_flags & profile_present) || !profiles_stream(kind))) ||
+            (!(profile_flags & runtime_present) && runtime_ns) ||
+            (!(profile_flags & reconciliation_present) && (reconciliation_ns || changes_size)) ||
+            ((profile_flags & reconciliation_present) && !(profile_flags & runtime_present)) ||
+            ((profile_flags & changes_omitted) && (!(profile_flags & reconciliation_present) || changes_size)) ||
+            changes_size > std::min(boundary_metrics_limit, metrics_byte_limit - trace.metrics_bytes_)) {
+            return std::nullopt;
+        }
+
         std::string bytes;
         std::string key;
         if (!read_payload(file, bytes, static_cast<std::size_t>(size)) ||
@@ -409,9 +529,19 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
                 !matches_details(*details, structure)) return std::nullopt;
             trace.detail_bytes_ += details->size();
         }
+        std::optional<StreamMetrics> metrics;
+        if (profile_flags & profile_present) {
+            metrics.emplace();
+            if (profile_flags & runtime_present) metrics->runtime_ns = runtime_ns;
+            if (profile_flags & reconciliation_present) metrics->reconciliation_ns = reconciliation_ns;
+            metrics->changes_omitted = (profile_flags & changes_omitted) != 0;
+            if (!read_payload(file, metrics->changes, static_cast<std::size_t>(changes_size)) ||
+                !valid_widget_changes(metrics->changes)) return std::nullopt;
+            trace.metrics_bytes_ += metrics->changes.size();
+        }
         trace.bytes_ += bytes.size() + key.size();
         trace.events_.push_back({kind, std::move(bytes), result, elapsed, revision, structure,
-                                 std::move(key), caret, state, std::move(details)});
+                                 std::move(key), caret, state, std::move(details), std::move(metrics)});
     }
 
     char extra;

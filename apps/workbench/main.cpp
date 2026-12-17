@@ -74,10 +74,12 @@ using openui::workbench::SourceEvent;
 using openui::workbench::SourceTrace;
 using openui::workbench::Structure;
 using openui::workbench::StructureDetails;
+using openui::workbench::StreamMetrics;
 using openui::workbench::TraceKind;
 using openui::workbench::structure_of;
 using openui::workbench::structure_details_of;
 using openui::workbench::state_fingerprint;
+using openui::workbench::stream_metrics_of;
 using openui::workbench::trace_name;
 using openui::workbench::trace_result;
 using openui::wx::ComponentInspection;
@@ -200,6 +202,52 @@ struct TraceDifference {
 bool has_source_bytes(TraceKind kind) {
     return kind == TraceKind::append || kind == TraceKind::batch;
 }
+
+wxString format_stream_metrics(const std::optional<StreamMetrics>& metrics, const wxString& missing) {
+    if (!metrics) return missing;
+    const auto duration = [](const std::optional<std::uint64_t>& ns) -> wxString {
+        if (!ns) return "Phase skipped";
+        if (*ns < 1000) return wxString::Format("%llu ns", static_cast<unsigned long long>(*ns));
+        return wxString::Format("%.3f ms", static_cast<double>(*ns) / 1'000'000.0);
+    };
+    auto value = "Runtime  " + duration(metrics->runtime_ns) +
+        "\nNative reconciliation  " + duration(metrics->reconciliation_ns);
+    if (metrics->reconciliation_ns) {
+        value += "\n\nWidget changes\n";
+        if (metrics->changes_omitted) value += "Widget changes omitted at capture limit.";
+        else if (metrics->changes.empty()) value += "No widget changes.";
+        else {
+            value += "Operation / ID / Component / Statement\n";
+            const auto marker = metrics->changes.rfind("\nOmitted ");
+            const auto omitted = metrics->changes.starts_with("Omitted ") ? 0 :
+                marker == std::string::npos ? marker : marker + 1;
+            value += display(metrics->changes.substr(0, omitted));
+            if (omitted != std::string::npos) {
+                const auto count = metrics->changes.substr(omitted + 8);
+                value += display(count.substr(0, count.find(' '))) + " widget changes omitted.";
+            }
+        }
+    }
+    return value;
+}
+
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+bool is_banner_event(const SourceEvent& event) {
+    return event.kind == TraceKind::append && event.bytes.find("banner = Callout") != std::string::npos;
+}
+
+bool profiles_banner(const std::optional<StreamMetrics>& metrics) {
+    if (!metrics || !metrics->runtime_ns || !metrics->reconciliation_ns) return false;
+    bool created_banner = false;
+    std::istringstream changes(metrics->changes);
+    for (std::string line; std::getline(changes, line);) {
+        if (line.starts_with("Created") && line.find("banner") != std::string::npos) created_banner = true;
+        if (line.find("nameField") != std::string::npos &&
+            (line.starts_with("Created") || line.starts_with("Removed"))) return false;
+    }
+    return created_banner;
+}
+#endif
 
 constexpr std::size_t trace_preview_bytes = 512;
 
@@ -424,6 +472,7 @@ public:
         make_local_editor(*tabs_);
         make_trace_page(*tabs_);
         make_trace_differences_page(*tabs_);
+        make_renderer_profile_page(*tabs_);
         refresh_trace();
         splitter->SplitVertically(preview, tabs_, FromDIP(530));
         layout->Add(splitter, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
@@ -525,7 +574,7 @@ public:
                 return;
             }
             const auto unmarked_path = prefix_path + ".unmarked";
-            // V3 stores flags after the signature, session ID, and event count.
+            // The replay header stores flags after the signature, session ID, and event count.
             constexpr wxFileOffset flags_offset = 24;
             constexpr char clear_flags = 0;
             if (!trace_.write_failing_prefix(unmarked_path, first_trace_difference_->event)) {
@@ -554,6 +603,19 @@ public:
             const bool captured_caret = std::ranges::any_of(events, [](const auto& event) {
                 return event.kind == TraceKind::text_position && event.caret == 2 && !event.input_key.empty();
             });
+            const auto banner = std::ranges::find_if(events, is_banner_event);
+            if (banner == events.end() || !profiles_banner(banner->metrics)) {
+                std::cerr << "The captured banner update did not show native widget reuse.\n";
+                return false;
+            }
+            trace_rows_->SetSelection(static_cast<int>(banner - events.begin()));
+            refresh_renderer_profile();
+            if (!captured_profile_->GetValue().Contains("Created") ||
+                !captured_profile_->GetValue().Contains("banner") ||
+                replayed_profile_->GetValue() != "Replay this event to measure it again.") {
+                std::cerr << "The Renderer tab did not show the selected capture.\n";
+                return false;
+            }
             const auto summary = trace_.summary_jsonl();
             return captured_edit && captured_caret && summary.find("Axda") == std::string::npos &&
                 summary.find("nameField") == std::string::npos && trace_.write_replay(path);
@@ -796,6 +858,32 @@ public:
                        trace_.summary_jsonl().find("password-canary") == std::string::npos,
                        "A password field was available to the text trace.")) return false;
 
+            // Tab reconciliation keys include resolved values, which can come from text input.
+            constexpr std::string_view private_value = "typed-profile-canary";
+            trace_arm_->SetValue(true);
+            begin_preview(Mode::local);
+            if (!check(update_stream(TraceKind::append, R"($selected = "initial"
+root = Stack([field, tabs])
+field = Input("name", "Name", "text", {}, $selected)
+tabs = Tabs([tab])
+)") == UpdateResult::applied, "Could not start the profile privacy fixture.")) return false;
+            const auto& components = renderer_->inspection()->components;
+            const auto field = std::ranges::find(components, "field", &ComponentInspection::statement);
+            auto* field_input = field == components.end() ? nullptr : renderer_->text_input(field->key);
+            if (!check(field_input != nullptr, "The profile privacy fixture has no editable field.")) return false;
+            field_input->SetValue(display(private_value));
+            if (!check(update_stream(TraceKind::append, R"(tab = TabItem($selected, "Example", [TextContent("More")])
+)") == UpdateResult::applied, "Could not render the tab from the edited value.")) return false;
+            const auto& profiled = trace_.events().back();
+            if (!check(!trace_.includes_text_input() &&
+                       std::ranges::any_of(renderer_->inspection()->components, [&](const auto& component) {
+                           return component.key.find(private_value) != std::string::npos;
+                       }) && profiled.metrics && profiled.metrics->changes.find("TabItem tab") != std::string::npos &&
+                       profiled.metrics->changes.find(private_value) == std::string::npos,
+                       "A profile retained a typed value from an internal reconciliation key.")) return false;
+            if (!check(update_stream(TraceKind::finish) == UpdateResult::applied,
+                       "Could not finish the profile privacy fixture.")) return false;
+
             if (!replay_path.empty()) {
                 // Keep the recorded observations intact and replace the attempted source bytes.
                 constexpr std::string_view original = "root = InlineHeader(\"Difference\", \"Fixture\")\n";
@@ -810,8 +898,8 @@ public:
                 const auto path = replay_path + ".diff";
                 if (!check(trace_.events().size() == 3 && trace_.write_replay(path),
                            "Could not export the reference trace for the divergence test.")) return false;
-                // V3 header, then two source-only event headers. The begin payload is empty.
-                constexpr wxFileOffset chunk_offset = 32 + 2 * (9 + 3) * 8;
+                // V4 header, then two source-only event headers. The begin payload is empty.
+                constexpr wxFileOffset chunk_offset = 32 + 2 * (9 + 3 + 4) * 8;
                 wxFile altered(path, wxFile::read_write);
                 if (!check(altered.Seek(chunk_offset) == chunk_offset &&
                            altered.Write(changed.data(), changed.size()) == changed.size() && altered.Close(),
@@ -823,6 +911,18 @@ public:
                 const auto detail_offset = chunk_offset + static_cast<wxFileOffset>(original.size());
                 if (!check(invalid.Seek(detail_offset) == detail_offset && invalid.Write("Z", 1) == 1 &&
                            invalid.Close(), "Could not corrupt the recorded component detail.")) return false;
+
+                const auto profile_path = replay_path + ".bad-profile";
+                const auto& event = trace_.events()[1];
+                if (!check(event.details && event.metrics && event.metrics->changes.starts_with("Created") &&
+                           trace_.write_replay(profile_path), "Could not export the profile validation fixture.")) {
+                    return false;
+                }
+                wxFile invalid_profile(profile_path, wxFile::read_write);
+                const auto profile_offset = detail_offset + static_cast<wxFileOffset>(event.details->size());
+                if (!check(invalid_profile.Seek(profile_offset) == profile_offset &&
+                           invalid_profile.Write("Z", 1) == 1 && invalid_profile.Close(),
+                           "Could not corrupt the recorded lifecycle operation.")) return false;
             }
 
             // Verify that after a gap the trace keeps its contiguous recorded prefix.
@@ -875,6 +975,7 @@ private:
             last_trace_difference_.reset();
             capturing_ = session_ != 0;
         }
+        renderer_->set_stream_profiling(capturing_ || mode == Mode::trace);
         refresh_trace();
         playback_state_ = session_ ? Playback::ready : Playback::failed;
         show_source();
@@ -1182,7 +1283,8 @@ private:
         trace_next_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { next_trace_event(); });
         trace_rows_->Bind(wxEVT_LISTBOX, [this](wxCommandEvent& event) {
             if (event.GetSelection() != wxNOT_FOUND) {
-                seek_trace(static_cast<std::size_t>(event.GetSelection()) + 1);
+                if (current_mode_ == Mode::trace) seek_trace(static_cast<std::size_t>(event.GetSelection()) + 1);
+                else refresh_renderer_profile();
             }
         });
         trace_export_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_trace(); });
@@ -1229,6 +1331,43 @@ private:
         layout->Add(columns, 1, wxEXPAND | wxLEFT | wxBOTTOM, FromDIP(6));
         trace_differences_page_->SetSizer(layout);
         tabs.AddPage(trace_differences_page_, "Differences");
+    }
+
+    void make_renderer_profile_page(wxNotebook& tabs) {
+        auto* page = new wxPanel(&tabs);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        profile_event_ = new wxStaticText(page, wxID_ANY, {});
+        layout->Add(profile_event_, 0, wxEXPAND | wxALL, FromDIP(6));
+
+        const auto add_section = [&](const char* label, const char* name) {
+            layout->Add(new wxStaticText(page, wxID_ANY, label), 0, wxLEFT | wxBOTTOM, FromDIP(6));
+            auto* text = readonly_text(page, name, wxTE_DONTWRAP);
+            layout->Add(text, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+            return text;
+        };
+        captured_profile_ = add_section("Captured", "trace-captured-profile");
+        replayed_profile_ = add_section("Replayed", "trace-replayed-profile");
+        page->SetSizer(layout);
+        tabs.AddPage(page, "Renderer");
+    }
+
+    void refresh_renderer_profile() {
+        const auto& events = trace_.events();
+        const auto selected = trace_rows_->GetSelection();
+        const bool replaying = current_mode_ == Mode::trace;
+        const auto position = replaying ? trace_position_ :
+            selected == wxNOT_FOUND ? events.size() : static_cast<std::size_t>(selected) + 1;
+        if (position == 0 || position > events.size()) {
+            profile_event_->SetLabel("Capture a session or open a replay file.");
+            show_text(*captured_profile_, {});
+            show_text(*replayed_profile_, {});
+            return;
+        }
+        const auto& event = events[position - 1];
+        profile_event_->SetLabel(wxString::Format("Event %zu", position) + display(" · ") + display(trace_name(event.kind)));
+        show_text(*captured_profile_, format_stream_metrics(event.metrics, "No captured measurement for this event."));
+        show_text(*replayed_profile_, format_stream_metrics(replaying ? replayed_metrics_ : std::nullopt,
+            replaying ? "No replay measurement for this event." : "Replay this event to measure it again."));
     }
 
     void refresh_trace_difference() {
@@ -1296,6 +1435,7 @@ private:
         if (capturing_) {
             trace_.record(kind, bytes, result, *renderer_);
             capturing_ = kind == TraceKind::append && result == UpdateResult::applied;
+            if (!capturing_) renderer_->set_stream_profiling(false);
             refresh_trace();
         }
         return result;
@@ -1344,6 +1484,7 @@ private:
             if (trace_status_->IsShownOnScreen()) trace_status_->GetParent()->Layout();
         }
         refresh_trace_difference();
+        refresh_renderer_profile();
     }
 
     void replay_trace() {
@@ -1359,6 +1500,7 @@ private:
         last_trace_difference_.reset();
         replay_text_focus_.clear();
         trace_focus_unavailable_ = false;
+        replayed_metrics_.reset();
         begin_preview(Mode::trace);
         update_playback_controls();
         SetStatusText(session_ ? "Trace replay · Offline, source updates only"
@@ -1446,6 +1588,11 @@ private:
             if (verify_visible_form_) {
                 const auto* input = renderer_->text_input(replay_text_focus_);
                 const auto* send = wxWindow::FindWindowByName("openui:send", renderer_);
+                if (!verified_banner_profile_) {
+                    std::cerr << "The reopened trace did not show both captured and replayed banner measurements.\n";
+                    finish_workbench_verification(*this, 1);
+                    return;
+                }
                 if (!input || input != wxWindow::FindFocus() || input->GetValue() != "Axda" ||
                     input->GetInsertionPoint() != 2 || renderer_->inspection()->state_json.find("Axda") == std::string::npos ||
                     input->IsEditable() || !send || send->IsEnabled()) {
@@ -1493,6 +1640,12 @@ private:
             (event.kind == TraceKind::append || event.kind == TraceKind::batch)) {
             received_->append(event.bytes);
         }
+        replayed_metrics_ = stream_metrics_of(event.kind, result, *renderer_);
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+        if (verify_visible_form_ && is_banner_event(event)) {
+            verified_banner_profile_ = profiles_banner(event.metrics) && profiles_banner(replayed_metrics_);
+        }
+#endif
         ++trace_position_;
         const auto structure = structure_of(*renderer_);
         const auto state = trace_.includes_text_input() ? state_fingerprint(*renderer_) : 0;
@@ -1537,7 +1690,8 @@ private:
             ? "\nAlso includes typed text, control IDs, focus and caret positions, and runtime state fingerprints."
             : wxString{};
         const auto message = "Save a replay file to:\n" + dialog.GetPath() +
-            "\n\nIncludes raw source bytes, event results, revisions, component types and parent indexes, and diagnostic codes." +
+            "\n\nIncludes raw source bytes, event results, revisions, component types and parent indexes, and diagnostic codes."
+            "\nAvailable renderer measurements include runtime and native reconciliation durations and widget operations with session-local IDs." +
             inputs + "\nExport only non-sensitive sessions. Recorded source and opted-in text are stored verbatim." +
             "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result)) +
             display(" · ") + wxString::Format("%zu source bytes", sample.bytes.size());
@@ -1621,6 +1775,7 @@ private:
             if (selection == wxNOT_FOUND) return;
             const auto& event = trace_.events()[static_cast<std::size_t>(selection)];
             wxString text = display(trace_name(event.kind)) + "\n";
+            if (event.metrics) text += format_stream_metrics(event.metrics, {}) + "\n\n";
             if (!event.input_key.empty()) text += "Control  " + escaped_trace_bytes(event.input_key) + "\n";
             if (event.kind == TraceKind::text_position && !event.input_key.empty()) {
                 text += wxString::Format("Caret  %llu", static_cast<unsigned long long>(event.caret));
@@ -1898,10 +2053,15 @@ private:
     wxTextCtrl* trace_difference_source_ = nullptr;
     wxTextCtrl* trace_expected_ = nullptr;
     wxTextCtrl* trace_replayed_ = nullptr;
+    wxStaticText* profile_event_ = nullptr;
+    wxTextCtrl* captured_profile_ = nullptr;
+    wxTextCtrl* replayed_profile_ = nullptr;
+    std::optional<StreamMetrics> replayed_metrics_;
     SourceTrace trace_;
     TracePlaybackClock trace_clock_;
     bool checking_trace_file_ = false;
     bool verify_visible_form_ = false;
+    bool verified_banner_profile_ = false;
     std::string recorded_text_focus_;
     std::uint64_t recorded_caret_ = 0;
     std::string replay_text_focus_;
