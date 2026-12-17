@@ -4,4 +4,4 @@
 - The native smoke test links against system wxWidgets. [wxWidgets license](https://www.wxwidgets.org/about/licence/)
 - The renderer links the Rust `openui-lang` 0.1.1 runtime. The crate's [MIT license](src/runtime/LICENSE-openui-lang) and [Thesys port notice](src/runtime/LICENSE-openui-port) are installed with the SDK. Cargo dependencies and registry checksums are recorded in [Cargo.lock](src/runtime/Cargo.lock).
 
-- The optional Workbench OpenAI client links to system [libcurl](https://curl.se/docs/copyright.html) and [json-c](https://github.com/json-c/json-c/blob/master/COPYING).
+- The optional Workbench Responses API client links to system [libcurl](https://curl.se/docs/copyright.html) and [json-c](https://github.com/json-c/json-c/blob/master/COPYING).

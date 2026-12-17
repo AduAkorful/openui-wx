@@ -1,4 +1,4 @@
-#include "openai_provider.hpp"
+#include "responses_provider.hpp"
 
 #include <curl/curl.h>
 #include <json-c/json.h>
@@ -213,7 +213,7 @@ struct Headers {
 
 ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pending,
                        const std::string& key, const std::string& model, const std::string& prompt,
-                       unsigned test_port) {
+                       ResponsesService service, unsigned test_port) {
     const auto body = request_body(model, prompt);
     Headers headers;
     if (body.empty() || !headers.append(("Authorization: Bearer " + key).c_str())
@@ -224,12 +224,15 @@ ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pen
     const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> easy(curl_easy_init(), curl_easy_cleanup);
     const std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> multi(curl_multi_init(), curl_multi_cleanup);
     if (!easy || !multi) return {ProviderStatus::connection_error};
+    const auto* remote = service == ResponsesService::openrouter ? "https://openrouter.ai/api/v1/responses"
+                                                                  : "https://api.openai.com/v1/responses";
     const auto endpoint = test_port ? "http://127.0.0.1:" + std::to_string(test_port) + "/v1/responses"
-                                    : std::string("https://api.openai.com/v1/responses");
+                                    : std::string(remote);
     Transfer transfer{easy.get(), stop, mutex, pending, {}, {}};
     if (curl_easy_setopt(easy.get(), CURLOPT_URL, endpoint.c_str()) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_PROTOCOLS_STR, test_port ? "http" : "https") != CURLE_OK
         || (test_port && curl_easy_setopt(easy.get(), CURLOPT_NOPROXY, "*") != CURLE_OK)
+        || curl_easy_setopt(easy.get(), CURLOPT_USERAGENT, "OpenUIWXWorkbench/0.1") != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_HTTPHEADER, headers.list) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_POSTFIELDS, body.c_str()) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size())) != CURLE_OK
@@ -269,7 +272,8 @@ ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pen
 
 } // namespace
 
-bool OpenAIProvider::start(std::string api_key, std::string model, std::string prompt, unsigned test_port) {
+bool ResponsesProvider::start(ResponsesService service, std::string api_key, std::string model, std::string prompt,
+                              unsigned test_port) {
     if (busy()) return false;
     static const CurlLibrary curl;
     if (curl.status != CURLE_OK || !(curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_ASYNCHDNS)) {
@@ -278,10 +282,10 @@ bool OpenAIProvider::start(std::string api_key, std::string model, std::string p
 
     try {
         worker_ = std::jthread([this, key = std::move(api_key), model = std::move(model),
-                                prompt = std::move(prompt), test_port](std::stop_token stop) {
+                                prompt = std::move(prompt), service, test_port](std::stop_token stop) {
             ProviderResult result{ProviderStatus::connection_error};
             try {
-                result = request(stop, mutex_, pending_.text, key, model, prompt, test_port);
+                result = request(stop, mutex_, pending_.text, key, model, prompt, service, test_port);
             } catch (...) {
                 // The exception may contain private request data. Report only a fixed status.
             }
@@ -294,11 +298,11 @@ bool OpenAIProvider::start(std::string api_key, std::string model, std::string p
     return true;
 }
 
-void OpenAIProvider::cancel() noexcept { worker_.request_stop(); }
+void ResponsesProvider::cancel() noexcept { worker_.request_stop(); }
 
-bool OpenAIProvider::busy() const noexcept { return worker_.joinable(); }
+bool ResponsesProvider::busy() const noexcept { return worker_.joinable(); }
 
-ProviderBatch OpenAIProvider::poll() {
+ProviderBatch ResponsesProvider::poll() {
     ProviderBatch batch;
     {
         std::scoped_lock lock(mutex_);

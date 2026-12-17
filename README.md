@@ -25,16 +25,23 @@ GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/workbench --output-on-failure
 
 Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build.
 
-### Generate live with OpenAI
+### Generate live with OpenAI or OpenRouter
 
-Enable the Workbench-only OpenAI client at build time. It requires libcurl 7.85 or newer with asynchronous DNS, plus a json-c development package with UTF-8 validation support. The Linux build was verified with libcurl 8.18 and json-c 0.18.
+Enable the Workbench-only Responses API client at build time. It requires libcurl 7.85 or newer with asynchronous DNS, plus a json-c development package with UTF-8 validation support. The Linux build was verified with libcurl 8.18 and json-c 0.18.
 
 ```sh
 cmake -S . -B build/live -DOPENUIWX_WORKBENCH_OPENAI=ON
 cmake --build build/live --target openuiwx_workbench --parallel
 ```
 
-Set `OPENAI_API_KEY` in the Workbench process environment before launching it. The default model is `gpt-5.4-mini`. Set `OPENAI_MODEL` to select another model that supports streamed text through the Responses API. [OpenAI model documentation](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+Set the matching key in the Workbench process environment and select your provider in the app.
+
+| Provider | Key variable | Optional model variable | Default model |
+| --- | --- | --- | --- |
+| OpenAI | `OPENAI_API_KEY` | `OPENAI_MODEL` | `gpt-5.4-mini` |
+| OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | `openai/gpt-5.4-mini` |
+
+Both providers stream text through their Responses API. [OpenAI model documentation](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [OpenRouter Responses API](https://openrouter.ai/docs/api/api-reference/responses/create-a-response)
 
 ```sh
 build/live/apps/workbench/openuiwx_workbench
@@ -44,7 +51,7 @@ Enter a prompt such as “Create a report form with a required name field and a 
 
 **Cancel generation** closes the client connection and keeps the partial preview visible with its controls disabled. **Restart replay** starts a new offline session. The bundled replay opens on launch and remains available without credentials in both builds.
 
-In a live-enabled build with tests, `native.workbench_live_transport` exercises the HTTP event stream against a loopback fixture. The test uses local fixture credentials and makes no requests to OpenAI.
+In a live-enabled build with tests, `native.workbench_live_transport` exercises the HTTP event stream against a loopback fixture. The test uses local fixture credentials for both providers and makes no external requests. With a valid OpenRouter key and `BUILD_TESTING=ON`, pass `--verify-openrouter` to the Workbench binary to run the opt-in smoke check. It sends two requests to OpenRouter and uses account credits.
 
 ## Build, install and run the independent host
 

@@ -1,7 +1,9 @@
 #include "openui/wx/renderer_panel.hpp"
 
-#ifdef OPENUIWX_WORKBENCH_OPENAI
-#include "openai_provider.hpp"
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
+#include "responses_provider.hpp"
+
+#include <wx/choice.h>
 #endif
 
 #include <wx/app.h>
@@ -28,8 +30,9 @@
 #ifdef OPENUIWX_WORKBENCH_VERIFY
 void verify_workbench(wxFrame& frame);
 #endif
-#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_OPENAI)
+#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
 void verify_live_workbench(wxFrame& frame);
+void verify_openrouter_workbench(wxFrame& frame);
 #endif
 
 namespace {
@@ -75,17 +78,32 @@ void show_text(wxTextCtrl& control, const wxString& text) {
     control.SetSelection(std::min(from, control.GetLastPosition()), std::min(to, control.GetLastPosition()));
 }
 
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
 using openui::workbench::ProviderResult;
 using openui::workbench::ProviderStatus;
+using openui::workbench::ResponsesService;
 
-std::string provider_model() {
-    const auto* model = std::getenv("OPENAI_MODEL");
-    return model && *model ? model : "gpt-5.4-mini";
+struct ProviderSettings {
+    ResponsesService service;
+    const char* name;
+    const char* key_variable;
+    const char* model_variable;
+    const char* default_model;
+};
+
+constexpr std::array provider_settings{
+    ProviderSettings{ResponsesService::openai, "OpenAI", "OPENAI_API_KEY", "OPENAI_MODEL", "gpt-5.4-mini"},
+    ProviderSettings{ResponsesService::openrouter, "OpenRouter", "OPENROUTER_API_KEY", "OPENROUTER_MODEL",
+                     "openai/gpt-5.4-mini"},
+};
+
+std::string provider_model(const ProviderSettings& provider) {
+    const auto* model = std::getenv(provider.model_variable);
+    return model && *model ? model : provider.default_model;
 }
 
-std::string provider_key() {
-    const auto* key = std::getenv("OPENAI_API_KEY");
+std::string provider_key(const ProviderSettings& provider) {
+    const auto* key = std::getenv(provider.key_variable);
     if (!key) return {};
     std::string result(key);
     if (result.size() > 4096 || !std::all_of(result.begin(), result.end(), [](unsigned char byte) {
@@ -127,10 +145,8 @@ public:
         SetMinClientSize(FromDIP(wxSize(720, 510)));
         CreateStatusBar();
 
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
         test_port_ = test_port;
-        key_ = test_port_ ? "workbench-test-key" : provider_key();
-        model_ = test_port_ ? "workbench-test-model" : provider_model();
 #endif
 
         auto* surface = new wxPanel(this);
@@ -146,7 +162,7 @@ public:
         controls->Add(step_, 0, wxRIGHT, FromDIP(6));
         controls->Add(restart);
         layout->Add(controls, 0, wxEXPAND | wxALL, FromDIP(10));
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
         add_generation_controls(*surface, *layout);
 #endif
 
@@ -180,7 +196,7 @@ public:
         restart->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { restart_replay(false); });
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) { advance(); }, playback_.GetId());
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
             poll_generation();
 #endif
             refresh_inspectors();
@@ -188,7 +204,7 @@ public:
     }
 
     void restart_replay(bool autoplay) {
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
         cancel_generation();
         live_mode_ = false;
 #endif
@@ -212,7 +228,7 @@ public:
     }
 
 private:
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
     void add_generation_controls(wxPanel& surface, wxBoxSizer& layout) {
         auto* row = new wxBoxSizer(wxHORIZONTAL);
         prompt_ = new wxTextCtrl(&surface, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
@@ -223,13 +239,19 @@ private:
                                  0, wxDefaultValidator, "live-generate");
         cancel_ = new wxButton(&surface, wxID_ANY, "Cancel generation", wxDefaultPosition, wxDefaultSize,
                                0, wxDefaultValidator, "live-cancel");
+        provider_choice_ = new wxChoice(&surface, wxID_ANY);
+        provider_choice_->SetName("live-provider");
+        for (const auto& provider : provider_settings) provider_choice_->Append(display(provider.name));
+        provider_choice_->SetSelection(!test_port_ && provider_key(provider_settings[0]).empty()
+                                      && !provider_key(provider_settings[1]).empty() ? 1 : 0);
+        row->Add(provider_choice_, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         row->Add(prompt_, 1, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         row->Add(generate_, 0, wxRIGHT, FromDIP(6));
         row->Add(cancel_);
         layout.Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
-        const auto provider_hint = key_.empty() ? wxString("Set OPENAI_API_KEY before launching to enable live generation.")
-                                                : "Provider: OpenAI / " + display(model_);
-        layout.Add(new wxStaticText(&surface, wxID_ANY, provider_hint), 0, wxLEFT | wxBOTTOM, FromDIP(10));
+        provider_hint_ = new wxStaticText(&surface, wxID_ANY, {});
+        layout.Add(provider_hint_, 0, wxLEFT | wxBOTTOM, FromDIP(10));
+        provider_choice_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { update_generation_controls(); });
         prompt_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { start_generation(); });
         generate_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { start_generation(); });
         cancel_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { cancel_generation(); });
@@ -237,8 +259,17 @@ private:
     }
 
     void update_generation_controls() {
-        generate_->Enable(!key_.empty() && !provider_.busy());
+        const auto& settings = selected_provider();
+        const bool available = test_port_ || !provider_key(settings).empty();
+        provider_hint_->SetLabel(available ? "Model: " + display(provider_model(settings))
+                                          : "Set " + display(settings.key_variable) + " before launching to enable live generation.");
+        provider_choice_->Enable(!provider_.busy());
+        generate_->Enable(available && !provider_.busy());
         cancel_->Enable(live_session_ != 0);
+    }
+
+    const ProviderSettings& selected_provider() const {
+        return provider_settings[provider_choice_->GetSelection()];
     }
 
     void set_live_status(const wxString& message) {
@@ -247,7 +278,14 @@ private:
     }
 
     void start_generation() {
-        if (key_.empty() || provider_.busy()) return;
+        if (provider_.busy()) return;
+        const auto& settings = selected_provider();
+        const bool openrouter = settings.service == ResponsesService::openrouter;
+        auto key = test_port_ ? std::string(openrouter ? "workbench-test-openrouter-key" : "workbench-test-key")
+                              : provider_key(settings);
+        if (key.empty()) return;
+        auto model = test_port_ ? std::string(openrouter ? "workbench-test-openrouter-model" : "workbench-test-model")
+                                : provider_model(settings);
         auto typed = prompt_->GetValue();
         typed.Trim(true).Trim(false);
         const auto prompt = typed.utf8_string();
@@ -255,13 +293,14 @@ private:
             SetStatusText("Enter a prompt of up to 16 KiB.");
             return;
         }
-        if (!provider_.start(key_, model_, prompt, test_port_)) {
-            SetStatusText("Could not start the OpenAI connection.");
+        if (!provider_.start(settings.service, std::move(key), std::move(model), prompt, test_port_)) {
+            SetStatusText("Could not start the " + display(settings.name) + " connection.");
             return;
         }
 
         playback_.Stop();
         live_mode_ = true;
+        active_provider_ = settings.name;
         mode_->SetLabel("Live generation");
         play_->Enable(false);
         step_->Enable(false);
@@ -271,7 +310,7 @@ private:
         show_source();
         refresh_inspectors();
         if (live_session_) {
-            set_live_status("Waiting for OpenAI");
+            set_live_status("Waiting for " + display(active_provider_));
         } else {
             provider_.cancel();
             set_live_status("Could not start the renderer");
@@ -302,7 +341,7 @@ private:
                 set_live_status("Renderer rejected the response");
                 return;
             }
-            if (first_chunk) set_live_status("Streaming from OpenAI");
+            if (first_chunk) set_live_status("Streaming from " + display(active_provider_));
         }
 
         if (!batch.result) return;
@@ -360,7 +399,7 @@ private:
     }
 
     void toggle_playback() {
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
         if (live_mode_) return;
 #endif
         if (finished_ || failed_) return;
@@ -370,7 +409,7 @@ private:
     }
 
     void advance() {
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
         if (live_mode_) return;
 #endif
         if (finished_ || failed_ || !session_) return;
@@ -497,13 +536,14 @@ private:
             + "\nInstance: " + display(component.key) + "\nDisplay text: " + display(component.display_text));
     }
 
-#ifdef OPENUIWX_WORKBENCH_OPENAI
-    openui::workbench::OpenAIProvider provider_;
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
+    openui::workbench::ResponsesProvider provider_;
+    wxChoice* provider_choice_ = nullptr;
+    wxStaticText* provider_hint_ = nullptr;
     wxTextCtrl* prompt_ = nullptr;
     wxButton* generate_ = nullptr;
     wxButton* cancel_ = nullptr;
-    std::string key_;
-    std::string model_;
+    std::string_view active_provider_;
     SessionId live_session_ = 0;
     unsigned test_port_ = 0;
     bool live_mode_ = false;
@@ -542,7 +582,9 @@ public:
         bool verify = false;
 #endif
         unsigned port = 0;
-#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_OPENAI)
+        bool verify_openrouter = false;
+#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
+        verify_openrouter = argc == 2 && wxString(argv[1]) == "--verify-openrouter";
         if (argc == 3 && wxString(argv[1]) == "--verify-live") {
             unsigned long parsed = 0;
             if (!wxString(argv[2]).ToULong(&parsed) || parsed == 0 || parsed > 65535) return false;
@@ -551,13 +593,14 @@ public:
 #endif
         auto* frame = new Workbench(verify ? 450 : 3000, port);
         frame->Show();
-        frame->CallAfter([frame, verify, port] {
-            frame->restart_replay(!verify && !port);
+        frame->CallAfter([frame, verify, port, verify_openrouter] {
+            frame->restart_replay(!verify && !port && !verify_openrouter);
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify) verify_workbench(*frame);
 #endif
-#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_OPENAI)
+#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
             if (port) verify_live_workbench(*frame);
+            if (verify_openrouter) verify_openrouter_workbench(*frame);
 #endif
         });
         return true;

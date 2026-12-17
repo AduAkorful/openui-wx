@@ -2,6 +2,7 @@
 
 #include <wx/app.h>
 #include <wx/button.h>
+#include <wx/choice.h>
 #include <wx/evtloop.h>
 #include <wx/frame.h>
 #include <wx/notebook.h>
@@ -12,6 +13,7 @@
 #include <wx/uiaction.h>
 #include <wx/weakref.h>
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <memory>
@@ -87,7 +89,7 @@ private:
         auto* inspectors = named<wxNotebook>(frame_, "inspectors");
         if (!expect(input_ && source_ && state_ && details_ && tree_ && renderer_ && step_ && play_ && restart_ && inspectors,
                     "initial replay or inspector controls are missing")) return;
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
         const auto* generate = named<wxButton>(frame_, "live-generate");
         if (!expect(generate && !generate->IsEnabled(), "live generation was enabled without credentials")) return;
 #endif
@@ -196,7 +198,7 @@ void verify_workbench(wxFrame& frame) {
     verification->timer.Start(20);
 }
 
-#ifdef OPENUIWX_WORKBENCH_OPENAI
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
 namespace {
 
 class LiveVerification {
@@ -288,6 +290,11 @@ private:
         if (!expect(status("Offline replay") && source_->GetValue().Contains("Quarterly report")
                     && !source_->GetValue().Contains("partial = Input") && renderer_->inspection()->session != session_,
                     "A cancelled stream affected the subsequent offline replay")) return;
+        auto* provider = named<wxChoice>(frame_, "live-provider");
+        if (!expect(provider && provider->SetStringSelection("OpenRouter"), "OpenRouter is missing from the provider picker")) return;
+        wxCommandEvent changed(wxEVT_CHOICE, provider->GetId());
+        changed.SetEventObject(provider);
+        provider->GetEventHandler()->ProcessEvent(changed);
         run(wxString::FromUTF8("complete: \"café\""), Phase::complete);
     }
 
@@ -331,5 +338,107 @@ void verify_live_workbench(wxFrame& frame) {
     auto verification = std::make_shared<LiveVerification>(frame);
     frame.Bind(wxEVT_TIMER, [verification](wxTimerEvent&) { verification->tick(); }, verification->timer.GetId());
     verification->timer.Start(20);
+}
+#endif
+
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
+// Manual smoke. Uses the selected OpenRouter account and is excluded from CTest.
+void verify_openrouter_workbench(wxFrame& frame) {
+    using Clock = std::chrono::steady_clock;
+    struct State {
+        explicit State(wxFrame& frame) : timer(&frame) {}
+        wxTimer timer;
+        Clock::time_point deadline = Clock::now() + std::chrono::seconds(60);
+        enum class Phase { start, complete, cancel, replay } phase = Phase::start;
+    };
+
+    auto state = std::make_shared<State>(frame);
+    frame.Bind(wxEVT_TIMER, [state, &frame](wxTimerEvent&) {
+        const auto finish = [&frame, &state](int code, const char* message) {
+            state->timer.Stop();
+            (code ? std::cerr : std::cout) << message << '\n';
+            wxTheApp->GetMainLoop()->Exit(code);
+            frame.Close();
+        };
+        const auto status = frame.GetStatusBar()->GetStatusText();
+        if (Clock::now() >= state->deadline) {
+            std::cerr << "Workbench status: " << status.utf8_string() << '\n';
+            finish(1, "Timed out waiting for OpenRouter Workbench verification.");
+            return;
+        }
+
+        auto* provider = named<wxChoice>(frame, "live-provider");
+        auto* prompt = named<wxTextCtrl>(frame, "live-prompt");
+        auto* generate = named<wxButton>(frame, "live-generate");
+        auto* cancel = named<wxButton>(frame, "live-cancel");
+        auto* restart = named<wxButton>(frame, "replay-restart");
+        auto* source = named<wxTextCtrl>(frame, "received-source");
+        auto* renderer = named<openui::wx::RendererPanel>(frame, "native-preview");
+        if (!provider || !prompt || !generate || !cancel || !restart || !source || !renderer) {
+            finish(1, "The live Workbench controls are missing.");
+            return;
+        }
+
+        switch (state->phase) {
+        case State::Phase::start: {
+            if (!provider->SetStringSelection("OpenRouter")) {
+                finish(1, "OpenRouter is missing from the provider picker.");
+                return;
+            }
+            wxCommandEvent changed(wxEVT_CHOICE, provider->GetId());
+            changed.SetEventObject(provider);
+            provider->GetEventHandler()->ProcessEvent(changed);
+            if (!generate->IsEnabled()) {
+                finish(1, "OPENROUTER_API_KEY is unavailable to the Workbench.");
+                return;
+            }
+            prompt->SetValue("Output a two-widget UI: InlineHeader with the title \"OpenRouter connected\" and "
+                             "a text Input with placeholder \"Type your name\". Use a Stack root.");
+            state->phase = State::Phase::complete;
+            press(*generate);
+            break;
+        }
+        case State::Phase::complete: {
+            if (!generate->IsEnabled()) return;
+            const auto* snapshot = renderer->inspection();
+            const bool has_input = snapshot && std::any_of(snapshot->components.begin(), snapshot->components.end(),
+                                                           [](const auto& node) { return node.type == "Input"; });
+            if (!status.EndsWith("Complete") || !has_input || !source->GetValue().Contains("OpenRouter connected")) {
+                std::cerr << "Workbench status: " << status.utf8_string() << '\n';
+                finish(1, "OpenRouter generation did not complete with a native text input.");
+                return;
+            }
+            std::cout << "OpenRouter generated and rendered a native text input.\n";
+            prompt->SetValue("Generate a dashboard made of a Stack with 28 named Card references. In each card, "
+                             "include a distinct title and a short TextContent description of a fictional project. "
+                             "Output the root first and put each card in its own declaration.");
+            state->phase = State::Phase::cancel;
+            press(*generate);
+            break;
+        }
+        case State::Phase::cancel:
+            if (status.Contains("Streaming from OpenRouter") && cancel->IsEnabled() && !source->GetValue().empty()) {
+                press(*cancel);
+                if (!frame.GetStatusBar()->GetStatusText().EndsWith("Cancelled") || cancel->IsEnabled()) {
+                    finish(1, "OpenRouter cancellation did not reach the Workbench.");
+                    return;
+                }
+                press(*restart);
+                state->phase = State::Phase::replay;
+            } else if (generate->IsEnabled()) {
+                std::cerr << "Workbench status: " << status.utf8_string() << '\n';
+                finish(1, "The second OpenRouter response ended before cancellation.");
+            }
+            break;
+        case State::Phase::replay:
+            if (!generate->IsEnabled()) return;
+            if (!status.Contains("Offline replay") || !source->GetValue().Contains("Quarterly report")) {
+                finish(1, "Offline replay did not recover after OpenRouter cancellation.");
+                return;
+            }
+            finish(0, "Cancelled an in-flight OpenRouter stream and returned to offline replay.");
+        }
+    }, state->timer.GetId());
+    state->timer.Start(20);
 }
 #endif

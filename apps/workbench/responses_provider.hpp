@@ -8,6 +8,8 @@
 
 namespace openui::workbench {
 
+enum class ResponsesService { openai, openrouter };
+
 enum class ProviderStatus {
     complete, cancelled, connection_error, http_error, timeout, invalid_stream,
     interrupted, incomplete, refused, failed, output_limit,
@@ -25,9 +27,9 @@ struct ProviderBatch {
 
 // One request at a time. The GUI thread owns the client and drains updates.
 // The worker owns all network I/O and has no callbacks into wxWidgets.
-class OpenAIProvider {
+class ResponsesProvider {
 public:
-    [[nodiscard]] bool start(std::string api_key, std::string model, std::string prompt,
+    [[nodiscard]] bool start(ResponsesService service, std::string api_key, std::string model, std::string prompt,
                              unsigned test_port = 0);
     void cancel() noexcept;
     [[nodiscard]] bool busy() const noexcept;

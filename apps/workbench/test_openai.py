@@ -14,14 +14,15 @@ class ResponsesHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             assert self.path == "/v1/responses"
-            assert self.headers["Authorization"] == "Bearer workbench-test-key"
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            assert request["model"] == "workbench-test-model"
+            prompt = request["input"]
+            name = "workbench-test" if prompt == "cancel" else "workbench-test-openrouter"
+            assert self.headers["Authorization"] == f"Bearer {name}-key"
+            assert request["model"] == f"{name}-model"
             assert request["stream"] is True and request["store"] is False
             assert request["max_output_tokens"] == 3072
             assert "OpenUI Lang" in request["instructions"]
             assert "tools" not in request
-            prompt = request["input"]
             self.server.requests.append(prompt)
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")

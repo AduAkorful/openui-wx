@@ -47,8 +47,12 @@ All four SDK CTest entries, the two previously compiled host tests against the u
 
 ## M4 live generation verification
 
-The optional OpenAI client builds with warnings treated as errors on Linux. Both GUI tests passed five consecutive runs in the live-enabled build. The loopback Responses API fixture verified incremental UTF-8 text reaching the same native preview, cancellation closing the client connection, a fresh offline replay after cancellation, successful completion, and rejection of a stream ending before response completion. The live-enabled offline replay ran with the key unset and no IPv4 or IPv6 `connect` or `sendto` calls. A successful request to OpenAI still requires verification with an API key. [Live setup](../README.md#generate-live-with-openai)
+The optional OpenAI client builds with warnings treated as errors on Linux. Both GUI tests passed five consecutive runs in the live-enabled build. The loopback Responses API fixture verified incremental UTF-8 text reaching the same native preview, cancellation closing the client connection, a fresh offline replay after cancellation, successful completion, and rejection of a stream ending before response completion. The live-enabled offline replay ran with the key unset and no IPv4 or IPv6 `connect` or `sendto` calls. Direct requests to OpenAI still require verification with an OpenAI key. [Live setup](../README.md#generate-live-with-openai-or-openrouter)
+
+## M4 OpenRouter verification
+
+On Linux, the Workbench streamed a real OpenRouter response using `openai/gpt-5.4-mini` and rendered a native text input. A second request was cancelled after text started arriving, and the Workbench returned to offline replay. The live smoke check uses the credential from the process environment. The regular GUI suite uses loopback fixtures to exercise both provider selections with separate test keys. [Provider setup](../README.md#generate-live-with-openai-or-openrouter)
 
 ## Open gates
 
-Remaining component coverage, credentialed live verification and local source editing, the custom component registry and Data Inspector integration, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, direct OpenAI verification and local source editing, the custom component registry and Data Inspector integration, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
