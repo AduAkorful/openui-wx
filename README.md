@@ -31,7 +31,7 @@ Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build.
 
 On the **Trace** tab, enable **Capture the next session**, then start the bundled replay, run or stream a local draft, or generate live. Use a session with non-sensitive source. The Workbench holds one capture in memory, up to 1 MiB and 4,096 events, and reports how many events it omitted if it reaches a limit.
 
-After the session ends, choose **Replay** and **Next event** to rebuild the preview offline and compare the component structure and diagnostic codes at each boundary. **Restart trace** opens a fresh replay session. The capture tracks source delivery and termination. Form edits and other interactions are outside its scope.
+After the session ends, choose **Replay**. Use **Next event**, **Previous event**, or select a timeline row to inspect the preview after that event. The Workbench compares component structure and diagnostic codes at each boundary. Stepping or seeking backward rebuilds the recorded prefix in a fresh offline renderer. The capture tracks source delivery and termination. Form edits and other interactions are outside its scope.
 
 **Export summary** saves a local JSON Lines file with timestamps relative to session start, revisions, event results, and counts. The file omits source and state and is labeled as a summary that cannot be replayed.
 

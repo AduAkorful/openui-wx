@@ -9,6 +9,9 @@
 #endif
 
 #include <wx/app.h>
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+#include <wx/evtloop.h>
+#endif
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/file.h>
@@ -28,6 +31,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -179,7 +183,7 @@ class Workbench final : public wxFrame {
 public:
     explicit Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
         : wxFrame(nullptr, wxID_ANY, "OpenUI WX Workbench"), playback_(this), inspector_timer_(this),
-          replay_interval_(chunk_interval) {
+          trace_timer_(this), replay_interval_(chunk_interval) {
         SetSize(FromDIP(wxSize(1050, 740)));
         SetMinClientSize(FromDIP(wxSize(720, 510)));
         CreateStatusBar();
@@ -252,6 +256,7 @@ public:
 #endif
             refresh_inspectors();
         }, inspector_timer_.GetId());
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { advance_trace_seek(); }, trace_timer_.GetId());
     }
 
     void restart_replay(bool autoplay) {
@@ -273,7 +278,9 @@ public:
         const auto exercise = [&] {
             if (!check(trace_.events().empty(), "Trace capture was active at startup.")) return false;
 
-            constexpr std::string_view source = "root = InlineHeader(\"trace-source-canary-é\", \"Trace test\")\n";
+            constexpr std::string_view source =
+                "$heading = \"trace-source-canary-é\"\n"
+                "root = InlineHeader($heading, \"Trace test\")\n";
             editor_->ChangeValue(display(source));
             // One byte per chunk exercises replay at a split UTF-8 boundary.
             chunk_bytes_->SetValue(1);
@@ -309,6 +316,81 @@ public:
                            && received_->source() == source && structure_of(*renderer_) == final_structure,
                            "Replay source or native structure diverged.")) return false;
             }
+
+            // Compare seek results with snapshots from an independent forward pass.
+            struct BoundarySnapshot {
+                std::string source;
+                std::string state;
+                openui::workbench::Structure structure;
+                bool operator==(const BoundarySnapshot&) const = default;
+            };
+            const auto snapshot_at_boundary = [this] {
+                return BoundarySnapshot{std::string(received_->source()), renderer_->inspection()->state_json,
+                                        structure_of(*renderer_)};
+            };
+            const auto select_row = [this](std::size_t boundary) {
+                const auto row = static_cast<int>(boundary - 1);
+                trace_rows_->SetSelection(row);
+                wxCommandEvent event(wxEVT_LISTBOX, trace_rows_->GetId());
+                event.SetInt(row);
+                trace_rows_->ProcessWindowEvent(event);
+            };
+            const auto finish_seek = [this] {
+                if (!trace_timer_.IsRunning()) return;
+                wxEventLoop loop;
+                wxTimer poll;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                poll.Bind(wxEVT_TIMER, [&](wxTimerEvent&) {
+                    if (!trace_timer_.IsRunning() || std::chrono::steady_clock::now() >= deadline) loop.Exit();
+                });
+                if (poll.Start(5)) loop.Run();
+            };
+            const auto end = trace_.events().size();
+            const std::array boundaries{std::size_t{1}, std::size_t{5}, end / 2, end - 2, end - 1, end};
+            std::vector<BoundarySnapshot> expected;
+            replay_trace();
+            for (const auto boundary : boundaries) {
+                while (trace_position_ < boundary && trace_next_->IsEnabled()) next_trace_event();
+                if (!check(trace_position_ == boundary, "The forward pass skipped a trace boundary.")) return false;
+                expected.push_back(snapshot_at_boundary());
+            }
+            if (!check(expected.front().state != expected.back().state
+                       && expected.back().state.find("trace-source-canary") != std::string::npos,
+                       "The seek fixture did not exercise a runtime state change.")) return false;
+
+            const auto before_back = session_;
+            wxCommandEvent previous(wxEVT_BUTTON, trace_previous_->GetId());
+            trace_previous_->ProcessWindowEvent(previous);
+            finish_seek();
+            if (!check(session_ != before_back && trace_position_ == end - 1
+                       && snapshot_at_boundary() == expected[boundaries.size() - 2],
+                       "Previous event did not rebuild the right prefix.")) return false;
+
+            constexpr std::array<std::size_t, 6> seek_order{0, 5, 2, 4, 1, 3};
+            for (const auto index : seek_order) {
+                const auto before_seek = session_;
+                const bool backwards = boundaries[index] < trace_position_;
+                select_row(boundaries[index]);
+                finish_seek();
+                if (!check(trace_position_ == boundaries[index] && trace_differences_ == 0
+                           && snapshot_at_boundary() == expected[index]
+                           && (session_ != before_seek) == backwards,
+                           "Seeking to a timeline row did not reproduce its source, state, and structure.")) return false;
+            }
+
+            select_row(1);
+            select_row(end);
+            if (!check(trace_timer_.IsRunning() && trace_position_ < end && !trace_next_->IsEnabled(),
+                       "A long seek did not yield to the event loop.")) return false;
+            select_row(1);
+            if (!check(!trace_timer_.IsRunning() && trace_position_ == 1 && snapshot_at_boundary() == expected[0],
+                       "Retargeting a pending seek replayed the old target.")) return false;
+            select_row(end);
+            restart_replay(false);
+            advance_trace_seek();
+            if (!check(!trace_timer_.IsRunning() && current_mode_ == Mode::replay && renderer_->IsEnabled()
+                       && received_->source() == chunks.front(),
+                       "Leaving trace during a seek changed the new preview.")) return false;
 
             trace_arm_->SetValue(true);
             run_local(true);
@@ -350,6 +432,8 @@ public:
 private:
     void begin_preview(Mode mode) {
         playback_.Stop();
+        trace_timer_.Stop();
+        trace_target_ = 0;
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
         if (mode != Mode::live) cancel_generation();
 #endif
@@ -637,17 +721,27 @@ private:
         auto* controls = new wxWrapSizer(wxHORIZONTAL);
         trace_replay_ = new wxButton(page, wxID_ANY, "Replay");
         trace_replay_->SetName("trace-replay");
+        trace_previous_ = new wxButton(page, wxID_ANY, "Previous event");
+        trace_previous_->SetName("trace-previous");
         trace_next_ = new wxButton(page, wxID_ANY, "Next event");
         trace_next_->SetName("trace-next");
         trace_export_ = new wxButton(page, wxID_ANY, "Export summary");
-        for (auto* button : {trace_replay_, trace_next_, trace_export_}) {
+        for (auto* button : {trace_replay_, trace_previous_, trace_next_, trace_export_}) {
             controls->Add(button, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
         }
         layout->Add(controls, 0, wxEXPAND | wxLEFT, FromDIP(6));
         page->SetSizer(layout);
         tabs.AddPage(page, "Trace");
         trace_replay_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { replay_trace(); });
+        trace_previous_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+            if (trace_position_ > 1) seek_trace(trace_position_ - 1);
+        });
         trace_next_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { next_trace_event(); });
+        trace_rows_->Bind(wxEVT_LISTBOX, [this](wxCommandEvent& event) {
+            if (event.GetSelection() != wxNOT_FOUND) {
+                seek_trace(static_cast<std::size_t>(event.GetSelection()) + 1);
+            }
+        });
         trace_export_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_trace(); });
         refresh_trace();
     }
@@ -680,12 +774,15 @@ private:
         const bool replaying = current_mode_ == Mode::trace;
         trace_replay_->Enable(!capturing_ && !events.empty());
         trace_replay_->SetLabel(replaying ? "Restart trace" : "Replay");
-        trace_next_->Enable(replaying && session_ && trace_position_ < events.size());
+        const bool seeking = replaying && trace_target_ > trace_position_;
+        trace_previous_->Enable(replaying && session_ && !seeking && trace_position_ > 1);
+        trace_next_->Enable(replaying && session_ && !seeking && trace_position_ < events.size());
         trace_export_->Enable(!capturing_ && !events.empty());
         wxString status;
         if (replaying) {
             status = wxString::Format("Event %zu of %zu. %zu differences.", trace_position_, events.size(),
                                       trace_differences_);
+            if (seeking) status += wxString::Format("\nSeeking to event %zu", trace_target_);
             if (last_trace_difference_) {
                 status += wxString::Format("\nLast difference at event %zu.", last_trace_difference_);
             }
@@ -703,17 +800,56 @@ private:
 
     void replay_trace() {
         if (capturing_ || trace_.events().empty()) return;
-        begin_preview(Mode::trace);
+        reset_trace_renderer();
+        seek_trace(1);
+    }
+
+    void reset_trace_renderer() {
         trace_position_ = 0;
         trace_differences_ = 0;
         last_trace_difference_ = 0;
-        next_trace_event();
+        begin_preview(Mode::trace);
         update_playback_controls();
-        SetStatusText("Trace replay · Offline, source updates only");
+        SetStatusText(session_ ? "Trace replay · Offline, source updates only"
+                               : "Trace replay could not start the renderer.");
     }
 
     void next_trace_event() {
-        if (current_mode_ != Mode::trace || trace_position_ >= trace_.events().size()) return;
+        seek_trace(trace_position_ + 1);
+    }
+
+    void seek_trace(std::size_t boundary) {
+        if (current_mode_ != Mode::trace || !session_ || boundary == 0 || boundary > trace_.events().size()) return;
+        if (boundary < trace_position_) reset_trace_renderer();
+        trace_target_ = boundary;
+        advance_trace_seek();
+    }
+
+    void advance_trace_seek() {
+        if (current_mode_ != Mode::trace || !session_ || trace_target_ == 0) return;
+        // Yield to the event loop between batches so a long prefix can be interrupted.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
+        constexpr std::size_t events_per_batch = 16;
+        for (std::size_t i = 0; trace_position_ < trace_target_ && i < events_per_batch; ++i) {
+            apply_trace_event();
+            if (std::chrono::steady_clock::now() >= deadline) break;
+        }
+        if (trace_position_ < trace_target_) {
+            if (!trace_timer_.StartOnce(1)) {
+                trace_target_ = trace_position_;
+                trace_rows_->SetSelection(static_cast<int>(trace_position_ - 1));
+                SetStatusText("Trace seek stopped. Select an event to retry.");
+            }
+        } else {
+            trace_timer_.Stop();
+            trace_rows_->SetSelection(static_cast<int>(trace_position_ - 1));
+        }
+        show_source();
+        refresh_inspectors();
+        refresh_trace();
+    }
+
+    void apply_trace_event() {
         const auto& event = trace_.events()[trace_position_];
         const auto result = event.kind == TraceKind::begin
             ? (session_ ? UpdateResult::applied : UpdateResult::runtime_failure)
@@ -721,16 +857,12 @@ private:
         if (result == UpdateResult::applied &&
             (event.kind == TraceKind::append || event.kind == TraceKind::batch)) {
             received_->append(event.bytes);
-            show_source();
         }
-        trace_rows_->SetSelection(static_cast<int>(trace_position_));
         ++trace_position_;
         if (result != event.result || structure_of(*renderer_) != event.structure) {
             ++trace_differences_;
             last_trace_difference_ = trace_position_;
         }
-        refresh_trace();
-        refresh_inspectors();
     }
 
     void export_trace() {
@@ -943,15 +1075,18 @@ private:
     wxListBox* trace_rows_ = nullptr;
     wxStaticText* trace_status_ = nullptr;
     wxButton* trace_replay_ = nullptr;
+    wxButton* trace_previous_ = nullptr;
     wxButton* trace_next_ = nullptr;
     wxButton* trace_export_ = nullptr;
     SourceTrace trace_;
     bool capturing_ = false;
     std::size_t trace_position_ = 0;
+    std::size_t trace_target_ = 0;
     std::size_t trace_differences_ = 0;
     std::size_t last_trace_difference_ = 0;
     wxTimer playback_;
     wxTimer inspector_timer_;
+    wxTimer trace_timer_;
     const int replay_interval_;
     SessionId session_ = 0;
     SessionId inspected_session_ = 0;
