@@ -67,7 +67,7 @@ Each event has nine little-endian unsigned 64-bit words, in order.
 | 8 | FNV-1a fingerprint of component types, parent positions, and diagnostic codes |
 | 9 | Raw source byte count, followed by that many bytes |
 
-The file has at most 4,096 events and 1 MiB of source bytes. A sequence begins with a successful begin event and ends with a batch, finish, cancel, or renderer failure. Import rejects unsupported versions, unknown codes, invalid ordering, missing bytes, and trailing bytes. Replay recomputes the update result, component structure, and diagnostic codes. Relative times describe the original capture, and replay progresses by event boundary.
+The file has at most 4,096 events and 1 MiB of source bytes. A sequence begins with a successful begin event and ends with a batch, finish, cancel, or renderer failure. Import rejects unsupported versions, unknown codes, invalid ordering, missing bytes, and trailing bytes. Replay recomputes the update result, component structure, and diagnostic codes. Relative times describe the original capture. The Workbench uses them to set the renderer's logical clock at each event during timed playback, stepping, seeking, and CLI checks. Playback speed changes the wait between events. CLI checks advance through the events immediately.
 
 
 Version 2 starts with `OUWXTR2` and a line feed. It extends v1 with text-field interaction events when the user opts in before the session. Kind 5 records a native text edit and puts its UTF-8 value in the payload. Kind 6 records a text control's focus and caret, with an empty control key representing focus outside the supported fields. The field key is the renderer's logical instance key. Password fields are outside the text recorder's supported controls.

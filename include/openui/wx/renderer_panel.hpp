@@ -133,6 +133,9 @@ public:
     // Starts an isolated renderer for replay. Text controls can receive focus.
     // Replay disables native mutations, host tools, actions, and custom components.
     [[nodiscard]] SessionId begin_replay_stream();
+    // Sets the logical clock for subsequent operations in the current replay.
+    // Time is relative to session start and may only move forward.
+    [[nodiscard]] bool set_replay_time(SessionId session, std::uint64_t elapsed_ms);
     [[nodiscard]] UpdateResult append_chunk(SessionId session, std::string_view bytes);
     [[nodiscard]] UpdateResult finish_stream(SessionId session);
     // Retains the last snapshot and disables its input and actions.

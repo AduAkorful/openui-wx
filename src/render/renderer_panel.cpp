@@ -116,6 +116,7 @@ public:
         }
         const ApplyGuard guard(applying_);
         replay_ = replay;
+        replay_elapsed_ms_ = 0;
         clear_widgets();
         diagnostics_.clear();
         inspection_.reset();
@@ -151,6 +152,12 @@ public:
             inspection_ = InspectionSnapshot{generation_, revision_, {}, "{}"};
         }
         return generation_;
+    }
+
+    bool set_replay_time(SessionId session, std::uint64_t elapsed_ms) {
+        if (check_session(session) != UpdateResult::applied || !replay_ || elapsed_ms < replay_elapsed_ms_) return false;
+        replay_elapsed_ms_ = elapsed_ms;
+        return true;
     }
 
     UpdateResult ingest(SessionId session, std::string_view bytes, IngestMode mode) {
@@ -348,6 +355,7 @@ private:
     }
 
     std::uint64_t elapsed_millis() const {
+        if (replay_) return replay_elapsed_ms_;
         const auto elapsed = std::chrono::steady_clock::now() - clock_start_;
         return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
     }
@@ -1006,6 +1014,7 @@ private:
     std::size_t delivered_ = 0;
     bool active_ = false;
     bool replay_ = false;
+    std::uint64_t replay_elapsed_ms_ = 0;
     std::function<void(std::string_view, std::string_view)> text_edit_handler_;
     bool started_ = false;
     bool applying_ = false;
@@ -1026,6 +1035,9 @@ RendererPanel::~RendererPanel() = default;
 
 SessionId RendererPanel::begin_stream() { return impl_->begin(); }
 SessionId RendererPanel::begin_replay_stream() { return impl_->begin(true); }
+bool RendererPanel::set_replay_time(SessionId session, std::uint64_t elapsed_ms) {
+    return impl_->set_replay_time(session, elapsed_ms);
+}
 void RendererPanel::set_text_edit_handler(std::function<void(std::string_view, std::string_view)> handler) {
     impl_->set_text_edit_handler(std::move(handler));
 }

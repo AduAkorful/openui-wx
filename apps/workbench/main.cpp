@@ -5,7 +5,6 @@
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
 #include "responses_provider.hpp"
 
-#include <wx/choice.h>
 #endif
 
 #include <wx/app.h>
@@ -14,6 +13,7 @@
 #endif
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/file.h>
 #include <wx/filedlg.h>
 #include <wx/filefn.h>
@@ -33,11 +33,13 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -178,6 +180,63 @@ class ComponentRow final : public wxTreeItemData {
 public:
     explicit ComponentRow(std::size_t index) : index(index) {}
     const std::size_t index;
+};
+
+struct TraceSpeed {
+    std::string_view label;
+    long double factor;
+};
+
+constexpr std::array trace_speeds{
+    TraceSpeed{"0.25×", 0.25L}, TraceSpeed{"0.5×", 0.5L}, TraceSpeed{"1×", 1.0L},
+    TraceSpeed{"2×", 2.0L}, TraceSpeed{"4×", 4.0L},
+};
+constexpr int normal_trace_speed = 2;
+
+class TracePlaybackClock {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    bool running() const { return started_.has_value(); }
+
+    void reset(std::uint64_t origin_ms) {
+        origin_ms_ = origin_ms;
+        elapsed_ms_ = 0;
+        started_.reset();
+    }
+
+    void play(Clock::time_point now) {
+        if (!running()) started_ = now;
+    }
+
+    void pause(Clock::time_point now) {
+        elapsed_ms_ = elapsed(now);
+        started_.reset();
+    }
+
+    void set_speed(long double speed, Clock::time_point now) {
+        if (running()) {
+            elapsed_ms_ = elapsed(now);
+            started_ = now;
+        }
+        speed_ = speed;
+    }
+
+    long double remaining(std::uint64_t event_ms, Clock::time_point now) const {
+        return (static_cast<long double>(event_ms - origin_ms_) - elapsed(now)) / speed_;
+    }
+
+private:
+    long double elapsed(Clock::time_point now) const {
+        return elapsed_ms_ + (started_
+            ? std::chrono::duration<long double, std::milli>(now - *started_).count() * speed_
+            : 0);
+    }
+
+    std::optional<Clock::time_point> started_;
+    std::uint64_t origin_ms_ = 0;
+    long double elapsed_ms_ = 0;
+    long double speed_ = trace_speeds[normal_trace_speed].factor;
 };
 
 class Workbench final : public wxFrame {
@@ -395,15 +454,18 @@ public:
                 event.SetInt(row);
                 trace_rows_->ProcessWindowEvent(event);
             };
-            const auto finish_seek = [this] {
-                if (!trace_timer_.IsRunning()) return;
+            const auto wait_until = [](auto ready, std::chrono::milliseconds timeout) {
+                if (ready()) return;
                 wxEventLoop loop;
                 wxTimer poll;
-                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                const auto deadline = std::chrono::steady_clock::now() + timeout;
                 poll.Bind(wxEVT_TIMER, [&](wxTimerEvent&) {
-                    if (!trace_timer_.IsRunning() || std::chrono::steady_clock::now() >= deadline) loop.Exit();
+                    if (ready() || std::chrono::steady_clock::now() >= deadline) loop.Exit();
                 });
                 if (poll.Start(5)) loop.Run();
+            };
+            const auto finish_seek = [&] {
+                wait_until([this] { return !trace_timer_.IsRunning(); }, std::chrono::seconds(2));
             };
             const auto end = trace_.events().size();
             const std::array boundaries{std::size_t{1}, std::size_t{5}, end / 2, end - 2, end - 1, end};
@@ -452,7 +514,72 @@ public:
                        && received_->source() == chunks.front(),
                        "Leaving trace during a seek changed the new preview.")) return false;
 
+            // A live timer capture gives the timed controls a real recorded gap.
             trace_arm_->SetValue(true);
+            chunk_bytes_->SetValue(static_cast<int>(source.size() - 1));
+            run_local(true);
+            wait_until([this] { return !capturing_; }, std::chrono::seconds(2));
+            if (!check(trace_.events().size() == 4 && trace_.events()[2].elapsed_ms > trace_.events()[1].elapsed_ms,
+                       "The timed fixture did not capture an interval between source chunks.")) return false;
+
+            const auto select_speed = [this](int speed) {
+                trace_speed_->SetSelection(speed);
+                wxCommandEvent event(wxEVT_CHOICE, trace_speed_->GetId());
+                event.SetInt(speed);
+                trace_speed_->ProcessWindowEvent(event);
+            };
+            const auto press_play = [this] {
+                wxCommandEvent event(wxEVT_BUTTON, trace_play_->GetId());
+                trace_play_->ProcessWindowEvent(event);
+            };
+            replay_trace();
+            next_trace_event();
+            select_speed(0);
+            press_play();
+            if (!check(trace_clock_.running() && trace_timer_.IsRunning() && trace_position_ == 2,
+                       "Play advanced during a recorded gap.")) return false;
+            press_play();
+            wait_until([] { return false; }, std::chrono::milliseconds(100));
+            if (!check(!trace_clock_.running() && !trace_timer_.IsRunning() && trace_position_ == 2,
+                       "Pause did not hold the current event.")) return false;
+            press_play();
+            select_speed(static_cast<int>(trace_speeds.size() - 1));
+            finish_seek();
+            if (!check(!trace_clock_.running() && trace_position_ == trace_.events().size()
+                       && received_->source() == source && trace_differences_ == 0,
+                       "Timed replay diverged after resume and a speed change.")) return false;
+
+            TracePlaybackClock clock;
+            const auto now = TracePlaybackClock::Clock::time_point{};
+            const auto event_ms = std::numeric_limits<std::uint64_t>::max();
+            clock.reset(event_ms - 1000);
+            clock.play(now);
+            clock.pause(now + std::chrono::milliseconds(200));
+            clock.set_speed(0.25L, now + std::chrono::seconds(5));
+            const bool paused_interval = clock.remaining(event_ms, now + std::chrono::seconds(5)) == 3200;
+            clock.play(now + std::chrono::seconds(5));
+            const auto change = now + std::chrono::milliseconds(5400);
+            clock.set_speed(4, change);
+            if (!check(paused_interval && clock.remaining(event_ms, change) == 175
+                       && clock.remaining(event_ms, change + std::chrono::milliseconds(175)) == 0,
+                       "The playback clock lost elapsed trace time across pause or speed changes.")) return false;
+
+            replay_trace();
+            press_play();
+            restart_replay(false);
+            if (!check(!trace_clock_.running() && !trace_timer_.IsRunning() && current_mode_ == Mode::replay
+                       && !renderer_->set_replay_time(session_, event_ms),
+                       "Switching preview modes left timed replay active.")) return false;
+            replay_trace();
+            const auto replay_session = session_;
+            if (!check(renderer_->set_replay_time(replay_session, 1000)
+                       && !renderer_->set_replay_time(replay_session, 999)
+                       && !renderer_->set_replay_time(original_session, 1000),
+                       "The renderer accepted a backwards or stale replay clock update.")) return false;
+
+            select_speed(normal_trace_speed);
+            trace_arm_->SetValue(true);
+            chunk_bytes_->SetValue(1);
             run_local(true);
             stop_local();
             if (!check(renderer_->IsEnabled() && !capturing_ && trace_.events().size() == 3
@@ -512,6 +639,7 @@ private:
     void begin_preview(Mode mode) {
         playback_.Stop();
         trace_timer_.Stop();
+        trace_clock_.reset(0);
         trace_target_ = 0;
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
         if (mode != Mode::live) cancel_generation();
@@ -805,13 +933,20 @@ private:
         auto* controls = new wxWrapSizer(wxHORIZONTAL);
         trace_replay_ = new wxButton(page, wxID_ANY, "Replay");
         trace_replay_->SetName("trace-replay");
+        trace_play_ = new wxButton(page, wxID_ANY, "Play events");
+        trace_play_->SetName("trace-play");
+        trace_speed_ = new wxChoice(page, wxID_ANY);
+        trace_speed_->SetName("Trace playback speed");
+        for (const auto& speed : trace_speeds) trace_speed_->Append(display(speed.label));
+        trace_speed_->SetSelection(normal_trace_speed);
         trace_previous_ = new wxButton(page, wxID_ANY, "Previous event");
         trace_previous_->SetName("trace-previous");
         trace_next_ = new wxButton(page, wxID_ANY, "Next event");
         trace_next_->SetName("trace-next");
-        for (auto* button : {trace_replay_, trace_previous_, trace_next_}) {
+        for (auto* button : {trace_replay_, trace_play_, trace_previous_, trace_next_}) {
             controls->Add(button, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
         }
+        controls->Add(trace_speed_, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
         layout->Add(controls, 0, wxEXPAND | wxLEFT, FromDIP(6));
         auto* files = new wxWrapSizer(wxHORIZONTAL);
         trace_export_ = new wxButton(page, wxID_ANY, "Export summary");
@@ -824,6 +959,14 @@ private:
         page->SetSizer(layout);
         tabs.AddPage(page, "Trace");
         trace_replay_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { replay_trace(); });
+        trace_play_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { toggle_trace_playback(); });
+        trace_speed_->Bind(wxEVT_CHOICE, [this](wxCommandEvent& event) {
+            const auto speed = event.GetSelection();
+            if (speed == wxNOT_FOUND) return;
+            trace_clock_.set_speed(trace_speeds[static_cast<std::size_t>(speed)].factor,
+                                   TracePlaybackClock::Clock::now());
+            if (trace_clock_.running()) advance_trace_seek();
+        });
         trace_previous_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             if (trace_position_ > 1) seek_trace(trace_position_ - 1);
         });
@@ -882,7 +1025,11 @@ private:
         const bool replaying = current_mode_ == Mode::trace;
         trace_replay_->Enable(!capturing_ && !events.empty());
         trace_replay_->SetLabel(replaying ? "Restart trace" : "Replay");
-        const bool seeking = replaying && trace_target_ > trace_position_;
+        const bool playing = trace_clock_.running();
+        const bool seeking = replaying && !playing && trace_target_ > trace_position_;
+        trace_play_->SetLabel(playing ? "Pause events" : "Play events");
+        trace_play_->Enable(replaying && session_ && !seeking && trace_position_ < events.size());
+        trace_speed_->Enable(replaying && session_);
         trace_previous_->Enable(replaying && session_ && !seeking && trace_position_ > 1);
         trace_next_->Enable(replaying && session_ && !seeking && trace_position_ < events.size());
         trace_export_->Enable(!capturing_ && !events.empty());
@@ -933,13 +1080,38 @@ private:
 
     void seek_trace(std::size_t boundary) {
         if (current_mode_ != Mode::trace || !session_ || boundary == 0 || boundary > trace_.events().size()) return;
+        trace_clock_.pause(TracePlaybackClock::Clock::now());
         if (boundary < trace_position_) reset_trace_renderer();
         trace_target_ = boundary;
         advance_trace_seek();
     }
 
+    void toggle_trace_playback() {
+        if (!trace_play_->IsEnabled()) return;
+        const auto now = TracePlaybackClock::Clock::now();
+        if (trace_clock_.running()) {
+            trace_clock_.pause(now);
+            trace_timer_.Stop();
+            trace_target_ = trace_position_;
+            trace_rows_->SetSelection(static_cast<int>(trace_position_ - 1));
+            refresh_trace();
+        } else {
+            trace_clock_.play(now);
+            advance_trace_seek();
+        }
+    }
+
     void advance_trace_seek() {
         if (current_mode_ != Mode::trace || !session_ || trace_target_ == 0) return;
+        const auto& events = trace_.events();
+        if (trace_clock_.running()) {
+            const auto now = TracePlaybackClock::Clock::now();
+            trace_target_ = trace_position_;
+            while (trace_target_ < events.size() && trace_clock_.remaining(events[trace_target_].elapsed_ms, now) <= 0) {
+                ++trace_target_;
+            }
+        }
+
         // Yield to the event loop between batches so a long prefix can be interrupted.
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
         constexpr std::size_t events_per_batch = 16;
@@ -947,19 +1119,27 @@ private:
             apply_trace_event();
             if (std::chrono::steady_clock::now() >= deadline) break;
         }
-        if (trace_position_ < trace_target_) {
-            if (!trace_timer_.StartOnce(1)) {
-                if (checking_trace_file_) {
-                    std::cerr << "Could not finish replaying the trace.\n";
-                    finish_workbench_verification(*this, 2);
-                    return;
-                }
-                trace_target_ = trace_position_;
-                trace_rows_->SetSelection(static_cast<int>(trace_position_ - 1));
-                SetStatusText("Trace seek stopped. Select an event to retry.");
+        int delay = trace_position_ < trace_target_ ? 1 : 0;
+        if (trace_clock_.running() && trace_position_ < events.size() && !delay) {
+            const auto remaining = trace_clock_.remaining(events[trace_position_].elapsed_ms,
+                                                          TracePlaybackClock::Clock::now());
+            delay = static_cast<int>(std::clamp(std::ceil(remaining), 1.0L, 60000.0L));
+        }
+        if (delay && !trace_timer_.StartOnce(delay)) {
+            if (checking_trace_file_) {
+                std::cerr << "Could not finish replaying the trace.\n";
+                finish_workbench_verification(*this, 2);
+                return;
             }
-        } else {
+            trace_target_ = trace_position_;
+            delay = 0;
+            SetStatusText("Trace transport stopped. Select an event to retry.");
+        }
+        if (!delay) {
             trace_timer_.Stop();
+            trace_clock_.reset(events[trace_position_ - 1].elapsed_ms);
+        }
+        if (trace_clock_.running() || trace_position_ == trace_target_) {
             trace_rows_->SetSelection(static_cast<int>(trace_position_ - 1));
         }
         show_source();
@@ -991,6 +1171,7 @@ private:
 
     void apply_trace_event() {
         const auto& event = trace_.events()[trace_position_];
+        const auto clock_set = renderer_->set_replay_time(session_, event.elapsed_ms);
         auto result = UpdateResult::applied;
         switch (event.kind) {
         case TraceKind::begin: break;
@@ -1019,7 +1200,7 @@ private:
             received_->append(event.bytes);
         }
         ++trace_position_;
-        if (result != event.result || structure_of(*renderer_) != event.structure ||
+        if (!clock_set || result != event.result || structure_of(*renderer_) != event.structure ||
             (trace_.includes_text_input() && state_fingerprint(*renderer_) != event.state_fingerprint)) {
             ++trace_differences_;
             last_trace_difference_ = trace_position_;
@@ -1280,12 +1461,15 @@ private:
     wxListBox* trace_rows_ = nullptr;
     wxStaticText* trace_status_ = nullptr;
     wxButton* trace_replay_ = nullptr;
+    wxButton* trace_play_ = nullptr;
+    wxChoice* trace_speed_ = nullptr;
     wxButton* trace_previous_ = nullptr;
     wxButton* trace_next_ = nullptr;
     wxButton* trace_export_ = nullptr;
     wxButton* trace_export_replay_ = nullptr;
     wxButton* trace_open_ = nullptr;
     SourceTrace trace_;
+    TracePlaybackClock trace_clock_;
     bool checking_trace_file_ = false;
     bool verify_visible_form_ = false;
     std::string recorded_text_focus_;
