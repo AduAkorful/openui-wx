@@ -15,6 +15,8 @@
 #include <variant>
 #include <vector>
 
+class wxTextCtrl;
+
 namespace openui::wx {
 
 using SessionId = std::uint64_t;
@@ -128,6 +130,9 @@ public:
 
     // Starts a fresh session. Zero indicates initialization failure.
     [[nodiscard]] SessionId begin_stream();
+    // Starts an isolated renderer for replay. Text controls can receive focus.
+    // Replay disables native mutations, host tools, actions, and custom components.
+    [[nodiscard]] SessionId begin_replay_stream();
     [[nodiscard]] UpdateResult append_chunk(SessionId session, std::string_view bytes);
     [[nodiscard]] UpdateResult finish_stream(SessionId session);
     // Retains the last snapshot and disables its input and actions.
@@ -147,6 +152,15 @@ public:
                                              bool success, std::string_view result);
 
     void set_action_handler(std::function<void(const ActionEvent&)> handler);
+
+    // Observes applied native text edits. The key and value are borrowed during
+    // the callback. Password controls are excluded.
+    void set_text_edit_handler(std::function<void(std::string_view key, std::string_view value)> handler);
+    // Borrowed native control for a stable renderer key. Its lifetime ends when
+    // the next update removes or replaces the control. Passwords are excluded.
+    [[nodiscard]] wxTextCtrl* text_input(std::string_view key) const;
+    [[nodiscard]] std::string focused_text_input_key() const;
+    [[nodiscard]] UpdateResult replay_text_edit(SessionId session, std::string_view key, std::string_view value);
     [[nodiscard]] const std::vector<Diagnostic>& diagnostics() const noexcept;
 
     // GUI thread only. The borrowed snapshot lasts until the next update.

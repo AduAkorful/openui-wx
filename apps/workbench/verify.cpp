@@ -14,10 +14,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 void finish_workbench_verification(wxFrame& frame, int code);
 
@@ -48,8 +50,9 @@ void press(wxButton& button) {
 
 class Verification {
 public:
-    explicit Verification(wxFrame& frame)
-        : timer(&frame), frame_(frame), deadline_(std::chrono::steady_clock::now() + std::chrono::seconds(12)) {}
+    Verification(wxFrame& frame, std::function<bool()> save_trace)
+        : timer(&frame), frame_(frame), deadline_(std::chrono::steady_clock::now() + std::chrono::seconds(12)),
+          save_trace_(std::move(save_trace)) {}
 
     void tick() {
         if (!expect(std::chrono::steady_clock::now() < deadline_, "timed out waiting for native Workbench behavior")) return;
@@ -148,6 +151,7 @@ private:
                         && diagnostics && diagnostics->GetValue() == "No diagnostics",
                     "finishing replay changed focus or produced inconsistent inspectors")) return;
 
+        if (save_trace_ && !expect(save_trace_(), "Could not record and export the opted-in text and caret.")) return;
         auto* send = named<wxButton>(frame_, "openui:send");
         if (!expect(send, "the scoped form action is missing")) return;
         bool submitted = false;
@@ -178,6 +182,7 @@ private:
     wxFrame& frame_;
     std::chrono::steady_clock::time_point deadline_;
     Phase phase_ = Phase::setup;
+    std::function<bool()> save_trace_;
     wxUIActionSimulator simulator_;
     wxWeakRef<wxTextCtrl> input_;
     wxTextCtrl* source_ = nullptr;
@@ -194,8 +199,8 @@ private:
 
 } // namespace
 
-void verify_workbench(wxFrame& frame) {
-    auto verification = std::make_shared<Verification>(frame);
+void verify_workbench(wxFrame& frame, std::function<bool()> save_trace) {
+    auto verification = std::make_shared<Verification>(frame, std::move(save_trace));
     frame.Bind(wxEVT_TIMER, [verification](wxTimerEvent&) { verification->tick(); }, verification->timer.GetId());
     verification->timer.Start(20);
 }

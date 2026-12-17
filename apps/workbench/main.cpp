@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <sstream>
@@ -46,7 +47,7 @@
 #include <vector>
 
 #ifdef OPENUIWX_WORKBENCH_VERIFY
-void verify_workbench(wxFrame& frame);
+void verify_workbench(wxFrame& frame, std::function<bool()> save_trace = {});
 void verify_local_workbench(wxFrame& frame);
 #endif
 
@@ -68,6 +69,7 @@ namespace {
 using openui::workbench::SourceTrace;
 using openui::workbench::TraceKind;
 using openui::workbench::structure_of;
+using openui::workbench::state_fingerprint;
 using openui::workbench::trace_name;
 using openui::workbench::trace_result;
 using openui::wx::ComponentInspection;
@@ -230,6 +232,16 @@ public:
             }
         });
 
+        renderer_->set_text_edit_handler([this](std::string_view key, std::string_view value) {
+            if (!capturing_ || !trace_.includes_text_input()) return;
+            trace_.record(TraceKind::text_edit, value, UpdateResult::applied, *renderer_, key);
+            refresh_trace();
+        });
+        Bind(wxEVT_IDLE, [this](wxIdleEvent& event) {
+            capture_text_position();
+            event.Skip();
+        });
+
         tabs_ = new wxNotebook(splitter, wxID_ANY);
         tabs_->SetName("inspectors");
         make_inspectors(*tabs_);
@@ -268,7 +280,7 @@ public:
         inspector_timer_.Start(125);
     }
 
-    void check_trace_file(const wxString& path) {
+    void check_trace_file(const wxString& path, bool verify_visible_form = false) {
         if (path.empty()) {
             std::cerr << "Usage: openuiwx_workbench --check-trace PATH\n";
             finish_workbench_verification(*this, 2);
@@ -280,10 +292,29 @@ public:
             return;
         }
         checking_trace_file_ = true;
+        verify_visible_form_ = verify_visible_form;
         seek_trace(trace_.events().size());
     }
 
 #ifdef OPENUIWX_WORKBENCH_VERIFY
+    void verify_form_capture(const wxString& path) {
+        trace_arm_->SetValue(true);
+        trace_input_opt_in_->SetValue(true);
+        restart_replay(false);
+        verify_workbench(*this, [this, path] {
+            const auto& events = trace_.events();
+            const bool captured_edit = std::ranges::any_of(events, [](const auto& event) {
+                return event.kind == TraceKind::text_edit && event.bytes == "Axda";
+            });
+            const bool captured_caret = std::ranges::any_of(events, [](const auto& event) {
+                return event.kind == TraceKind::text_position && event.caret == 2 && !event.input_key.empty();
+            });
+            const auto summary = trace_.summary_jsonl();
+            return captured_edit && captured_caret && summary.find("Axda") == std::string::npos &&
+                summary.find("nameField") == std::string::npos && trace_.write_replay(path);
+        });
+    }
+
     void verify_trace(const wxString& replay_path) {
         const auto check = [](bool condition, const char* message) {
             if (!condition) std::cerr << message << '\n';
@@ -448,6 +479,21 @@ public:
             if (!check(trace_differences_ == 0 && structure_of(*renderer_) == malformed_structure,
                        "Replay did not reproduce the malformed batch diagnostic.")) return false;
 
+            trace_arm_->SetValue(true);
+            trace_input_opt_in_->SetValue(true);
+            editor_->ChangeValue("root = Input(\"secret\", \"Password\", \"password\")\n");
+            run_local(false);
+            replay_trace();
+            next_trace_event();
+            const auto* password_snapshot = renderer_->inspection();
+            if (!check(password_snapshot && !password_snapshot->components.empty(),
+                       "The password fixture did not render a fallback.")) return false;
+            const auto& key = password_snapshot->components.front().key;
+            if (!check(!renderer_->text_input(key) &&
+                       renderer_->replay_text_edit(session_, key, "password-canary") == UpdateResult::closed &&
+                       trace_.summary_jsonl().find("password-canary") == std::string::npos,
+                       "A password field was available to the text trace.")) return false;
+
             // Verify that after a gap the trace keeps its contiguous recorded prefix.
             SourceTrace bounded;
             bounded.start(*renderer_);
@@ -472,7 +518,7 @@ private:
 #endif
         if (capturing_) update_stream(TraceKind::cancel);
         current_mode_ = mode;
-        renderer_->Enable(mode != Mode::trace);
+        renderer_->Enable(mode != Mode::trace || trace_.includes_text_input());
         switch (mode) {
         case Mode::replay: mode_->SetLabel("Offline replay"); break;
         case Mode::local: mode_->SetLabel("Local source"); break;
@@ -482,10 +528,13 @@ private:
         local_source_.clear();
         next_chunk_ = 0;
         received_.emplace(source_byte_limit);
-        session_ = renderer_->begin_stream();
+        session_ = mode == Mode::trace ? renderer_->begin_replay_stream() : renderer_->begin_stream();
         if (mode != Mode::trace && trace_arm_->GetValue()) {
             trace_arm_->SetValue(false);
-            trace_.start(*renderer_);
+            trace_.start(*renderer_, trace_input_opt_in_->GetValue());
+            trace_input_opt_in_->SetValue(false);
+            recorded_text_focus_.clear();
+            recorded_caret_ = 0;
             trace_rows_->Clear();
             trace_position_ = 0;
             trace_differences_ = 0;
@@ -741,6 +790,8 @@ private:
         trace_arm_ = new wxCheckBox(page, wxID_ANY, "Capture the next session");
         trace_arm_->SetName("trace-arm");
         layout->Add(trace_arm_, 0, wxALL, FromDIP(6));
+        trace_input_opt_in_ = new wxCheckBox(page, wxID_ANY, "Include text edits, focus, and caret");
+        layout->Add(trace_input_opt_in_, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
         layout->Add(new wxStaticText(page, wxID_ANY,
                     "Use non-sensitive source. Capture stays in memory.\nSummary export omits source and state."),
                     0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
@@ -788,14 +839,29 @@ private:
         refresh_trace();
     }
 
+    void capture_text_position() {
+        if (!capturing_ || !trace_.includes_text_input()) return;
+        const auto key = renderer_->focused_text_input_key();
+        const auto* input = key.empty() ? nullptr : renderer_->text_input(key);
+        const auto caret = input ? static_cast<std::uint64_t>(input->GetInsertionPoint()) : 0;
+        if (key == recorded_text_focus_ && caret == recorded_caret_) return;
+        recorded_text_focus_ = key;
+        recorded_caret_ = caret;
+        trace_.record(TraceKind::text_position, {}, UpdateResult::applied, *renderer_, key, caret);
+        refresh_trace();
+    }
+
     UpdateResult update_stream(TraceKind kind, std::string_view bytes = {}) {
+        capture_text_position();
         auto result = UpdateResult::runtime_failure;
         switch (kind) {
         case TraceKind::append: result = renderer_->append_chunk(session_, bytes); break;
         case TraceKind::batch: result = renderer_->replace_document(session_, bytes); break;
         case TraceKind::finish: result = renderer_->finish_stream(session_); break;
         case TraceKind::cancel: result = renderer_->cancel_stream(session_); break;
-        case TraceKind::begin: break;
+        case TraceKind::begin:
+        case TraceKind::text_edit:
+        case TraceKind::text_position: break;
         }
         if (capturing_) {
             trace_.record(kind, bytes, result, *renderer_);
@@ -827,6 +893,7 @@ private:
             status = wxString::Format("Event %zu of %zu. %zu differences.", trace_position_, events.size(),
                                       trace_differences_);
             if (seeking) status += wxString::Format("\nSeeking to event %zu", trace_target_);
+            if (trace_focus_unavailable_) status += "\nThe recorded text control could not receive focus.";
             if (last_trace_difference_) {
                 status += wxString::Format("\nLast difference at event %zu.", last_trace_difference_);
             }
@@ -852,6 +919,8 @@ private:
         trace_position_ = 0;
         trace_differences_ = 0;
         last_trace_difference_ = 0;
+        replay_text_focus_.clear();
+        trace_focus_unavailable_ = false;
         begin_preview(Mode::trace);
         update_playback_controls();
         SetStatusText(session_ ? "Trace replay · Offline, source updates only"
@@ -895,8 +964,25 @@ private:
         }
         show_source();
         refresh_inspectors();
+        trace_focus_unavailable_ = false;
+        if (trace_position_ == trace_target_ && !replay_text_focus_.empty() && IsShownOnScreen()) {
+            auto* input = renderer_->text_input(replay_text_focus_);
+            if (input && input->IsShownOnScreen() && input->IsEnabled()) input->SetFocus();
+            trace_focus_unavailable_ = !input || wxWindow::FindFocus() != input;
+        }
         refresh_trace();
         if (checking_trace_file_ && trace_position_ == trace_.events().size()) {
+            if (verify_visible_form_) {
+                const auto* input = renderer_->text_input(replay_text_focus_);
+                const auto* send = wxWindow::FindWindowByName("openui:send", renderer_);
+                if (!input || input != wxWindow::FindFocus() || input->GetValue() != "Axda" ||
+                    input->GetInsertionPoint() != 2 || renderer_->inspection()->state_json.find("Axda") == std::string::npos ||
+                    input->IsEditable() || !send || send->IsEnabled()) {
+                    std::cerr << "The reopened form did not restore its value, runtime state, focus, and caret.\n";
+                    finish_workbench_verification(*this, 1);
+                    return;
+                }
+            }
             std::cout << "Replayed " << trace_position_ << " events. " << trace_differences_ << " differences.\n";
             if (trace_differences_) std::cerr << "Last difference at event " << last_trace_difference_ << ".\n";
             finish_workbench_verification(*this, trace_differences_ ? 1 : 0);
@@ -905,15 +991,36 @@ private:
 
     void apply_trace_event() {
         const auto& event = trace_.events()[trace_position_];
-        const auto result = event.kind == TraceKind::begin
-            ? (session_ ? UpdateResult::applied : UpdateResult::runtime_failure)
-            : update_stream(event.kind, event.bytes);
+        auto result = UpdateResult::applied;
+        switch (event.kind) {
+        case TraceKind::begin: break;
+        case TraceKind::text_edit:
+            result = renderer_->replay_text_edit(session_, event.input_key, event.bytes);
+            break;
+        case TraceKind::text_position:
+            if (event.input_key.empty()) {
+                if (!renderer_->focused_text_input_key().empty()) {
+                    trace_replay_->SetFocus();
+                }
+                replay_text_focus_.clear();
+            } else if (auto* input = renderer_->text_input(event.input_key);
+                       input && event.caret <= static_cast<std::uint64_t>(input->GetLastPosition())) {
+                input->SetInsertionPoint(static_cast<long>(event.caret));
+                replay_text_focus_ = event.input_key;
+                if (input->GetInsertionPoint() != static_cast<long>(event.caret)) result = UpdateResult::closed;
+            } else {
+                result = UpdateResult::closed;
+            }
+            break;
+        default: result = update_stream(event.kind, event.bytes); break;
+        }
         if (result == UpdateResult::applied &&
             (event.kind == TraceKind::append || event.kind == TraceKind::batch)) {
             received_->append(event.bytes);
         }
         ++trace_position_;
-        if (result != event.result || structure_of(*renderer_) != event.structure) {
+        if (result != event.result || structure_of(*renderer_) != event.structure ||
+            (trace_.includes_text_input() && state_fingerprint(*renderer_) != event.state_fingerprint)) {
             ++trace_differences_;
             last_trace_difference_ = trace_position_;
         }
@@ -947,10 +1054,12 @@ private:
                             wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
         if (dialog.ShowModal() != wxID_OK) return;
         const auto& sample = trace_.events()[1];
+        const wxString inputs = trace_.includes_text_input()
+            ? "\nAlso includes typed text, control IDs, focus and caret positions, and runtime state fingerprints."
+            : wxString{};
         const auto message = "Save a replay file to:\n" + dialog.GetPath() +
-            "\n\nIncludes all recorded source bytes, event results, revisions, and component and diagnostic summaries."
-            "\nSource bytes are unredacted. Export only non-sensitive sessions. Any secrets or personal data that "
-            "appear in the generated or drafted source will be saved verbatim." +
+            "\n\nIncludes raw source bytes, event results, revisions, and component and diagnostic summaries." +
+            inputs + "\nExport only non-sensitive sessions. Recorded source and opted-in text are stored verbatim." +
             "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result)) +
             display(" · ") + wxString::Format("%zu source bytes", sample.bytes.size());
         wxMessageDialog confirmation(this, message, "Export unredacted source?",
@@ -1167,6 +1276,7 @@ private:
     wxTextCtrl* details_ = nullptr;
     wxTextCtrl* state_ = nullptr;
     wxCheckBox* trace_arm_ = nullptr;
+    wxCheckBox* trace_input_opt_in_ = nullptr;
     wxListBox* trace_rows_ = nullptr;
     wxStaticText* trace_status_ = nullptr;
     wxButton* trace_replay_ = nullptr;
@@ -1177,6 +1287,11 @@ private:
     wxButton* trace_open_ = nullptr;
     SourceTrace trace_;
     bool checking_trace_file_ = false;
+    bool verify_visible_form_ = false;
+    std::string recorded_text_focus_;
+    std::uint64_t recorded_caret_ = 0;
+    std::string replay_text_focus_;
+    bool trace_focus_unavailable_ = false;
     bool capturing_ = false;
     std::size_t trace_position_ = 0;
     std::size_t trace_target_ = 0;
@@ -1206,10 +1321,14 @@ public:
     bool OnInit() override {
         const bool check_trace = argc >= 2 && wxString(argv[1]) == "--check-trace";
 #ifdef OPENUIWX_WORKBENCH_VERIFY
+        const bool verify_form_capture = argc == 3 && wxString(argv[1]) == "--verify-form-capture";
+        const bool verify_form_trace = argc == 3 && wxString(argv[1]) == "--verify-form-trace";
         const bool verify = argc == 2 && wxString(argv[1]) == "--verify";
         const bool verify_local = argc == 2 && wxString(argv[1]) == "--verify-local";
         const bool verify_trace = (argc == 2 || argc == 3) && wxString(argv[1]) == "--verify-trace";
 #else
+        constexpr bool verify_form_capture = false;
+        constexpr bool verify_form_trace = false;
         bool verify = false;
         bool verify_local = false;
         bool verify_trace = false;
@@ -1224,15 +1343,22 @@ public:
             port = static_cast<unsigned>(parsed);
         }
 #endif
-        if (verify || verify_local || verify_trace || port || verify_openrouter || check_trace) verification_result = 1;
-        const auto trace_path = (check_trace || verify_trace) && argc == 3 ? wxString(argv[2]) : wxString{};
+        if (verify || verify_local || verify_trace || port || verify_openrouter || check_trace ||
+            verify_form_capture || verify_form_trace) verification_result = 1;
+        const auto trace_path = argc == 3 ? wxString(argv[2]) : wxString{};
         auto* frame = new Workbench(verify ? 450 : 3000, port);
         if (!check_trace) frame->Show();
-        frame->CallAfter([frame, verify, verify_local, verify_trace, port, verify_openrouter, check_trace, trace_path] {
-            if (check_trace) {
-                frame->check_trace_file(trace_path);
+        frame->CallAfter([=] {
+            if (check_trace || verify_form_trace) {
+                frame->check_trace_file(trace_path, verify_form_trace);
                 return;
             }
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+            if (verify_form_capture) {
+                frame->verify_form_capture(trace_path);
+                return;
+            }
+#endif
             frame->restart_replay(!verify && !verify_local && !verify_trace && !port && !verify_openrouter);
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify) verify_workbench(*frame);

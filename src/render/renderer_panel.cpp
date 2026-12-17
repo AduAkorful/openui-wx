@@ -47,6 +47,7 @@ wxString display_text(detail::Text text) {
 }
 
 struct Widget {
+    NodeKind kind = NodeKind::label;
     wxWindow* window = nullptr;
     wxBoxSizer* owner = nullptr;
     wxBoxSizer* children = nullptr;
@@ -109,11 +110,12 @@ public:
         viewport_->SetScrollRate(panel_.FromDIP(16), panel_.FromDIP(16));
     }
 
-    SessionId begin() {
+    SessionId begin(bool replay = false) {
         if (!wxIsMainThread() || applying_) {
             return 0;
         }
         const ApplyGuard guard(applying_);
+        replay_ = replay;
         clear_widgets();
         diagnostics_.clear();
         inspection_.reset();
@@ -124,17 +126,19 @@ public:
             diagnostics_.push_back({"runtime-initialization-failed", {}});
             return 0;
         }
-        for (const auto& permission : options_.allowed_tools) {
-            if (!detail::ouwx_runtime_allow_tool(runtime_.get(), detail::view(permission.name),
-                                                 permission.kind == ToolKind::mutation)) {
-                runtime_failure();
-                return 0;
+        if (!replay_) {
+            for (const auto& permission : options_.allowed_tools) {
+                if (!detail::ouwx_runtime_allow_tool(runtime_.get(), detail::view(permission.name),
+                                                     permission.kind == ToolKind::mutation)) {
+                    runtime_failure();
+                    return 0;
+                }
             }
-        }
-        for (const auto& action : options_.allowed_actions) {
-            if (!detail::ouwx_runtime_allow_action(runtime_.get(), detail::view(action))) {
-                runtime_failure();
-                return 0;
+            for (const auto& action : options_.allowed_actions) {
+                if (!detail::ouwx_runtime_allow_action(runtime_.get(), detail::view(action))) {
+                    runtime_failure();
+                    return 0;
+                }
             }
         }
         clock_start_ = std::chrono::steady_clock::now();
@@ -218,7 +222,7 @@ public:
     }
 
     std::vector<ToolRequest> poll(SessionId session) {
-        if (check_finished(session) != UpdateResult::applied || options_.allowed_tools.empty()) {
+        if (check_finished(session) != UpdateResult::applied || replay_ || options_.allowed_tools.empty()) {
             return {};
         }
         const ApplyGuard guard(applying_);
@@ -252,6 +256,40 @@ public:
         });
     }
 
+    void set_text_edit_handler(std::function<void(std::string_view, std::string_view)> handler) {
+        if (wxIsMainThread()) text_edit_handler_ = std::move(handler);
+    }
+
+    wxTextCtrl* text_input(std::string_view key) const {
+        if (!wxIsMainThread()) return nullptr;
+        const auto found = widgets_.find(std::string(key));
+        if (found == widgets_.end() || found->second.kind != NodeKind::input) return nullptr;
+        auto* input = static_cast<wxTextCtrl*>(found->second.window);
+        return input->HasFlag(wxTE_PASSWORD) ? nullptr : input;
+    }
+
+    std::string focused_text_input_key() const {
+        if (!wxIsMainThread()) return {};
+        auto* focus = wxWindow::FindFocus();
+        if (!focus || !panel_.IsDescendant(focus)) return {};
+        for (const auto& [key, widget] : widgets_) {
+            if (widget.window == focus && text_input(key)) return key;
+        }
+        return {};
+    }
+
+    UpdateResult replay_text_edit(SessionId session, std::string_view key, std::string_view value) {
+        if (const auto gate = check_session(session); gate != UpdateResult::applied) return gate;
+        if (!replay_ || !text_input(key)) return UpdateResult::closed;
+        if (value.size() > 4 * static_cast<std::size_t>(max_input_length)) return UpdateResult::byte_limit;
+        const auto text = display_text(detail::view(value));
+        if ((!value.empty() && text.empty()) || value.find('\0') != std::string_view::npos) {
+            return UpdateResult::invalid_utf8;
+        }
+        if (text.size() > static_cast<std::size_t>(max_input_length)) return UpdateResult::byte_limit;
+        return edit(std::string(key), value);
+    }
+
     const std::vector<Diagnostic>& diagnostics() const noexcept { return diagnostics_; }
 
     const InspectionSnapshot* inspection() const noexcept {
@@ -266,6 +304,7 @@ public:
 
 private:
     detail::Session* create_runtime() {
+        if (replay_) return detail::ouwx_runtime_new(nullptr, 0);
         std::vector<std::vector<detail::NativePropertySpec>> properties;
         std::vector<detail::NativeComponentSpec> components;
         properties.reserve(registry_.size());
@@ -319,6 +358,7 @@ private:
 
     template <typename Operation>
     UpdateResult operate_tool(SessionId session, Operation operation) {
+        if (replay_) return UpdateResult::closed;
         if (const auto gate = check_finished(session); gate != UpdateResult::applied) {
             return gate;
         }
@@ -385,6 +425,7 @@ private:
     Widget create(wxWindow* parent, wxBoxSizer* owner, wxNotebook* book_owner,
                   NodeView node, const std::string& key, const detail::NativeRows& data) {
         Widget widget;
+        widget.kind = node.kind;
         widget.owner = owner;
         widget.book_owner = book_owner;
         const auto text = display_text(node.text);
@@ -448,11 +489,15 @@ private:
             // GTK implements a native single-line length property. Other
             // controls are also bounded by the event adapter.
             if (!style) input->SetMaxLength(max_input_length);
+            if (replay_) input->SetEditable(false);
             input->Bind(wxEVT_TEXT, [this, key, input, lifetime](wxCommandEvent&) {
                 if (lifetime.expired() || !is_current(key, input)) return;
                 const auto original = input->GetValue();
                 const auto value = original.Left(max_input_length).utf8_string();
-                edit(key, value);
+                if (edit(key, value) == UpdateResult::applied && text_edit_handler_ && text_input(key)) {
+                    const auto handler = text_edit_handler_;
+                    handler(key, value);
+                }
             });
             widget.window = input;
             break;
@@ -554,6 +599,11 @@ private:
             break;
         }
         }
+        if (replay_ && (node.kind == NodeKind::button || node.kind == NodeKind::choice ||
+                       node.kind == NodeKind::radio || node.kind == NodeKind::check ||
+                       node.kind == NodeKind::slider || node.kind == NodeKind::date)) {
+            widget.window->Disable();
+        }
         const auto statement = display_text(node.statement);
         if (!statement.empty()) {
             auto* named = widget.native_child ? widget.native_child : widget.window;
@@ -566,7 +616,7 @@ private:
 
     bool is_current(const std::string& key, const wxWindow* window) const {
         const auto found = widgets_.find(key);
-        return active_ && !applying_ && found != widgets_.end() && found->second.window == window;
+        return active_ && !applying_ && !replay_ && found != widgets_.end() && found->second.window == window;
     }
 
     static wxArrayString choices(const detail::NativeRows& data, const wxString& placeholder) {
@@ -686,7 +736,7 @@ private:
             if (checkbox->GetLabelText() != text) checkbox->SetLabelText(text);
             if (checkbox->GetValue() != (node.aux != 0)) checkbox->SetValue(node.aux != 0);
             if (checkbox->GetToolTipText() != hint) checkbox->SetToolTip(hint);
-            const bool enabled = !(node.flags & detail::disabled);
+            const bool enabled = !replay_ && !(node.flags & detail::disabled);
             if (checkbox->IsThisEnabled() != enabled) checkbox->Enable(enabled);
             break;
         }
@@ -859,18 +909,16 @@ private:
         }
     }
 
-    void edit(const std::string& key, std::string_view value) {
+    UpdateResult edit(const std::string& key, std::string_view value) {
         const ApplyGuard guard(applying_);
         const auto found = widgets_.find(key);
-        if (!active_ || found == widgets_.end()) {
-            return;
-        }
+        if (!active_ || found == widgets_.end()) return UpdateResult::closed;
         sync_clock();
         if (!detail::ouwx_runtime_input(runtime_.get(), found->second.index, detail::view(value))) {
-            runtime_failure();
-            return;
+            return runtime_failure();
         }
         refresh();
+        return UpdateResult::applied;
     }
 
     void select(const std::string& key, std::size_t selection) {
@@ -957,6 +1005,8 @@ private:
     std::uint64_t revision_ = 0;
     std::size_t delivered_ = 0;
     bool active_ = false;
+    bool replay_ = false;
+    std::function<void(std::string_view, std::string_view)> text_edit_handler_;
     bool started_ = false;
     bool applying_ = false;
     std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
@@ -975,6 +1025,15 @@ RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options, Inspecti
 RendererPanel::~RendererPanel() = default;
 
 SessionId RendererPanel::begin_stream() { return impl_->begin(); }
+SessionId RendererPanel::begin_replay_stream() { return impl_->begin(true); }
+void RendererPanel::set_text_edit_handler(std::function<void(std::string_view, std::string_view)> handler) {
+    impl_->set_text_edit_handler(std::move(handler));
+}
+wxTextCtrl* RendererPanel::text_input(std::string_view key) const { return impl_->text_input(key); }
+std::string RendererPanel::focused_text_input_key() const { return impl_->focused_text_input_key(); }
+UpdateResult RendererPanel::replay_text_edit(SessionId session, std::string_view key, std::string_view value) {
+    return impl_->replay_text_edit(session, key, value);
+}
 
 UpdateResult RendererPanel::append_chunk(SessionId session, std::string_view bytes) {
     return impl_->ingest(session, bytes, IngestMode::append);

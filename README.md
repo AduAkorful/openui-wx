@@ -31,11 +31,11 @@ Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build.
 
 On the **Trace** tab, enable **Capture the next session**, then start the bundled replay, run or stream a local draft, or generate live. Use a session with non-sensitive source. The Workbench holds one capture in memory, up to 1 MiB and 4,096 events, and reports how many events it omitted if it reaches a limit.
 
-After the session ends, choose **Replay**. Use **Next event**, **Previous event**, or select a timeline row to inspect the preview after that event. The Workbench compares component structure and diagnostic codes at each boundary. Stepping or seeking backward rebuilds the recorded prefix in a fresh offline renderer. The capture tracks source delivery and termination. Form edits and other interactions are outside its scope.
+After the session ends, choose **Replay**. Use **Next event**, **Previous event**, or select a timeline row to inspect the preview after that event. The Workbench compares component structure and diagnostic codes at each boundary. Stepping or seeking backward rebuilds the recorded prefix in a fresh offline renderer. By default the capture tracks source delivery and termination. Before starting the session, also enable **Include text edits, focus, and caret** to record native text-field edits and positions during streaming. Playback restores the recorded field and caret in the native preview.
 
-**Export summary** saves a local JSON Lines file with timestamps relative to session start, revisions, event results, and counts. The file omits source and state and is labeled as a summary that cannot be replayed.
+**Export summary** saves a local JSON Lines file with timestamps relative to session start, revisions, event results, and counts. The summary excludes source, entered text, control IDs, caret positions, and runtime state.
 
-For a non-sensitive capture, **Export replay file** lets you save the original source bytes after reviewing what the file contains. **Open replay file** validates the file and starts an offline replay in a fresh native renderer. A complete capture can include a cancellation or renderer failure. Captures with dropped events are eligible for summary export only.
+For a non-sensitive capture, **Export replay file** saves the original source bytes and any opted-in text-field values after you review what the file contains. Password controls are excluded from text capture. **Open replay file** validates the file and starts an offline replay in a fresh native renderer. A complete capture can include a cancellation or renderer failure. Captures with dropped events are eligible for summary export only.
 
 Run `openuiwx_workbench --check-trace PATH` to replay a file in a fresh process and check every event. It exits with `0` for a match, `1` for a divergence, and `2` when the file cannot be read or replayed. The command uses the native renderer, so it needs a graphical session or Xvfb on Linux.
 

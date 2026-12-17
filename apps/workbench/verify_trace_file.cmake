@@ -31,4 +31,9 @@ string(REPEAT "x" 1400000 oversized)
 file(WRITE "${trace}.oversized" "${oversized}")
 run_workbench(2 --check-trace "${trace}.oversized")
 
+set(form "${scratch}/form.ouwxtrace")
+run_workbench(0 --verify-form-capture "${form}")
+run_workbench(0 --check-trace "${form}")
+run_workbench(0 --verify-form-trace "${form}")
+
 file(REMOVE_RECURSE "${scratch}")
