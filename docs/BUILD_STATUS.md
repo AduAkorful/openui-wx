@@ -59,6 +59,10 @@ The installed-SDK Data Inspector passed five consecutive runs on Linux under Xvf
 
 All four SDK CTest entries, both existing installed-host tests, both Workbench tests against the updated library, and the 18 adapter tests passed. The adapter checks included 422 streamed-root comparisons against TypeScript. [Registry contract](STREAMING.md#host-registered-native-components) · [Run the Data Inspector](../README.md#run-the-data-inspector)
 
+## M4 Local Source verification
+
+All five SDK CTest entries passed. The provider-enabled standalone Workbench build passed all three GUI tests five consecutive times on Linux under Xvfb, and the build with test code disabled succeeded. The Local Source test verified the editable draft, exact byte-sized chunks, native field identity and focus across split UTF-8, stopping, diagnostics and correction, and returning to replay. The loopback test confirmed that starting a local run closes an active provider connection. The Local Source socket trace showed no IPv4 or IPv6 `connect` or `sendto` calls. GTK emitted tab drawing warnings in the Local Source GUI test, which still completed its assertions. [Run the Workbench](../README.md#run-the-workbench)
+
 ## Open gates
 
-Remaining component coverage, direct OpenAI verification and local source editing, custom widget runtime writes, Data Inspector pagination and export, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

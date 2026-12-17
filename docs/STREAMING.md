@@ -28,6 +28,12 @@ These callbacks are trusted host code. They should keep their widgets alive and 
 
 The Data Inspector shows the contract in use. Its program calls `WxSensorSummary(station, count, temperature)` and `WxHumidityGauge(label, percent?)` with values from an allowlisted local query. The optional humidity percentage is omitted when the selected station has no readings. [Data Inspector](../examples/data-inspector/main.cpp)
 
+## Local Workbench source
+
+The Local Source editor runs offline. A batch run starts a fresh session using the current draft. A streamed run captures the draft and byte chunk size at the start. Later editor changes apply to the next run. The source inspector displays the valid UTF-8 prefix while a code point is split across chunks. The editor remains available to correct language errors reported by the renderer.
+
+Stopping a local stream retains the last native snapshot and disables its controls. Running another draft or returning to offline replay starts a new session. Both local execution modes use the public SDK calls that power replay and live generation.
+
 ## Developer inspection
 
 Pass `InspectionMode::enabled` when constructing a renderer to access its latest `inspection()` snapshot on the GUI thread. It contains the session and revision, projected components in parent-first order, and the runtime store as JSON. Stable component keys correspond to the renderer's reconciliation keys. The store can contain user-entered values, including scoped form edits, and a host controls how it displays or retains them. The Workbench displays these values in memory.

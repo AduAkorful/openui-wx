@@ -1,12 +1,11 @@
 #include "openui/wx/renderer_panel.hpp"
 
-#include <wx/app.h>
 #include <wx/button.h>
 #include <wx/choice.h>
-#include <wx/evtloop.h>
 #include <wx/frame.h>
 #include <wx/notebook.h>
 #include <wx/statusbr.h>
+#include <wx/spinctrl.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
 #include <wx/treectrl.h>
@@ -17,6 +16,10 @@
 #include <chrono>
 #include <iostream>
 #include <memory>
+#include <string>
+#include <string_view>
+
+void finish_workbench_verification(wxFrame& frame, int code);
 
 namespace {
 
@@ -72,8 +75,7 @@ private:
     void complete(int code, const char* message) {
         timer.Stop();
         (code ? std::cerr : std::cout) << message << '\n';
-        wxTheApp->GetMainLoop()->Exit(code);
-        frame_.Close();
+        finish_workbench_verification(frame_, code);
     }
 
     void setup() {
@@ -198,6 +200,182 @@ void verify_workbench(wxFrame& frame) {
     verification->timer.Start(20);
 }
 
+namespace {
+
+constexpr std::string_view local_prefix = R"(root = Stack([late, localForm])
+localForm = Form("local", Buttons([localSubmit]), [FormControl("Name", localInput)])
+localInput = Input("name", "Type your name", "text", {required: true})
+localSubmit = Button("Submit", @ToAssistant("Saved"))
+)";
+
+class LocalVerification {
+public:
+    explicit LocalVerification(wxFrame& frame)
+        : timer(&frame), frame_(frame), deadline_(std::chrono::steady_clock::now() + std::chrono::seconds(15)) {}
+
+    void tick() {
+        if (!expect(std::chrono::steady_clock::now() < deadline_, "Timed out in the Local Source test.")) return;
+        switch (phase_) {
+        case Phase::setup: setup(); break;
+        case Phase::typing: verify_partial_utf8(); break;
+        case Phase::finishing: verify_stream_completion(); break;
+        case Phase::stopped: verify_stopped_stream_and_run(); break;
+        }
+    }
+
+    wxTimer timer;
+
+private:
+    enum class Phase { setup, typing, finishing, stopped };
+
+    bool expect(bool condition, const char* message) {
+        if (condition) return true;
+        finish(1, message);
+        return false;
+    }
+
+    void finish(int code, const char* message) {
+        timer.Stop();
+        (code ? std::cerr : std::cout) << message << '\n';
+        finish_workbench_verification(frame_, code);
+    }
+
+    bool status(const wxString& text) const {
+        return frame_.GetStatusBar()->GetStatusText().Contains(text);
+    }
+
+    void setup() {
+        editor_ = named<wxTextCtrl>(frame_, "local-source-editor");
+        chunk_size_ = named<wxSpinCtrl>(frame_, "local-chunk-bytes");
+        stream_ = named<wxButton>(frame_, "local-stream");
+        run_ = named<wxButton>(frame_, "local-run");
+        stop_ = named<wxButton>(frame_, "local-stop");
+        pause_ = named<wxButton>(frame_, "replay-play");
+        step_ = named<wxButton>(frame_, "replay-step");
+        restart_ = named<wxButton>(frame_, "replay-restart");
+        source_ = named<wxTextCtrl>(frame_, "received-source");
+        state_ = named<wxTextCtrl>(frame_, "runtime-state");
+        diagnostics_ = named<wxTextCtrl>(frame_, "source-diagnostics");
+        auto* inspectors = named<wxNotebook>(frame_, "inspectors");
+        if (!expect(editor_ && chunk_size_ && stream_ && run_ && stop_ && pause_ && step_ && restart_
+                    && source_ && state_ && diagnostics_ && inspectors && status("Offline replay"),
+                    "The Workbench did not start with offline replay and an editable local source tab.")) return;
+
+        inspectors->ChangeSelection(3);
+        constexpr std::string_view late = "\nlate = InlineHeader(\"Caf";
+        // Position the lead byte of é at the end of chunk two.
+        std::string draft(local_prefix);
+        draft += "//" + std::string(local_prefix.size() - late.size() - 3, 'x') + std::string(late)
+              + "\xC3\xA9 ready\")\n";
+        editor_->SetValue(wxString::FromUTF8(draft));
+        chunk_size_->SetValue(static_cast<int>(local_prefix.size()));
+        press(*stream_);
+        press(*pause_);
+        if (!expect((input_ = named<wxTextCtrl>(frame_, "openui:localInput")) && status("Local source")
+                    && status("1/3 chunks") && stop_->IsEnabled() && step_->IsEnabled()
+                    && source_->GetValue().Contains("localSubmit") && !source_->GetValue().Contains("late ="),
+                    "The first local chunk did not create the expected native form.")) return;
+
+        // A local run uses a snapshot of the editor when Stream is pressed.
+        editor_->SetValue("root = TextContent(\"Draft for the next run\")");
+        input_->SetFocus();
+        phase_ = Phase::typing;
+    }
+
+    void verify_partial_utf8() {
+        if (wxWindow::FindFocus() != input_.get()) return;
+        if (!typed_) {
+            typed_ = true;
+            if (!expect(simulator_.Text("Ada"), "Could not type into the local preview.")) return;
+        }
+        if (input_->GetValue() != "Ada" || !state_->GetValue().Contains("\"Ada\"")) return;
+        input_->SetInsertionPoint(1);
+        press(*step_);
+        if (!expect(preserved("Ada", 1) && status("2/3 chunks") && source_->GetValue().Contains("Caf")
+                    && !source_->GetValue().Contains(wxString::FromUTF8("\xC3\xA9"))
+                    && editor_->GetValue().Contains("Draft for the next run"),
+                    "A partial UTF-8 chunk changed the field, source prefix, or editor draft.")) return;
+        if (!expect(simulator_.Text("x"), "Could not type between local chunks.")) return;
+        phase_ = Phase::finishing;
+    }
+
+    void verify_stream_completion() {
+        if (!preserved("Axda", 2)) return;
+        press(*step_);
+        if (!expect(preserved("Axda", 2) && status("Complete") && status("3/3 chunks") && !stop_->IsEnabled()
+                    && source_->GetValue().Contains(wxString::FromUTF8("Caf\xC3\xA9 ready"))
+                    && state_->GetValue().Contains("\"Axda\"") && diagnostics_->GetValue() == "No diagnostics",
+                    "Completing the local stream did not preserve the edited form and resolved Unicode.")) return;
+
+        constexpr std::string_view first = "root = Stack([stopInput, stopLate])\nstopInput = Input(\"stop\", \"Stop test\")\n";
+        editor_->SetValue(wxString::FromUTF8(std::string(first) + "stopLate = TextContent(\"Must stay unread\")\n"));
+        chunk_size_->SetValue(static_cast<int>(first.size()));
+        press(*stream_);
+        if (!expect(status("1/2 chunks") && stop_->IsEnabled(), "Could not start the cancellable local stream.")) return;
+        press(*stop_);
+        stopped_at_ = std::chrono::steady_clock::now();
+        phase_ = Phase::stopped;
+    }
+
+    void verify_stopped_stream_and_run() {
+        if (std::chrono::steady_clock::now() - stopped_at_ < std::chrono::milliseconds(300)) return;
+        const auto* stopped = named<wxTextCtrl>(frame_, "openui:stopInput");
+        if (!expect(status("Stopped") && status("1/2 chunks") && stopped && !stopped->IsEnabled()
+                    && !source_->GetValue().Contains("Must stay unread") && !stop_->IsEnabled() && !step_->IsEnabled(),
+                    "Stopping a local stream allowed late chunks or a live input.")) return;
+
+        const wxString invalid = "root = UnknownLocalWidget(\"Fix me\")";
+        editor_->SetValue(invalid);
+        press(*run_);
+        if (!expect(status("Complete with diagnostics") && diagnostics_->GetValue().Contains("unknown-component")
+                    && editor_->GetValue() == invalid && editor_->IsEditable(),
+                    "The batch runner did not preserve invalid source and expose diagnostics.")) return;
+        editor_->SetValue("root = TextContent(\"Fixed locally\")");
+        press(*run_);
+        if (!expect(status("Local source") && status("Complete") && diagnostics_->GetValue() == "No diagnostics"
+                    && source_->GetValue().Contains("Fixed locally"),
+                    "The corrected source did not run through the native preview.")) return;
+        press(*restart_);
+        if (!expect(status("Offline replay") && editor_->GetValue().Contains("Fixed locally")
+                    && source_->GetValue().Contains("Quarterly report"),
+                    "Returning to offline replay lost the local draft or source separation.")) return;
+        finish(0, "Local Source preserved native edits and UTF-8, stopped cleanly, and ran a corrected draft.");
+    }
+
+    bool preserved(const wxString& value, long caret) const {
+        return input_ && named<wxTextCtrl>(frame_, "openui:localInput") == input_.get()
+            && wxWindow::FindFocus() == input_.get() && input_->GetValue() == value
+            && input_->GetInsertionPoint() == caret;
+    }
+
+    wxFrame& frame_;
+    std::chrono::steady_clock::time_point deadline_;
+    std::chrono::steady_clock::time_point stopped_at_;
+    Phase phase_ = Phase::setup;
+    wxUIActionSimulator simulator_;
+    wxWeakRef<wxTextCtrl> input_;
+    wxTextCtrl* editor_ = nullptr;
+    wxTextCtrl* source_ = nullptr;
+    wxTextCtrl* state_ = nullptr;
+    wxTextCtrl* diagnostics_ = nullptr;
+    wxSpinCtrl* chunk_size_ = nullptr;
+    wxButton* stream_ = nullptr;
+    wxButton* run_ = nullptr;
+    wxButton* stop_ = nullptr;
+    wxButton* pause_ = nullptr;
+    wxButton* step_ = nullptr;
+    wxButton* restart_ = nullptr;
+    bool typed_ = false;
+};
+
+} // namespace
+
+void verify_local_workbench(wxFrame& frame) {
+    auto verification = std::make_shared<LocalVerification>(frame);
+    frame.Bind(wxEVT_TIMER, [verification](wxTimerEvent&) { verification->tick(); }, verification->timer.GetId());
+    verification->timer.Start(20);
+}
+
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
 namespace {
 
@@ -220,13 +398,15 @@ public:
         case Phase::replaying: retry(); break;
         case Phase::complete: verify_complete(); break;
         case Phase::interrupted: verify_interrupt(); break;
+        case Phase::switching: switch_to_local(); break;
+        case Phase::local: verify_local_isolated(); break;
         }
     }
 
     wxTimer timer;
 
 private:
-    enum class Phase { setup, streaming, cancelled, replaying, complete, interrupted };
+    enum class Phase { setup, streaming, cancelled, replaying, complete, interrupted, switching, local };
 
     bool expect(bool condition, const char* message) {
         if (!condition) finish(1, message);
@@ -236,8 +416,7 @@ private:
     void finish(int code, const char* message) {
         timer.Stop();
         (code ? std::cerr : std::cout) << message << '\n';
-        wxTheApp->GetMainLoop()->Exit(code);
-        frame_.Close();
+        finish_workbench_verification(frame_, code);
     }
 
     void run(const wxString& prompt, Phase next) {
@@ -295,7 +474,7 @@ private:
         wxCommandEvent changed(wxEVT_CHOICE, provider->GetId());
         changed.SetEventObject(provider);
         provider->GetEventHandler()->ProcessEvent(changed);
-        run(wxString::FromUTF8("complete: \"café\""), Phase::complete);
+        run(wxString::FromUTF8("complete: \"caf\xC3\xA9\""), Phase::complete);
     }
 
     void verify_complete() {
@@ -305,7 +484,7 @@ private:
         if (!expect(field && field->IsEnabled() && generate_->IsEnabled() && !cancel_->IsEnabled()
                     && inspection && !inspection->components.empty()
                     && find_item(*tree_, tree_->GetRootItem(), "Input  finishedField").IsOk()
-                    && source_->GetValue().Contains(wxString::FromUTF8("Café ready"))
+                    && source_->GetValue().Contains(wxString::FromUTF8("Caf\xC3\xA9 ready"))
                     && !source_->GetValue().Contains("response.output_text"),
                     "The completed response lost text or did not finish as an interactive native preview")) return;
         run("truncated", Phase::interrupted);
@@ -316,7 +495,27 @@ private:
         const auto* field = named<wxTextCtrl>(frame_, "openui:unfinished");
         if (!expect(field && !field->IsEnabled() && !cancel_->IsEnabled() && generate_->IsEnabled(),
                     "A disconnected stream was accepted as a complete response")) return;
-        finish(0, "Live Workbench streamed native controls, cancelled and returned to offline, and rejected an interrupted response.");
+        run("switch", Phase::switching);
+    }
+
+    void switch_to_local() {
+        if (!status("Streaming from OpenRouter") || !source_->GetValue().Contains("switchField = Input")) return;
+        auto* editor = named<wxTextCtrl>(frame_, "local-source-editor");
+        auto* local_run = named<wxButton>(frame_, "local-run");
+        if (!expect(editor && local_run && cancel_->IsEnabled(), "Local Run was unavailable during live generation.")) return;
+        session_ = renderer_->inspection()->session;
+        editor->SetValue("root = TextContent(\"Local after live\")");
+        press(*local_run);
+        phase_ = Phase::local;
+    }
+
+    void verify_local_isolated() {
+        if (!generate_->IsEnabled()) return;
+        if (!expect(status("Local source") && status("Complete") && !cancel_->IsEnabled()
+                    && renderer_->inspection()->session != session_ && source_->GetValue().Contains("Local after live")
+                    && !source_->GetValue().Contains("switchField"),
+                    "Starting a local draft did not cancel and isolate the active provider stream.")) return;
+        finish(0, "Live Workbench streamed native controls, cancelled and returned to offline, rejected an interrupted response, and switched safely to local source.");
     }
 
     wxFrame& frame_;
@@ -357,8 +556,7 @@ void verify_openrouter_workbench(wxFrame& frame) {
         const auto finish = [&frame, &state](int code, const char* message) {
             state->timer.Stop();
             (code ? std::cerr : std::cout) << message << '\n';
-            wxTheApp->GetMainLoop()->Exit(code);
-            frame.Close();
+            finish_workbench_verification(frame, code);
         };
         const auto status = frame.GetStatusBar()->GetStatusText();
         if (Clock::now() >= state->deadline) {

@@ -1,4 +1,5 @@
 #include "openui/wx/renderer_panel.hpp"
+#include "openui/wx/utf8_stream.hpp"
 
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
 #include "responses_provider.hpp"
@@ -12,6 +13,7 @@
 #include <wx/notebook.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
+#include <wx/spinctrl.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
@@ -19,16 +21,29 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #ifdef OPENUIWX_WORKBENCH_VERIFY
 void verify_workbench(wxFrame& frame);
+void verify_local_workbench(wxFrame& frame);
+
+namespace {
+std::optional<int> verification_result;
+}
+
+void finish_workbench_verification(wxFrame& frame, int code) {
+    verification_result = code;
+    frame.Close();
+}
 #endif
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
 void verify_live_workbench(wxFrame& frame);
@@ -41,6 +56,15 @@ using openui::wx::ComponentInspection;
 using openui::wx::RendererPanel;
 using openui::wx::SessionId;
 using openui::wx::UpdateResult;
+using openui::wx::Utf8Stream;
+
+constexpr std::size_t source_byte_limit = 1024 * 1024;
+constexpr int local_chunk_interval = 120;
+constexpr int max_chunk_bytes = 65536;
+
+enum class Mode { replay, local, live };
+enum class Playback { ready, complete, cancelled, failed };
+
 
 constexpr std::array<std::string_view, 4> chunks{
     R"(root = Stack([heading, banner, report, chart])
@@ -140,7 +164,7 @@ class Workbench final : public wxFrame {
 public:
     explicit Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
         : wxFrame(nullptr, wxID_ANY, "OpenUI WX Workbench"), playback_(this), inspector_timer_(this),
-          chunk_interval_(chunk_interval) {
+          replay_interval_(chunk_interval) {
         SetSize(FromDIP(wxSize(1050, 740)));
         SetMinClientSize(FromDIP(wxSize(720, 510)));
         CreateStatusBar();
@@ -160,6 +184,9 @@ public:
         auto* restart = new wxButton(surface, wxID_ANY, "Restart replay", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-restart");
         controls->Add(play_, 0, wxRIGHT, FromDIP(6));
         controls->Add(step_, 0, wxRIGHT, FromDIP(6));
+        stop_ = new wxButton(surface, wxID_ANY, "Stop local stream", wxDefaultPosition, wxDefaultSize,
+                             0, wxDefaultValidator, "local-stop");
+        controls->Add(stop_, 0, wxRIGHT, FromDIP(6));
         controls->Add(restart);
         layout->Add(controls, 0, wxEXPAND | wxALL, FromDIP(10));
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
@@ -172,7 +199,9 @@ public:
         auto* preview = new wxPanel(splitter);
         auto* preview_layout = new wxBoxSizer(wxVERTICAL);
         preview_layout->Add(new wxStaticText(preview, wxID_ANY, "Native preview"), 0, wxALL, FromDIP(8));
-        renderer_ = new RendererPanel(preview, {}, openui::wx::InspectionMode::enabled);
+        openui::wx::RendererOptions options;
+        options.source_byte_limit = source_byte_limit;
+        renderer_ = new RendererPanel(preview, options, openui::wx::InspectionMode::enabled);
         renderer_->SetName("native-preview");
         preview_layout->Add(renderer_, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
         preview->SetSizer(preview_layout);
@@ -184,6 +213,7 @@ public:
         auto* tabs = new wxNotebook(splitter, wxID_ANY);
         tabs->SetName("inspectors");
         make_inspectors(*tabs);
+        make_local_editor(*tabs);
         splitter->SplitVertically(preview, tabs, FromDIP(530));
         layout->Add(splitter, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
         surface->SetSizer(layout);
@@ -193,8 +223,11 @@ public:
 
         play_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { toggle_playback(); });
         step_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { advance(); });
+        stop_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { stop_local(); });
         restart->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { restart_replay(false); });
-        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { advance(); }, playback_.GetId());
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+            if (playback_.IsRunning()) advance();
+        }, playback_.GetId());
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
             poll_generation();
@@ -204,30 +237,107 @@ public:
     }
 
     void restart_replay(bool autoplay) {
-#ifdef OPENUIWX_WORKBENCH_RESPONSES
-        cancel_generation();
-        live_mode_ = false;
-#endif
-        mode_->SetLabel("Offline replay");
-        playback_.Stop();
-        next_chunk_ = 0;
-        received_.clear();
-        finished_ = false;
-        failed_ = false;
-        session_ = renderer_->begin_stream();
+        begin_preview(Mode::replay);
         if (session_) {
             advance();
-            if (autoplay && !failed_ && !finished_) playback_.Start(chunk_interval_);
-        } else {
-            failed_ = true;
+            if (autoplay && playback_state_ == Playback::ready) playback_.Start(replay_interval_);
         }
-        update_status();
-        show_source();
-        refresh_inspectors();
+        update_playback_status();
         inspector_timer_.Start(125);
     }
 
 private:
+    void begin_preview(Mode mode) {
+        playback_.Stop();
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
+        if (mode != Mode::live) cancel_generation();
+#endif
+        current_mode_ = mode;
+        mode_->SetLabel(mode == Mode::replay ? "Offline replay" : mode == Mode::local ? "Local source" : "Live generation");
+        local_source_.clear();
+        next_chunk_ = 0;
+        received_.emplace(source_byte_limit);
+        session_ = renderer_->begin_stream();
+        playback_state_ = session_ ? Playback::ready : Playback::failed;
+        show_source();
+        refresh_inspectors();
+    }
+
+    void make_local_editor(wxNotebook& tabs) {
+        auto* page = new wxPanel(&tabs);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        editor_ = new wxTextCtrl(page, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                 wxTE_MULTILINE | wxTE_DONTWRAP, wxDefaultValidator, "local-source-editor");
+        auto font = editor_->GetFont();
+        font.SetFamily(wxFONTFAMILY_TELETYPE);
+        editor_->SetFont(font);
+        wxString example;
+        for (const auto part : chunks) example += display(part);
+        editor_->ChangeValue(example);
+        editor_->SetInsertionPoint(0);
+        layout->Add(editor_, 1, wxEXPAND | wxALL, FromDIP(6));
+
+        auto* controls = new wxBoxSizer(wxHORIZONTAL);
+        auto* run = new wxButton(page, wxID_ANY, "Run", wxDefaultPosition, wxDefaultSize,
+                                 0, wxDefaultValidator, "local-run");
+        auto* stream = new wxButton(page, wxID_ANY, "Stream", wxDefaultPosition, wxDefaultSize,
+                                    0, wxDefaultValidator, "local-stream");
+        chunk_bytes_ = new wxSpinCtrl(page, wxID_ANY, {}, wxDefaultPosition, FromDIP(wxSize(80, -1)),
+                                      wxSP_ARROW_KEYS, 1, max_chunk_bytes, 128, "local-chunk-bytes");
+        controls->Add(run, 0, wxRIGHT, FromDIP(6));
+        controls->Add(stream);
+        layout->Add(controls, 0, wxLEFT | wxBOTTOM, FromDIP(6));
+        auto* size = new wxBoxSizer(wxHORIZONTAL);
+        size->Add(new wxStaticText(page, wxID_ANY, "Bytes per chunk"), 0,
+                  wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
+        size->Add(chunk_bytes_, 0, wxALIGN_CENTER_VERTICAL);
+        layout->Add(size, 0, wxLEFT | wxBOTTOM, FromDIP(6));
+        page->SetSizer(layout);
+        tabs.AddPage(page, "Local Source");
+        run->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { run_local(false); });
+        stream->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { run_local(true); });
+    }
+
+    void run_local(bool stream) {
+        auto draft = editor_->GetValue().utf8_string();
+        if (draft.size() > source_byte_limit) {
+            SetStatusText("Local source exceeds the 1 MiB limit.");
+            return;
+        }
+        if (draft.find('\0') != std::string::npos) {
+            SetStatusText("Local source contains a NUL character.");
+            return;
+        }
+
+        begin_preview(Mode::local);
+        if (session_) {
+            if (stream) {
+                local_chunk_bytes_ = static_cast<std::size_t>(std::clamp(chunk_bytes_->GetValue(), 1, max_chunk_bytes));
+                local_source_ = std::move(draft);
+                advance();
+                if (playback_state_ == Playback::ready) playback_.Start(local_chunk_interval);
+            } else {
+                if (renderer_->replace_document(session_, draft) == UpdateResult::applied) {
+                    received_->append(draft);
+                    show_source();
+                    playback_state_ = Playback::complete;
+                } else {
+                    playback_state_ = Playback::failed;
+                }
+                refresh_inspectors();
+            }
+        }
+        update_playback_status();
+    }
+
+    void stop_local() {
+        if (current_mode_ != Mode::local || playback_state_ != Playback::ready || !session_) return;
+        playback_.Stop();
+        playback_state_ = renderer_->cancel_stream(session_) == UpdateResult::applied ? Playback::cancelled : Playback::failed;
+        update_playback_status();
+        refresh_inspectors();
+    }
+
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
     void add_generation_controls(wxPanel& surface, wxBoxSizer& layout) {
         auto* row = new wxBoxSizer(wxHORIZONTAL);
@@ -298,17 +408,10 @@ private:
             return;
         }
 
-        playback_.Stop();
-        live_mode_ = true;
+        begin_preview(Mode::live);
         active_provider_ = settings.name;
-        mode_->SetLabel("Live generation");
-        play_->Enable(false);
-        step_->Enable(false);
-        received_.clear();
-        session_ = renderer_->begin_stream();
         live_session_ = session_;
-        show_source();
-        refresh_inspectors();
+        update_playback_controls();
         if (live_session_) {
             set_live_status("Waiting for " + display(active_provider_));
         } else {
@@ -334,7 +437,7 @@ private:
         }
 
         if (!batch.text.empty()) {
-            const bool first_chunk = received_.empty();
+            const bool first_chunk = received_->source().empty();
             if (!append_source(batch.text)) {
                 provider_.cancel();
                 live_session_ = 0;
@@ -398,57 +501,80 @@ private:
         tabs.AddPage(state_page, "State");
     }
 
+    bool can_advance() const {
+        return current_mode_ != Mode::live && session_ && playback_state_ == Playback::ready;
+    }
+
+    std::size_t chunk_count() const {
+        if (current_mode_ == Mode::replay) return chunks.size();
+        return (local_source_.size() + local_chunk_bytes_ - 1) / local_chunk_bytes_;
+    }
+
+    std::string_view current_chunk() const {
+        if (current_mode_ == Mode::replay) return chunks[next_chunk_];
+        return std::string_view(local_source_).substr(next_chunk_ * local_chunk_bytes_, local_chunk_bytes_);
+    }
+
     void toggle_playback() {
-#ifdef OPENUIWX_WORKBENCH_RESPONSES
-        if (live_mode_) return;
-#endif
-        if (finished_ || failed_) return;
+        if (!can_advance()) return;
         if (playback_.IsRunning()) playback_.Stop();
-        else playback_.Start(chunk_interval_);
-        update_status();
+        else playback_.Start(current_mode_ == Mode::replay ? replay_interval_ : local_chunk_interval);
+        update_playback_status();
     }
 
     void advance() {
-#ifdef OPENUIWX_WORKBENCH_RESPONSES
-        if (live_mode_) return;
-#endif
-        if (finished_ || failed_ || !session_) return;
-        const auto chunk = chunks[next_chunk_];
-        if (append_source(chunk)) {
-            ++next_chunk_;
-            if (next_chunk_ == chunks.size()) {
-                finished_ = renderer_->finish_stream(session_) == UpdateResult::applied;
-                failed_ = !finished_;
-            }
-        } else {
-            failed_ = true;
+        if (!can_advance()) return;
+        const auto total = chunk_count();
+        if (next_chunk_ < total) {
+            if (append_source(current_chunk())) ++next_chunk_;
+            else playback_state_ = Playback::failed;
         }
-        if (finished_ || failed_) playback_.Stop();
-        update_status();
+        if (playback_state_ == Playback::ready && next_chunk_ == total) {
+            playback_state_ = renderer_->finish_stream(session_) == UpdateResult::applied
+                ? Playback::complete : Playback::failed;
+        }
+        if (playback_state_ != Playback::ready) playback_.Stop();
+        update_playback_status();
         refresh_inspectors();
     }
 
     bool append_source(std::string_view chunk) {
         if (renderer_->append_chunk(session_, chunk) != UpdateResult::applied) return false;
-        received_.append(chunk);
+        received_->append(chunk);
         show_source();
         return true;
     }
 
-    void update_status() {
+    void update_playback_controls() {
         const bool playing = playback_.IsRunning();
         play_->SetLabel(playing ? "Pause" : "Play");
-        const bool can_advance = session_ && !finished_ && !failed_;
-        play_->Enable(can_advance);
-        step_->Enable(can_advance && !playing);
-        const auto status = failed_ ? "Failed" : finished_ ? "Complete" : playing ? "Playing" : "Paused";
-        const auto progress = wxString::Format("%zu/%zu chunks", next_chunk_, chunks.size());
-        SetStatusText(display("Offline replay · ") + wxString::FromAscii(status) + display(" · ") + progress);
+        play_->Enable(can_advance());
+        step_->Enable(can_advance() && !playing);
+        stop_->Enable(can_advance() && current_mode_ == Mode::local);
+    }
+
+    void update_playback_status() {
+        update_playback_controls();
+        wxString status;
+        switch (playback_state_) {
+        case Playback::ready: status = playback_.IsRunning() ? "Playing" : "Paused"; break;
+        case Playback::complete:
+            status = current_mode_ == Mode::local && !renderer_->diagnostics().empty()
+                ? "Complete with diagnostics" : "Complete";
+            break;
+        case Playback::cancelled: status = "Stopped"; break;
+        case Playback::failed: status = "Failed"; break;
+        }
+        wxString message = mode_->GetLabel() + display(" · ") + status;
+        if (const auto total = chunk_count()) {
+            message += display(" · ") + wxString::Format("%zu/%zu chunks", next_chunk_, total);
+        }
+        SetStatusText(message);
     }
 
     void show_source() {
         std::ostringstream numbered;
-        std::istringstream source(received_);
+        std::istringstream source(std::string(received_->source()));
         std::string line;
         for (std::size_t index = 1; std::getline(source, line); ++index) {
             numbered << index << "  " << line << '\n';
@@ -546,12 +672,14 @@ private:
     std::string_view active_provider_;
     SessionId live_session_ = 0;
     unsigned test_port_ = 0;
-    bool live_mode_ = false;
 #endif
     RendererPanel* renderer_ = nullptr;
     wxStaticText* mode_ = nullptr;
     wxButton* play_ = nullptr;
     wxButton* step_ = nullptr;
+    wxButton* stop_ = nullptr;
+    wxTextCtrl* editor_ = nullptr;
+    wxSpinCtrl* chunk_bytes_ = nullptr;
     wxTextCtrl* source_ = nullptr;
     wxTextCtrl* diagnostics_ = nullptr;
     wxTreeCtrl* tree_ = nullptr;
@@ -559,14 +687,16 @@ private:
     wxTextCtrl* state_ = nullptr;
     wxTimer playback_;
     wxTimer inspector_timer_;
-    int chunk_interval_;
+    const int replay_interval_;
     SessionId session_ = 0;
     SessionId inspected_session_ = 0;
     std::uint64_t inspected_revision_ = 0;
     std::size_t next_chunk_ = 0;
-    bool finished_ = false;
-    bool failed_ = false;
-    std::string received_;
+    Mode current_mode_ = Mode::replay;
+    Playback playback_state_ = Playback::failed;
+    std::size_t local_chunk_bytes_ = 1;
+    std::string local_source_;
+    std::optional<Utf8Stream> received_;
     std::vector<ComponentInspection> tree_components_;
     std::vector<wxTreeItemId> tree_items_;
 };
@@ -578,8 +708,10 @@ public:
     bool OnInit() override {
 #ifdef OPENUIWX_WORKBENCH_VERIFY
         const bool verify = argc == 2 && wxString(argv[1]) == "--verify";
+        const bool verify_local = argc == 2 && wxString(argv[1]) == "--verify-local";
 #else
         bool verify = false;
+        bool verify_local = false;
 #endif
         unsigned port = 0;
         bool verify_openrouter = false;
@@ -591,12 +723,16 @@ public:
             port = static_cast<unsigned>(parsed);
         }
 #endif
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+        if (verify || verify_local || port || verify_openrouter) verification_result = 1;
+#endif
         auto* frame = new Workbench(verify ? 450 : 3000, port);
         frame->Show();
-        frame->CallAfter([frame, verify, port, verify_openrouter] {
-            frame->restart_replay(!verify && !port && !verify_openrouter);
+        frame->CallAfter([frame, verify, verify_local, port, verify_openrouter] {
+            frame->restart_replay(!verify && !verify_local && !port && !verify_openrouter);
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify) verify_workbench(*frame);
+            if (verify_local) verify_local_workbench(*frame);
 #endif
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
             if (port) verify_live_workbench(*frame);
@@ -605,6 +741,13 @@ public:
         });
         return true;
     }
+
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+    int OnRun() override {
+        const auto result = wxApp::OnRun();
+        return verification_result.value_or(result);
+    }
+#endif
 };
 
 wxIMPLEMENT_APP(WorkbenchApp);

@@ -27,14 +27,15 @@ class ResponsesHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.end_headers()
-            if prompt == "cancel":
-                self.delta('root = Stack([partial])\npartial = Input("name", "Partial", "text")\n')
+            if prompt in self.server.disconnected:
+                field = "partial" if prompt == "cancel" else "switchField"
+                self.delta(f'root = Stack([{field}])\n{field} = Input("name", "Partial", "text")\n')
                 self.connection.settimeout(8)
                 try:
                     if self.connection.recv(1) == b"":
-                        self.server.disconnected.set()
+                        self.server.disconnected[prompt].set()
                 except ConnectionResetError:
-                    self.server.disconnected.set()
+                    self.server.disconnected[prompt].set()
             elif prompt == 'complete: "café"':
                 self.delta('root = Stack([finishedField, heading])\nfinishedField = Input("name", "Ready", "text")\n')
                 self.delta('heading = InlineHeader("Café ready")\n')
@@ -66,13 +67,14 @@ def main(executable):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), ResponsesHandler) as server:
         server.requests = []
         server.errors = []
-        server.disconnected = threading.Event()
+        server.disconnected = {prompt: threading.Event() for prompt in ("cancel", "switch")}
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
             subprocess.run([executable, "--verify-live", str(server.server_port)], check=True, timeout=20)
-            assert server.requests == ["cancel", 'complete: "café"', "truncated"]
-            assert server.disconnected.wait(2), "Cancellation did not close the live HTTP connection"
+            assert server.requests == ["cancel", 'complete: "café"', "truncated", "switch"]
+            for prompt, disconnected in server.disconnected.items():
+                assert disconnected.wait(2), f"{prompt} did not close the live HTTP connection"
             assert not server.errors, server.errors
         except subprocess.SubprocessError:
             print(f"Fixture requests: {server.requests!r}; errors: {server.errors!r}", file=sys.stderr)
