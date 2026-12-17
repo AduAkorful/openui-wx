@@ -21,6 +21,36 @@ target_link_libraries(_openui_wx PRIVATE OpenUIWX::Renderer ${CMAKE_DL_LIBS})
 set_target_properties(_openui_wx PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 configure_file(openui_wx.py openui_wx.py COPYONLY)
 
+if(SKBUILD)
+    if(NOT OpenUIWX_VERSION VERSION_EQUAL SKBUILD_PROJECT_VERSION)
+        message(FATAL_ERROR "The SDK and Python package must have the same release version.")
+    endif()
+    set(OPENUIWX_WHEEL_NOTICES "" CACHE PATH "Complete licenses directory from the packaged Linux SDK")
+    if(NOT EXISTS "${OPENUIWX_WHEEL_NOTICES}/rust-dependencies.json" OR
+       NOT EXISTS "${OPENUIWX_WHEEL_NOTICES}/rust/COPYRIGHT-library.html" OR
+       NOT EXISTS "${OPENUIWX_WHEEL_NOTICES}/wxWidgets/copyright")
+        message(FATAL_ERROR "Set OPENUIWX_WHEEL_NOTICES to the licenses directory from the packaged Linux SDK.")
+    endif()
+
+    set_target_properties(_openui_wx PROPERTIES INSTALL_RPATH "$ORIGIN/openui_wx.libs")
+    install(TARGETS _openui_wx LIBRARY DESTINATION .)
+    install(FILES openui_wx.py DESTINATION .)
+    # Install the actual shared library under its SONAME, with no dependency on
+    # symlinks or the original SDK prefix after wheel installation.
+    install(FILES "$<TARGET_FILE:OpenUIWX::Renderer>" DESTINATION openui_wx.libs
+        RENAME "$<TARGET_SONAME_FILE_NAME:OpenUIWX::Renderer>")
+    install(DIRECTORY "${OPENUIWX_WHEEL_NOTICES}/" DESTINATION openui_wx.libs/licenses)
+
+    set(examples "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/wxpython")
+    install(FILES
+        "${examples}/__init__.py" "${examples}/report.py"
+        "${examples}/stations.py" "${examples}/stations.csv" "${examples}/station-report.openui"
+        "${examples}/notes.py" "${examples}/verify_queries.py" "${examples}/verify_mutations.py"
+        verify_abi.py "${examples}/../../apps/workbench/fixtures/quarterly-report.openui"
+        DESTINATION openui_wx_examples)
+endif()
+
+
 include(CTest)
 if(BUILD_TESTING)
     add_test(NAME installed_sdk.wxpython_embedding

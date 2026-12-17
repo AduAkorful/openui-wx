@@ -8,9 +8,13 @@ import traceback
 
 import wx
 
-sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+if len(sys.argv) > 1:
+    sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
 
-from notes import NoteFrame, NoteStore
+if __package__:
+    from .notes import NoteFrame, NoteStore
+else:
+    from notes import NoteFrame, NoteStore
 from openui_wx import MutationProvider, RendererPanel
 
 

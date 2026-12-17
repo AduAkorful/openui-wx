@@ -14,7 +14,9 @@ import weakref
 import wx
 
 
-REPORT = Path(__file__).resolve().parents[2] / "apps/workbench/fixtures/quarterly-report.openui"
+REPORT = Path(__file__).resolve().with_name("quarterly-report.openui")
+if not REPORT.is_file():
+    REPORT = Path(__file__).resolve().parents[2] / "apps/workbench/fixtures/quarterly-report.openui"
 
 
 def report_chunks() -> tuple[bytes, ...]:

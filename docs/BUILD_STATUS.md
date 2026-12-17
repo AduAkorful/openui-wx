@@ -123,6 +123,10 @@ The clean desktop verification command builds and installs the C++ SDK, then tes
 
 Built the Linux x86-64 SDK and standalone offline Workbench archive on Ubuntu 26.04.1 with Clang 21 and wxGTK 3.2.9. A fresh filesystem and network namespace verified the SHA-256 sidecar, unpacked into a path containing spaces, resolved the SDK through its relocated CMake package, and built the two included C++ examples. All three example tests passed. The unpacked Workbench replayed the bundled trace without IPv4 or IPv6 socket calls and preserved the focused edit during the interactive report stream. The archive includes the Cargo lock file, notices for 54 Rust dependencies, Rust standard-library notices, and the matched wxGTK package's license text. The system libraries are installed separately. [Linux archive guide](LINUX_PACKAGE.md)
 
+## M8 Linux wxPython wheel
+
+The CPython 3.14 Linux x86-64 wheel was built against the packaged SDK with scikit-build-core 0.11.6 and contains its byte-identical renderer, offline examples, and dependency notices. Installation used pip without an index inside a fresh virtual environment and network namespace on Ubuntu 26.04.1 with system wxPython 4.2.4 and wxGTK 3.2.9. All five installed-wheel checks passed, including report updates and teardown, queries and destroy-event handling, confirmed mutations, and ABI rejection. The offline report made no IPv4 or IPv6 connection or sendto calls. [Python wheel guide](PYTHON_PACKAGE.md)
+
 ## Open gates
 
 Remaining component coverage, direct OpenAI verification, custom widget runtime writes, Data Inspector pagination and export, Windows and macOS verification and packaging, and public release signoff are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)

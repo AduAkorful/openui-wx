@@ -1,0 +1,21 @@
+[build-system]
+requires = ["scikit-build-core==0.11.6"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "openui-wx"
+version = "0.1.0"
+description = "Native OpenUI streaming renderer for ABI-matched Linux wxPython hosts"
+readme = "docs/PYTHON_PACKAGE.md"
+requires-python = ">=3.12"
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C++",
+]
+
+[tool.scikit-build]
+cmake.source-dir = "bindings/python"
+cmake.version = ">=3.27"
+cmake.define.BUILD_TESTING = "OFF"
+wheel.packages = []

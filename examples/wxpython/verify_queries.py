@@ -9,10 +9,14 @@ import traceback
 import wx
 import wx.dataview
 
-sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+if len(sys.argv) > 1 and not sys.argv[1].startswith("--"):
+    sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
 
 from openui_wx import RendererPanel
-from stations import SensorFrame, load_readings, station_readings
+if __package__:
+    from .stations import SensorFrame, load_readings, station_readings
+else:
+    from stations import SensorFrame, load_readings, station_readings
 
 
 def require(condition: bool, message: str) -> None:
@@ -199,6 +203,6 @@ class Verification:
 
 app = wx.App(False)
 app.SetExitOnFrameDelete(False)
-verification = Verification(app, "--consume-destroy" in sys.argv[2:])
+verification = Verification(app, "--consume-destroy" in sys.argv[1:])
 app.MainLoop()
 sys.exit(0 if verification.passed else 1)
