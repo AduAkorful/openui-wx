@@ -93,8 +93,8 @@ const char* stream_code(StreamStatus status) {
 
 class RendererPanel::Impl {
 public:
-    Impl(RendererPanel& panel, RendererOptions options)
-        : panel_(panel), options_(std::move(options)),
+    Impl(RendererPanel& panel, RendererOptions options, InspectionMode inspection)
+        : panel_(panel), options_(std::move(options)), inspection_mode_(inspection),
           viewport_(new wxScrolledWindow(&panel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                          wxHSCROLL | wxVSCROLL | wxTAB_TRAVERSAL)),
           layout_(new wxBoxSizer(wxVERTICAL)) {
@@ -112,6 +112,7 @@ public:
         const ApplyGuard guard(applying_);
         clear_widgets();
         diagnostics_.clear();
+        inspection_.reset();
         stream_.reset();
         runtime_.reset(detail::ouwx_runtime_new());
         active_ = false;
@@ -138,6 +139,9 @@ public:
         revision_ = 0;
         delivered_ = 0;
         active_ = true;
+        if (inspection_mode_ == InspectionMode::enabled) {
+            inspection_ = InspectionSnapshot{generation_, revision_, {}, "{}"};
+        }
         return generation_;
     }
 
@@ -245,6 +249,10 @@ public:
     }
 
     const std::vector<Diagnostic>& diagnostics() const noexcept { return diagnostics_; }
+
+    const InspectionSnapshot* inspection() const noexcept {
+        return wxIsMainThread() && inspection_ ? &*inspection_ : nullptr;
+    }
 
     void set_handler(std::function<void(const ActionEvent&)> handler) {
         if (wxIsMainThread()) {
@@ -757,6 +765,17 @@ private:
             diagnostics_.push_back({detail::copy(diagnostic.code), detail::copy(diagnostic.statement)});
         }
         ++revision_;
+        if (inspection_) {
+            std::vector<ComponentInspection> components;
+            components.reserve(views.size());
+            for (const auto& node : views) {
+                const auto parent = node.parent == no_parent ? std::nullopt : std::optional(node.parent);
+                components.push_back({parent, detail::copy(node.component), detail::copy(node.key),
+                                      detail::copy(node.statement), detail::copy(node.text)});
+            }
+            *inspection_ = {generation_, revision_, std::move(components),
+                            detail::copy(detail::ouwx_runtime_state(runtime_.get()))};
+        }
     }
 
     void edit(const std::string& key, std::string_view value) {
@@ -840,6 +859,7 @@ private:
 
     RendererPanel& panel_;
     RendererOptions options_;
+    InspectionMode inspection_mode_;
     std::chrono::steady_clock::time_point clock_start_;
     wxScrolledWindow* viewport_;
     wxBoxSizer* layout_;
@@ -849,6 +869,7 @@ private:
     std::unordered_map<std::string, Widget> widgets_;
     std::vector<std::string> order_;
     std::vector<Diagnostic> diagnostics_;
+    std::optional<InspectionSnapshot> inspection_;
     std::function<void(const ActionEvent&)> handler_;
     SessionId generation_ = 0;
     std::uint64_t revision_ = 0;
@@ -860,7 +881,10 @@ private:
 };
 
 RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options)
-    : wxPanel(parent), impl_(std::make_unique<Impl>(*this, std::move(options))) {}
+    : RendererPanel(parent, std::move(options), InspectionMode::disabled) {}
+
+RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options, InspectionMode inspection)
+    : wxPanel(parent), impl_(std::make_unique<Impl>(*this, std::move(options), inspection)) {}
 
 RendererPanel::~RendererPanel() = default;
 
@@ -902,5 +926,7 @@ void RendererPanel::set_action_handler(std::function<void(const ActionEvent&)> h
 }
 
 const std::vector<Diagnostic>& RendererPanel::diagnostics() const noexcept { return impl_->diagnostics(); }
+
+const InspectionSnapshot* RendererPanel::inspection() const noexcept { return impl_->inspection(); }
 
 } // namespace openui::wx

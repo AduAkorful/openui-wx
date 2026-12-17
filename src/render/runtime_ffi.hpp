@@ -38,6 +38,7 @@ struct NodeView {
     NodeKind kind;
     Text key;
     Text statement;
+    Text component;
     Text text;
     Text hint;
     std::uint32_t bold;
@@ -94,6 +95,7 @@ bool ouwx_runtime_select(Session* session, std::size_t index, std::size_t select
 bool ouwx_runtime_click(Session* session, std::size_t index);
 Counts ouwx_runtime_counts(const Session* session);
 NodeView ouwx_runtime_node(const Session* session, std::size_t index);
+Text ouwx_runtime_state(Session* session);
 std::size_t ouwx_runtime_columns(const Session* session, std::size_t index, std::size_t row);
 CellView ouwx_runtime_cell(const Session* session, std::size_t index, std::size_t row, std::size_t column);
 DiagnosticView ouwx_runtime_diagnostic(const Session* session, std::size_t index);

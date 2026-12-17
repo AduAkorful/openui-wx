@@ -279,6 +279,7 @@ impl Snapshot {
                 kind: CHECK,
                 key: format!("{}/toggle:{}:{name}", node.key, name.len()),
                 statement: item.statement.clone().unwrap_or_default(),
+                component: item.name.clone(),
                 text: if label.is_empty() { name.to_owned() } else { label.to_owned() },
                 hint: hint.to_owned(),
                 flags: if matches!(item.props.get("disabled"), Some(Value::Bool(true))) { DISABLED } else { 0 },

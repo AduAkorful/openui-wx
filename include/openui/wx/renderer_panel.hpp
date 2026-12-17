@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +68,23 @@ struct ToolRequest {
     bool confirmed;
 };
 
+struct ComponentInspection {
+    std::optional<std::size_t> parent; // Index into InspectionSnapshot::components.
+    std::string type;
+    std::string key;
+    std::string statement;
+    std::string display_text;
+};
+
+struct InspectionSnapshot {
+    SessionId session;
+    std::uint64_t revision;
+    std::vector<ComponentInspection> components;
+    std::string state_json; // Runtime store, including scoped form edits. May contain user data.
+};
+
+enum class InspectionMode { disabled, enabled };
+
 struct RendererOptions {
     std::size_t source_byte_limit = 1024 * 1024;
     std::vector<ToolPermission> allowed_tools;
@@ -78,6 +96,7 @@ struct RendererOptions {
 class OPENUIWX_RENDERER_EXPORT RendererPanel final : public wxPanel {
 public:
     explicit RendererPanel(wxWindow* parent, RendererOptions options = {});
+    RendererPanel(wxWindow* parent, RendererOptions options, InspectionMode inspection);
     ~RendererPanel() override;
 
     // Starts a fresh session. Zero indicates initialization failure.
@@ -102,6 +121,11 @@ public:
 
     void set_action_handler(std::function<void(const ActionEvent&)> handler);
     [[nodiscard]] const std::vector<Diagnostic>& diagnostics() const noexcept;
+
+    // GUI thread only. The borrowed snapshot lasts until the next update.
+    // Available after begin_stream() with inspection enabled. Cancellation
+    // and terminal errors retain the last successfully applied snapshot.
+    [[nodiscard]] const InspectionSnapshot* inspection() const noexcept;
 
 private:
     class Impl;

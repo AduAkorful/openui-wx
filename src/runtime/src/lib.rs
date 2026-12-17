@@ -56,6 +56,7 @@ pub struct NodeView {
     kind: u32,
     key: Text,
     statement: Text,
+    component: Text,
     text: Text,
     hint: Text,
     bold: u32,
@@ -104,6 +105,7 @@ struct Node {
     kind: u32,
     key: String,
     statement: String,
+    component: String,
     text: String,
     hint: String,
     bold: bool,
@@ -121,6 +123,7 @@ impl Node {
             kind: self.kind,
             key: Text::from(&self.key),
             statement: Text::from(&self.statement),
+            component: Text::from(&self.component),
             text: Text::from(&self.text),
             hint: Text::from(&self.hint),
             bold: self.bold.into(),
@@ -154,6 +157,7 @@ pub struct Session {
     source: Option<String>,
     runtime: Runtime,
     snapshot: Snapshot,
+    inspection_json: String,
     events: Vec<HostEvent>,
     tools: Tools,
     allowed_actions: HashSet<String>,
@@ -180,6 +184,7 @@ impl Session {
             source: None,
             runtime,
             snapshot: Snapshot::default(),
+            inspection_json: String::new(),
             events: Vec::new(),
             tools: Tools::default(),
             allowed_actions: HashSet::new(),
@@ -402,6 +407,7 @@ impl Snapshot {
             kind: LABEL,
             key: format!("{parent_key}/{slot}:{}:{occurrence}", element.name),
             statement: element.statement.clone().unwrap_or_default(),
+            component: element.name.clone(),
             ..Node::default()
         };
 
@@ -696,6 +702,16 @@ pub unsafe extern "C" fn ouwx_runtime_counts(session: *const Session) -> Counts 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_node(session: *const Session, index: usize) -> NodeView {
     guarded(|| Ok(unsafe { session.as_ref() }.ok_or(())?.snapshot.nodes.get(index).ok_or(())?.view()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_state(session: *mut Session) -> Text {
+    guarded(|| {
+        let session = unsafe { session.as_mut() }.ok_or(())?;
+        let state = Value::Map(session.runtime.store().snapshot()).to_json();
+        session.inspection_json = serde_json::to_string_pretty(&state).map_err(|_| ())?;
+        Ok(Text::from(&session.inspection_json))
+    })
 }
 
 #[unsafe(no_mangle)]

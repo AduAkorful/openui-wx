@@ -18,6 +18,10 @@ The panel includes single-line and multiline text input, single and multiple cho
 
 The runtime handles `@Set`, `@Reset`, `@Run` and `@ToAssistant` for the panel's Button. A host event carries its kind, session, revision, widget and statement IDs, action name, parameters, message, form name, form state and optional context. Form state and context are JSON. URL and library-defined action events require explicit host opt-in. The URL path accepts HTTP(S) requests without credentials and leaves consent and opening to the host. The adapter validates supported fields and preserves typed form values before generating an action and rejects submission when a field cannot be represented by the native adapter.
 
+## Developer inspection
+
+Pass `InspectionMode::enabled` when constructing a renderer to access its latest `inspection()` snapshot on the GUI thread. It contains the session and revision, projected components in parent-first order, and the runtime store as JSON. Stable component keys correspond to the renderer's reconciliation keys. The store can contain user-entered values, including scoped form edits, and a host controls how it displays or retains them. The Workbench displays these values in memory.
+
 ## Edits and offline tool providers
 
 Use `apply_edit(session, patch)` with a completed patch after finishing a stream or replacing a document. A compatible edit keeps its widget identity and dirty state. A malformed UTF-8 patch or an oversized result is rejected before changing the active program. Wait for pending mutations to resolve or decline them before editing.

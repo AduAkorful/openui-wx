@@ -2,6 +2,29 @@
 
 OpenUI WX is a C++20 SDK for rendering streamed OpenUI Lang in native wxWidgets applications. The renderer updates native forms, tabs, tables, and basic charts as source arrives. It evaluates reactive state and sends typed actions to the host. Completed edits preserve compatible widgets and dirty state. Allowlisted queries and confirmed mutations run through a host-owned provider.
 
+## Run the Workbench
+
+Build the Workbench with the SDK and launch the bundled offline replay.
+
+```sh
+cmake -S . -B build/dev-linux -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/dev-linux --target openuiwx_workbench --parallel
+build/dev-linux/apps/workbench/openuiwx_workbench
+```
+
+Start typing in **Name** while the sample is playing. **Pause** and **Step** let you control when each chunk arrives. **Restart** starts a fresh session and clears the current form edits. The **Source** tab shows received lines and diagnostics, **Components** shows the projected tree and stable instance IDs, and **State** shows the runtime store as you edit the form.
+
+The Workbench can also build on its own against the installed renderer.
+
+```sh
+cmake -S apps/workbench -B build/workbench -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/workbench --parallel
+build/workbench/openuiwx_workbench
+GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/workbench --output-on-failure
+```
+
+Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build.
+
 ## Build, install and run the independent host
 
 Use CMake 3.27+, a C++20 compiler, Cargo with a Rust 2024 toolchain, and wxWidgets 3.2 with the core, base, and adv modules. The example also requires wxWidgets' native UI action simulator. The verified configuration uses Linux x86-64, Clang 21, Rust 1.98, wxGTK 3.2.9 and Xvfb. Cargo resolves the locked dependencies at build time. Once cached, use `-DOPENUIWX_CARGO_OFFLINE=ON` for an offline build. The Rust adapter currently uses Cargo's development profile for every CMake configuration.

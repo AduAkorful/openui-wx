@@ -4,6 +4,7 @@ project(OpenUIWX VERSION 0.1.0 LANGUAGES CXX)
 include(CTest)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+option(OPENUIWX_BUILD_WORKBENCH "Build the native developer Workbench" ON)
 option(OPENUIWX_BUILD_RENDERER "Build the native renderer and Rust runtime adapter" ON)
 option(OPENUIWX_NATIVE_SMOKE "Build the wxWidgets display smoke test" ON)
 option(OPENUIWX_CARGO_OFFLINE "Build the locked Rust runtime without contacting the registry" OFF)
@@ -69,6 +70,10 @@ if(OPENUIWX_BUILD_RENDERER)
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/openui/wx")
     install(FILES THIRD_PARTY_NOTICES.md schemas/LICENSE-openui src/runtime/LICENSE-openui-lang
         src/runtime/LICENSE-openui-port DESTINATION "${CMAKE_INSTALL_DATADIR}/OpenUIWX/licenses")
+endif()
+
+if(OPENUIWX_BUILD_RENDERER AND OPENUIWX_BUILD_WORKBENCH)
+    add_subdirectory(apps/workbench)
 endif()
 
 set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/OpenUIWX")
