@@ -1,0 +1,19 @@
+#include <array>
+#include <string_view>
+
+namespace openui::workbench {
+
+inline constexpr std::string_view quarterly_report = R"OPENUI(@QUARTERLY_REPORT@)OPENUI";
+inline constexpr auto banner_start = quarterly_report.find("\nbanner = ") + 1;
+inline constexpr auto chart_start = quarterly_report.find("\nchart = ") + 1;
+inline constexpr auto series_start = quarterly_report.find("\nsales = ") + 1;
+static_assert(banner_start > 0 && banner_start < chart_start && chart_start < series_start);
+
+inline constexpr std::array report_chunks{
+    quarterly_report.substr(0, banner_start),
+    quarterly_report.substr(banner_start, chart_start - banner_start),
+    quarterly_report.substr(chart_start, series_start - chart_start),
+    quarterly_report.substr(series_start),
+};
+
+} // namespace openui::workbench

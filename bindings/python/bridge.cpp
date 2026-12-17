@@ -1,0 +1,263 @@
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+
+#include "openui/wx/renderer_panel.hpp"
+
+#ifndef __WXGTK__
+#error The wxPython embedding proof requires wxGTK.
+#endif
+
+#include <wxPython/sip.h>
+#include <wxPython/wxpy_api.h>
+
+#include <dlfcn.h>
+#include <memory>
+#include <new>
+#include <utility>
+
+namespace {
+
+using openui::wx::ActionEvent;
+using openui::wx::RendererPanel;
+using openui::wx::SessionId;
+using openui::wx::UpdateResult;
+using PyRef = std::unique_ptr<PyObject, decltype(&Py_DecRef)>;
+
+constexpr auto mount_capsule = "openui_wx.Mount";
+
+// wxWidgets owns the child. Only the GUI thread reads or writes these fields.
+struct Mount {
+    wxWindow* window = nullptr;
+    std::optional<ActionEvent> action;
+
+    RendererPanel& renderer() const { return *static_cast<RendererPanel*>(window); }
+};
+
+using MountRef = std::shared_ptr<Mount>;
+
+class MountLifetime final : public wxClientData {
+public:
+    explicit MountLifetime(MountRef mount) : mount_(std::move(mount)) {}
+    ~MountLifetime() override {
+        // The child owns this guard, so invalidation cannot be intercepted by
+        // a wxPython handler that consumes the window destroy event.
+        mount_->window = nullptr;
+        mount_->action.reset();
+    }
+
+private:
+    MountRef mount_;
+};
+
+template <class Function>
+PyObject* guarded(Function&& function) {
+    try {
+        return function();
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    } catch (...) {
+        PyErr_SetString(PyExc_RuntimeError, "The native OpenUI renderer raised an exception.");
+        return nullptr;
+    }
+}
+
+bool on_gui_thread() {
+    if (wxIsMainThread() && wxTheApp) return true;
+    PyErr_SetString(PyExc_RuntimeError, "An active wx.App and its GUI thread are required.");
+    return false;
+}
+
+void release_mount(PyObject* capsule) {
+    // The capsule may be finalized off the GUI thread. It owns no wxWindow.
+    delete static_cast<MountRef*>(PyCapsule_GetPointer(capsule, mount_capsule));
+}
+
+Mount* active_mount(PyObject* capsule) {
+    if (!on_gui_thread()) return nullptr;
+    const auto* handle = static_cast<MountRef*>(PyCapsule_GetPointer(capsule, mount_capsule));
+    if (!handle) return nullptr;
+    auto* mount = handle->get();
+    if (auto* panel = dynamic_cast<RendererPanel*>(mount->window); panel && !panel->IsBeingDeleted()) return mount;
+    PyErr_SetString(PyExc_RuntimeError, "The OpenUI preview has been destroyed.");
+    return nullptr;
+}
+
+PyObject* attach(PyObject*, PyObject* parent_object) {
+    if (!on_gui_thread()) return nullptr;
+    return guarded([&]() -> PyObject* {
+        void* pointer = nullptr;
+        if (!wxPyConvertWrappedPtr(parent_object, &pointer, "wxPanel") || !pointer) {
+            if (!PyErr_Occurred()) PyErr_SetString(PyExc_TypeError, "Expected a live wx.Panel.");
+            return nullptr;
+        }
+        auto& parent = *static_cast<wxPanel*>(pointer);
+        if (parent.IsBeingDeleted() || parent.GetSizer() || !parent.GetChildren().empty()) {
+            PyErr_SetString(PyExc_ValueError, "The OpenUI preview requires an empty wx.Panel.");
+            return nullptr;
+        }
+
+        auto mount = std::make_shared<Mount>();
+        auto handle = std::make_unique<MountRef>(mount);
+        PyRef capsule(PyCapsule_New(handle.get(), mount_capsule, release_mount), Py_DecRef);
+        if (!capsule) return nullptr;
+        handle.release();
+
+        auto sizer = std::make_unique<wxBoxSizer>(wxVERTICAL);
+        auto panel = std::make_unique<RendererPanel>(&parent, openui::wx::RendererOptions{},
+                                                     openui::wx::InspectionMode::enabled);
+        panel->SetClientObject(new MountLifetime(mount));
+        mount->window = panel.get();
+        panel->set_action_handler([mount](const ActionEvent& action) {
+            mount->action = action;
+        });
+        sizer->Add(panel.get(), 1, wxEXPAND);
+        parent.SetSizer(sizer.release());
+        panel.release();
+        parent.Layout();
+        return capsule.release();
+    });
+}
+
+PyObject* begin(PyObject*, PyObject* capsule) {
+    auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    return guarded([&]() -> PyObject* {
+        const auto session = mount->renderer().begin_stream();
+        if (!session) {
+            PyErr_SetString(PyExc_RuntimeError, "Could not start an OpenUI stream.");
+            return nullptr;
+        }
+        mount->action.reset();
+        return PyLong_FromUnsignedLongLong(session);
+    });
+}
+
+PyObject* append(PyObject*, PyObject* args) {
+    PyObject* capsule;
+    PyObject* token;
+    const char* bytes;
+    Py_ssize_t size;
+    if (!PyArg_ParseTuple(args, "OOy#", &capsule, &token, &bytes, &size)) return nullptr;
+    const auto session = PyLong_AsUnsignedLongLong(token);
+    if (PyErr_Occurred()) return nullptr;
+    auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    return guarded([&] {
+        const auto result = mount->renderer().append_chunk(session, {bytes, static_cast<std::size_t>(size)});
+        return PyLong_FromLong(static_cast<long>(result));
+    });
+}
+
+template <UpdateResult (RendererPanel::*operation)(SessionId)>
+PyObject* end_stream(PyObject*, PyObject* args) {
+    PyObject* capsule;
+    PyObject* token;
+    if (!PyArg_ParseTuple(args, "OO", &capsule, &token)) return nullptr;
+    const auto session = PyLong_AsUnsignedLongLong(token);
+    if (PyErr_Occurred()) return nullptr;
+    auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    return guarded([&] {
+        return PyLong_FromLong(static_cast<long>((mount->renderer().*operation)(session)));
+    });
+}
+
+PyObject* state_json(PyObject*, PyObject* capsule) {
+    const auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    const auto* snapshot = mount->renderer().inspection();
+    if (!snapshot) Py_RETURN_NONE;
+    const auto& json = snapshot->state_json;
+    return PyUnicode_DecodeUTF8(json.data(), static_cast<Py_ssize_t>(json.size()), "strict");
+}
+
+PyObject* take_action(PyObject*, PyObject* capsule) {
+    auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    if (!mount->action) Py_RETURN_NONE;
+    const auto& action = *mount->action;
+    auto* result = Py_BuildValue("{s:K,s:s#,s:s#,s:s#,s:s#}",
+        "session", static_cast<unsigned long long>(action.session),
+        "statement", action.statement.data(), static_cast<Py_ssize_t>(action.statement.size()),
+        "message", action.message.data(), static_cast<Py_ssize_t>(action.message.size()),
+        "form_name", action.form_name.data(), static_cast<Py_ssize_t>(action.form_name.size()),
+        "form_json", action.form_json.data(), static_cast<Py_ssize_t>(action.form_json.size()));
+    if (result) mount->action.reset();
+    return result;
+}
+
+using Library = std::unique_ptr<void, decltype(&dlclose)>;
+
+Library loaded_library(const char* filename) {
+    return Library(dlopen(filename, RTLD_NOW | RTLD_NOLOAD), dlclose);
+}
+
+Library library_containing(const void* address) {
+    Dl_info info{};
+    if (address && dladdr(address, &info) != 0) return loaded_library(info.dli_fname);
+    return Library(nullptr, dlclose);
+}
+
+bool same_symbol(const Library& phoenix, const Library& bridge, const Library& renderer, const char* symbol) {
+    const auto* address = dlsym(phoenix.get(), symbol);
+    return address && address == dlsym(bridge.get(), symbol) && address == dlsym(renderer.get(), symbol);
+}
+
+int verify_wx_build(PyObject*) {
+    PyRef wx(PyImport_ImportModule("wx"), Py_DecRef);
+    if (!wx) return -1;
+    PyRef version(PyObject_GetAttrString(wx.get(), "wxWidgets_version"), Py_DecRef);
+    if (!version) return -1;
+    if (!PyUnicode_Check(version.get()) ||
+        PyUnicode_CompareWithASCIIString(version.get(), "wxWidgets " wxVERSION_NUM_DOT_STRING) != 0) {
+        PyErr_SetString(PyExc_ImportError, "wxPython must use the wxWidgets version used to build OpenUI.");
+        return -1;
+    }
+    PyRef core(PyImport_ImportModule("wx._core"), Py_DecRef);
+    if (!core) return -1;
+    PyRef path(PyModule_GetFilenameObject(core.get()), Py_DecRef);
+    if (!path) return -1;
+    const char* filename = PyUnicode_AsUTF8(path.get());
+    if (!filename) return -1;
+    const auto phoenix = loaded_library(filename);
+    const auto bridge = library_containing(reinterpret_cast<const void*>(&verify_wx_build));
+    const auto renderer = bridge ?
+        library_containing(dlsym(bridge.get(), "_ZN6openui2wx13RendererPanel12begin_streamEv")) :
+        Library(nullptr, dlclose);
+    // Check a wxGTK core dependency symbol and the wxBase app singleton
+    // against the three ELF dependency trees before converting a wx object.
+    if (!phoenix || !bridge || !renderer ||
+        !same_symbol(phoenix, bridge, renderer, "_ZN12wxWindowBase9FindFocusEv") ||
+        !same_symbol(phoenix, bridge, renderer, "_ZN16wxAppConsoleBase14ms_appInstanceE")) {
+        PyErr_SetString(PyExc_ImportError, "wxPython and OpenUI must load the same shared wxGTK core and base libraries.");
+        return -1;
+    }
+    return wxPyGetAPIPtr() ? 0 : -1;
+}
+
+PyMethodDef methods[] = {
+    {"attach", attach, METH_O, nullptr},
+    {"begin", begin, METH_O, nullptr},
+    {"append", append, METH_VARARGS, nullptr},
+    {"finish", end_stream<&RendererPanel::finish_stream>, METH_VARARGS, nullptr},
+    {"cancel", end_stream<&RendererPanel::cancel_stream>, METH_VARARGS, nullptr},
+    {"state_json", state_json, METH_O, nullptr},
+    {"take_action", take_action, METH_O, nullptr},
+    {nullptr, nullptr, 0, nullptr},
+};
+
+PyModuleDef_Slot slots[] = {
+    {Py_mod_exec, reinterpret_cast<void*>(verify_wx_build)},
+    {Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
+    {0, nullptr},
+};
+
+PyModuleDef module = {
+    PyModuleDef_HEAD_INIT, "_openui_wx", nullptr, 0, methods, slots, nullptr, nullptr, nullptr,
+};
+
+} // namespace
+
+PyMODINIT_FUNC PyInit__openui_wx() {
+    return PyModuleDef_Init(&module);
+}

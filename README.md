@@ -94,6 +94,19 @@ With `BUILD_TESTING=ON` in the independent host, run `build/minimal/openuiwx_cat
 
 Run `GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/minimal --output-on-failure` for the automated verification. On an X11 desktop, use `ctest --test-dir build/minimal --output-on-failure` to test on the active display. The automated test uses native keyboard and mouse input, so an isolated Xvfb display is preferable.
 
+## Run the wxPython embedding proof
+
+Build against the installed SDK from the previous section. Use a matching distro wxPython and wxGTK development build. The verified setup uses Ubuntu 26.04.1 x86-64, CPython 3.14.4, Phoenix 4.2.4, and wxGTK 3.2.9. On Ubuntu, the additional packages are `python3-dev` and `python3-wxgtk4.0`.
+
+```sh
+cmake -S bindings/python -B build/wxpython -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/wxpython --parallel
+python3 examples/wxpython/report.py --binding-dir build/wxpython
+GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/wxpython --output-on-failure
+```
+
+Type in the name field and press **F6** to deliver the banner while the field has focus. Keep stepping until the chart appears, then submit the form to see its action in the host. The example uses the same report source and installed C++ renderer as the Workbench. The offline demo needs no provider credentials. [Embedding decision and verified scope](docs/adr/0002-wxpython-embedding.md)
+
 ## Run the Data Inspector
 
 The independent Data Inspector host demonstrates two registered wxWidgets controls and an offline, read-only sensor query. Load the bundled dataset or open a CSV with the header `station,temperature,humidity` and rows for North or South stations. The station filter drives the custom summary and humidity gauge. **View → Compare stations** adds a computed table and chart.

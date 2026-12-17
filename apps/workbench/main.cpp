@@ -1,6 +1,7 @@
 #include "openui/wx/renderer_panel.hpp"
 #include "openui/wx/utf8_stream.hpp"
 #include "source_trace.hpp"
+#include "report_fixture.hpp"
 
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
 #include "responses_provider.hpp"
@@ -96,21 +97,7 @@ enum class Mode { replay, local, live, trace };
 enum class Playback { ready, complete, cancelled, failed };
 
 
-constexpr std::array<std::string_view, 4> chunks{
-    R"(root = Stack([heading, banner, report, chart])
-heading = InlineHeader("Quarterly report", "Keep editing the name while the remaining chunks arrive.")
-report = Form("report", Buttons([send]), [nameControl])
-nameControl = FormControl("Name", nameField)
-nameField = Input("name", "Type a name", "text", {required: true})
-send = Button("Submit report", @ToAssistant("Report submitted"))
-)",
-    R"(banner = Callout("info", "Summary ready", "This component arrived above the form.")
-)",
-    R"(chart = BarChart(["Jan", "Feb", "Mar"], [sales], "grouped", "Month", "Orders", 160)
-)",
-    R"(sales = Series("Orders", [14, 22, 18])
-)",
-};
+constexpr auto& chunks = openui::workbench::report_chunks;
 
 wxString display(std::string_view text) {
     return text.empty() ? wxString{} : wxString::FromUTF8(text.data(), text.size());

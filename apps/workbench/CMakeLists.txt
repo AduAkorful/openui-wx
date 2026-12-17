@@ -6,7 +6,13 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     include(CTest)
 endif()
 
+set(quarterly_report "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/quarterly-report.openui")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${quarterly_report}")
+file(READ "${quarterly_report}" QUARTERLY_REPORT)
+configure_file(report_fixture.hpp.in report_fixture.hpp @ONLY)
+
 add_executable(openuiwx_workbench WIN32 MACOSX_BUNDLE main.cpp source_trace.cpp)
+target_include_directories(openuiwx_workbench PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(openuiwx_workbench PRIVATE OpenUIWX::Renderer OpenUIWX::Core)
 
 option(OPENUIWX_WORKBENCH_OPENAI "Build the Workbench Responses API client (OpenAI and OpenRouter)" OFF)
