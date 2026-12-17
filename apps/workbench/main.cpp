@@ -1,5 +1,6 @@
 #include "openui/wx/renderer_panel.hpp"
 #include "openui/wx/utf8_stream.hpp"
+#include "source_trace.hpp"
 
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
 #include "responses_provider.hpp"
@@ -9,6 +10,11 @@
 
 #include <wx/app.h>
 #include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/file.h>
+#include <wx/filedlg.h>
+#include <wx/listbox.h>
+#include <wx/msgdlg.h>
 #include <wx/frame.h>
 #include <wx/notebook.h>
 #include <wx/sizer.h>
@@ -18,12 +24,16 @@
 #include <wx/textctrl.h>
 #include <wx/timer.h>
 #include <wx/treectrl.h>
+#include <wx/wrapsizer.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+#include <iostream>
+#endif
 #include <optional>
 #include <sstream>
 #include <string>
@@ -52,6 +62,11 @@ void verify_openrouter_workbench(wxFrame& frame);
 
 namespace {
 
+using openui::workbench::SourceTrace;
+using openui::workbench::TraceKind;
+using openui::workbench::structure_of;
+using openui::workbench::trace_name;
+using openui::workbench::trace_result;
 using openui::wx::ComponentInspection;
 using openui::wx::RendererPanel;
 using openui::wx::SessionId;
@@ -62,7 +77,7 @@ constexpr std::size_t source_byte_limit = 1024 * 1024;
 constexpr int local_chunk_interval = 120;
 constexpr int max_chunk_bytes = 65536;
 
-enum class Mode { replay, local, live };
+enum class Mode { replay, local, live, trace };
 enum class Playback { ready, complete, cancelled, failed };
 
 
@@ -207,13 +222,16 @@ public:
         preview->SetSizer(preview_layout);
         renderer_->set_action_handler([this](const openui::wx::ActionEvent& event) {
             // Preview actions stay in this host and do not send provider requests.
-            SetStatusText(mode_->GetLabel() + display(" · Preview action · ") + display(event.message));
+            if (current_mode_ != Mode::trace) {
+                SetStatusText(mode_->GetLabel() + display(" · Preview action · ") + display(event.message));
+            }
         });
 
         auto* tabs = new wxNotebook(splitter, wxID_ANY);
         tabs->SetName("inspectors");
         make_inspectors(*tabs);
         make_local_editor(*tabs);
+        make_trace_page(*tabs);
         splitter->SplitVertically(preview, tabs, FromDIP(530));
         layout->Add(splitter, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
         surface->SetSizer(layout);
@@ -246,18 +264,117 @@ public:
         inspector_timer_.Start(125);
     }
 
+#ifdef OPENUIWX_WORKBENCH_VERIFY
+    void verify_trace() {
+        const auto check = [](bool condition, const char* message) {
+            if (!condition) std::cerr << message << '\n';
+            return condition;
+        };
+        const auto exercise = [&] {
+            if (!check(trace_.events().empty(), "Trace capture was active at startup.")) return false;
+
+            constexpr std::string_view source = "root = InlineHeader(\"trace-source-canary-é\", \"Trace test\")\n";
+            editor_->ChangeValue(display(source));
+            // One byte per chunk exercises replay at a split UTF-8 boundary.
+            chunk_bytes_->SetValue(1);
+            trace_arm_->SetValue(true);
+            run_local(true);
+            playback_.Stop();
+            while (can_advance()) advance();
+            const auto original_session = session_;
+            const auto final_structure = structure_of(*renderer_);
+            const auto* snapshot = renderer_->inspection();
+            const bool rendered_canary = snapshot && std::any_of(snapshot->components.begin(),
+                snapshot->components.end(), [](const auto& component) {
+                    return component.display_text.find("trace-source-canary-é") != std::string::npos;
+                });
+            if (!check(playback_state_ == Playback::complete && !trace_arm_->GetValue()
+                       && trace_.events().size() == source.size() + 2
+                       && rendered_canary && final_structure.diagnostics == 0,
+                       "The complete source stream did not produce a native capture.")) return false;
+            const auto summary = trace_.summary_jsonl();
+            if (!check(summary.find("trace-source-canary") == std::string::npos
+                       && summary.find(R"("version":1)") != std::string::npos
+                       && summary.find(R"("replayable":false)") != std::string::npos
+                       && summary.find(R"("kind":"stream.end")") != std::string::npos,
+                       "The export leaked source or omitted required metadata.")) return false;
+
+            for (int run = 0; run < 2; ++run) {
+                replay_trace();
+                if (!check(session_ != original_session && trace_position_ == 1
+                           && !renderer_->IsEnabled() && received_->source().empty(),
+                           "Replay did not start at a fresh, read-only renderer boundary.")) return false;
+                while (trace_next_->IsEnabled()) next_trace_event();
+                if (!check(trace_position_ == trace_.events().size() && trace_differences_ == 0
+                           && received_->source() == source && structure_of(*renderer_) == final_structure,
+                           "Replay source or native structure diverged.")) return false;
+            }
+
+            trace_arm_->SetValue(true);
+            run_local(true);
+            stop_local();
+            if (!check(renderer_->IsEnabled() && !capturing_ && trace_.events().size() == 3
+                       && trace_.events().back().kind == TraceKind::cancel,
+                       "The interrupted stream did not capture cancellation.")) return false;
+            replay_trace();
+            while (trace_next_->IsEnabled()) next_trace_event();
+            if (!check(trace_differences_ == 0 && received_->source() == source.substr(0, 1)
+                       && !renderer_->IsEnabled(), "The cancelled stream did not replay.")) return false;
+
+            trace_arm_->SetValue(true);
+            editor_->ChangeValue("root = UnknownTraceWidget()\n");
+            run_local(false);
+            const auto malformed_structure = structure_of(*renderer_);
+            if (!check(malformed_structure.diagnostics > 0 && trace_.events().size() == 2
+                       && trace_.events().back().kind == TraceKind::batch,
+                       "The malformed batch did not capture a diagnostic.")) return false;
+            replay_trace();
+            next_trace_event();
+            if (!check(trace_differences_ == 0 && structure_of(*renderer_) == malformed_structure,
+                       "Replay did not reproduce the malformed batch diagnostic.")) return false;
+
+            // Verify that after a gap the trace keeps its contiguous recorded prefix.
+            SourceTrace bounded;
+            bounded.start(*renderer_);
+            bounded.record(TraceKind::append, std::string(source_byte_limit + 1, 'x'), UpdateResult::byte_limit,
+                           *renderer_);
+            bounded.record(TraceKind::cancel, {}, UpdateResult::applied, *renderer_);
+            return check(bounded.events().size() == 1 && bounded.dropped() == 2
+                         && bounded.summary_jsonl().find(R"("dropped":2)") != std::string::npos,
+                         "The trace did not report the capture limit.");
+        };
+        finish_workbench_verification(*this, exercise() ? 0 : 1);
+    }
+#endif
+
 private:
     void begin_preview(Mode mode) {
         playback_.Stop();
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
         if (mode != Mode::live) cancel_generation();
 #endif
+        if (capturing_) update_stream(TraceKind::cancel);
         current_mode_ = mode;
-        mode_->SetLabel(mode == Mode::replay ? "Offline replay" : mode == Mode::local ? "Local source" : "Live generation");
+        renderer_->Enable(mode != Mode::trace);
+        switch (mode) {
+        case Mode::replay: mode_->SetLabel("Offline replay"); break;
+        case Mode::local: mode_->SetLabel("Local source"); break;
+        case Mode::live: mode_->SetLabel("Live generation"); break;
+        case Mode::trace: mode_->SetLabel("Trace replay"); break;
+        }
         local_source_.clear();
         next_chunk_ = 0;
         received_.emplace(source_byte_limit);
         session_ = renderer_->begin_stream();
+        if (mode != Mode::trace && trace_arm_->GetValue()) {
+            trace_arm_->SetValue(false);
+            trace_.start(*renderer_);
+            trace_rows_->Clear();
+            trace_position_ = 0;
+            trace_differences_ = 0;
+            capturing_ = session_ != 0;
+        }
+        refresh_trace();
         playback_state_ = session_ ? Playback::ready : Playback::failed;
         show_source();
         refresh_inspectors();
@@ -317,7 +434,7 @@ private:
                 advance();
                 if (playback_state_ == Playback::ready) playback_.Start(local_chunk_interval);
             } else {
-                if (renderer_->replace_document(session_, draft) == UpdateResult::applied) {
+                if (update_stream(TraceKind::batch, draft) == UpdateResult::applied) {
                     received_->append(draft);
                     show_source();
                     playback_state_ = Playback::complete;
@@ -333,7 +450,7 @@ private:
     void stop_local() {
         if (current_mode_ != Mode::local || playback_state_ != Playback::ready || !session_) return;
         playback_.Stop();
-        playback_state_ = renderer_->cancel_stream(session_) == UpdateResult::applied ? Playback::cancelled : Playback::failed;
+        playback_state_ = update_stream(TraceKind::cancel) == UpdateResult::applied ? Playback::cancelled : Playback::failed;
         update_playback_status();
         refresh_inspectors();
     }
@@ -423,7 +540,7 @@ private:
     void cancel_generation() {
         if (!live_session_) return;
         provider_.cancel();
-        static_cast<void>(renderer_->cancel_stream(live_session_));
+        update_stream(TraceKind::cancel);
         live_session_ = 0;
         set_live_status("Cancelled");
     }
@@ -450,14 +567,14 @@ private:
         if (!batch.result) return;
         live_session_ = 0;
         if (batch.result->status == ProviderStatus::complete) {
-            const auto result = renderer_->finish_stream(session_);
+            const auto result = update_stream(TraceKind::finish);
             const auto* inspection = renderer_->inspection();
             if (result != UpdateResult::applied) set_live_status("Renderer could not finish the response");
             else if (!inspection || inspection->components.empty()) set_live_status("Response complete. No UI rendered.");
             else if (!renderer_->diagnostics().empty()) set_live_status("Response complete. See source diagnostics.");
             else set_live_status("Complete");
         } else {
-            static_cast<void>(renderer_->cancel_stream(session_));
+            update_stream(TraceKind::cancel);
             set_live_status(result_message(*batch.result));
         }
     }
@@ -501,8 +618,145 @@ private:
         tabs.AddPage(state_page, "State");
     }
 
+    void make_trace_page(wxNotebook& tabs) {
+        auto* page = new wxPanel(&tabs);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        trace_arm_ = new wxCheckBox(page, wxID_ANY, "Capture the next session");
+        trace_arm_->SetName("trace-arm");
+        layout->Add(trace_arm_, 0, wxALL, FromDIP(6));
+        layout->Add(new wxStaticText(page, wxID_ANY,
+                    "Use non-sensitive source. Capture stays in memory.\nExport saves metadata without source or state."),
+                    0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+        trace_rows_ = new wxListBox(page, wxID_ANY);
+        trace_rows_->SetName("trace-events");
+        layout->Add(trace_rows_, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
+        trace_status_ = new wxStaticText(page, wxID_ANY, {});
+        trace_status_->SetName("trace-status");
+        layout->Add(trace_status_, 0, wxALL, FromDIP(6));
+
+        auto* controls = new wxWrapSizer(wxHORIZONTAL);
+        trace_replay_ = new wxButton(page, wxID_ANY, "Replay");
+        trace_replay_->SetName("trace-replay");
+        trace_next_ = new wxButton(page, wxID_ANY, "Next event");
+        trace_next_->SetName("trace-next");
+        trace_export_ = new wxButton(page, wxID_ANY, "Export summary");
+        for (auto* button : {trace_replay_, trace_next_, trace_export_}) {
+            controls->Add(button, 0, wxRIGHT | wxBOTTOM, FromDIP(6));
+        }
+        layout->Add(controls, 0, wxEXPAND | wxLEFT, FromDIP(6));
+        page->SetSizer(layout);
+        tabs.AddPage(page, "Trace");
+        trace_replay_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { replay_trace(); });
+        trace_next_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { next_trace_event(); });
+        trace_export_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_trace(); });
+        refresh_trace();
+    }
+
+    UpdateResult update_stream(TraceKind kind, std::string_view bytes = {}) {
+        auto result = UpdateResult::runtime_failure;
+        switch (kind) {
+        case TraceKind::append: result = renderer_->append_chunk(session_, bytes); break;
+        case TraceKind::batch: result = renderer_->replace_document(session_, bytes); break;
+        case TraceKind::finish: result = renderer_->finish_stream(session_); break;
+        case TraceKind::cancel: result = renderer_->cancel_stream(session_); break;
+        case TraceKind::begin: break;
+        }
+        if (capturing_) {
+            trace_.record(kind, bytes, result, *renderer_);
+            capturing_ = kind == TraceKind::append && result == UpdateResult::applied;
+            refresh_trace();
+        }
+        return result;
+    }
+
+    void refresh_trace() {
+        const auto& events = trace_.events();
+        for (auto i = static_cast<std::size_t>(trace_rows_->GetCount()); i < events.size(); ++i) {
+            const auto& event = events[i];
+            trace_rows_->Append(wxString::Format("%zu  +%llu ms  ", i + 1,
+                static_cast<unsigned long long>(event.elapsed_ms)) + display(trace_name(event.kind)) +
+                "  " + display(trace_result(event.result)));
+        }
+        const bool replaying = current_mode_ == Mode::trace;
+        trace_replay_->Enable(!capturing_ && !events.empty());
+        trace_replay_->SetLabel(replaying ? "Restart trace" : "Replay");
+        trace_next_->Enable(replaying && session_ && trace_position_ < events.size());
+        trace_export_->Enable(!capturing_ && !events.empty());
+        wxString status;
+        if (replaying) {
+            status = wxString::Format("Event %zu of %zu. %zu differences.", trace_position_, events.size(),
+                                      trace_differences_);
+            if (last_trace_difference_) {
+                status += wxString::Format("\nLast difference at event %zu.", last_trace_difference_);
+            }
+        } else if (capturing_) {
+            status = "Recording source updates…";
+        } else {
+            status = events.empty() ? "No capture yet." : wxString::Format("%zu events captured.", events.size());
+        }
+        if (trace_.dropped()) status += wxString::Format("\n%zu events omitted at capture limit.", trace_.dropped());
+        if (trace_status_->GetLabel() != status) {
+            trace_status_->SetLabel(status);
+            if (trace_status_->IsShownOnScreen()) trace_status_->GetParent()->Layout();
+        }
+    }
+
+    void replay_trace() {
+        if (capturing_ || trace_.events().empty()) return;
+        begin_preview(Mode::trace);
+        trace_position_ = 0;
+        trace_differences_ = 0;
+        last_trace_difference_ = 0;
+        next_trace_event();
+        update_playback_controls();
+        SetStatusText("Trace replay · Offline, source updates only");
+    }
+
+    void next_trace_event() {
+        if (current_mode_ != Mode::trace || trace_position_ >= trace_.events().size()) return;
+        const auto& event = trace_.events()[trace_position_];
+        const auto result = event.kind == TraceKind::begin
+            ? (session_ ? UpdateResult::applied : UpdateResult::runtime_failure)
+            : update_stream(event.kind, event.bytes);
+        if (result == UpdateResult::applied &&
+            (event.kind == TraceKind::append || event.kind == TraceKind::batch)) {
+            received_->append(event.bytes);
+            show_source();
+        }
+        trace_rows_->SetSelection(static_cast<int>(trace_position_));
+        ++trace_position_;
+        if (result != event.result || structure_of(*renderer_) != event.structure) {
+            ++trace_differences_;
+            last_trace_difference_ = trace_position_;
+        }
+        refresh_trace();
+        refresh_inspectors();
+    }
+
+    void export_trace() {
+        if (capturing_ || trace_.events().empty()) return;
+        wxFileDialog dialog(this, "Export trace summary", {}, "openui-trace.jsonl", "JSON Lines (*.jsonl)|*.jsonl",
+                            wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        if (dialog.ShowModal() != wxID_OK) return;
+        const auto& events = trace_.events();
+        const auto& sample = events[std::min<std::size_t>(1, events.size() - 1)];
+        const auto message = "Save a metadata summary to:\n" + dialog.GetPath() +
+            "\n\nIncludes sequence, session and revision IDs, relative times, event kinds, results, and counts."
+            "\nOmits source, prompts, and form state. The summary cannot be replayed." +
+            "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result));
+        wxMessageDialog confirmation(this, message, "Review trace export", wxOK | wxCANCEL);
+        confirmation.SetOKLabel("Export summary");
+        if (confirmation.ShowModal() != wxID_OK) return;
+
+        wxTempFile file(dialog.GetPath());
+        const auto summary = trace_.summary_jsonl();
+        const bool saved = file.IsOpened() && file.Write(summary.data(), summary.size()) && file.Commit();
+        SetStatusText(saved ? "Trace summary exported." : "Could not save the trace summary.");
+    }
+
     bool can_advance() const {
-        return current_mode_ != Mode::live && session_ && playback_state_ == Playback::ready;
+        return (current_mode_ == Mode::replay || current_mode_ == Mode::local)
+            && session_ && playback_state_ == Playback::ready;
     }
 
     std::size_t chunk_count() const {
@@ -530,7 +784,7 @@ private:
             else playback_state_ = Playback::failed;
         }
         if (playback_state_ == Playback::ready && next_chunk_ == total) {
-            playback_state_ = renderer_->finish_stream(session_) == UpdateResult::applied
+            playback_state_ = update_stream(TraceKind::finish) == UpdateResult::applied
                 ? Playback::complete : Playback::failed;
         }
         if (playback_state_ != Playback::ready) playback_.Stop();
@@ -539,7 +793,7 @@ private:
     }
 
     bool append_source(std::string_view chunk) {
-        if (renderer_->append_chunk(session_, chunk) != UpdateResult::applied) return false;
+        if (update_stream(TraceKind::append, chunk) != UpdateResult::applied) return false;
         received_->append(chunk);
         show_source();
         return true;
@@ -685,6 +939,17 @@ private:
     wxTreeCtrl* tree_ = nullptr;
     wxTextCtrl* details_ = nullptr;
     wxTextCtrl* state_ = nullptr;
+    wxCheckBox* trace_arm_ = nullptr;
+    wxListBox* trace_rows_ = nullptr;
+    wxStaticText* trace_status_ = nullptr;
+    wxButton* trace_replay_ = nullptr;
+    wxButton* trace_next_ = nullptr;
+    wxButton* trace_export_ = nullptr;
+    SourceTrace trace_;
+    bool capturing_ = false;
+    std::size_t trace_position_ = 0;
+    std::size_t trace_differences_ = 0;
+    std::size_t last_trace_difference_ = 0;
     wxTimer playback_;
     wxTimer inspector_timer_;
     const int replay_interval_;
@@ -709,9 +974,11 @@ public:
 #ifdef OPENUIWX_WORKBENCH_VERIFY
         const bool verify = argc == 2 && wxString(argv[1]) == "--verify";
         const bool verify_local = argc == 2 && wxString(argv[1]) == "--verify-local";
+        const bool verify_trace = argc == 2 && wxString(argv[1]) == "--verify-trace";
 #else
         bool verify = false;
         bool verify_local = false;
+        bool verify_trace = false;
 #endif
         unsigned port = 0;
         bool verify_openrouter = false;
@@ -724,15 +991,16 @@ public:
         }
 #endif
 #ifdef OPENUIWX_WORKBENCH_VERIFY
-        if (verify || verify_local || port || verify_openrouter) verification_result = 1;
+        if (verify || verify_local || verify_trace || port || verify_openrouter) verification_result = 1;
 #endif
         auto* frame = new Workbench(verify ? 450 : 3000, port);
         frame->Show();
-        frame->CallAfter([frame, verify, verify_local, port, verify_openrouter] {
-            frame->restart_replay(!verify && !verify_local && !port && !verify_openrouter);
+        frame->CallAfter([frame, verify, verify_local, verify_trace, port, verify_openrouter] {
+            frame->restart_replay(!verify && !verify_local && !verify_trace && !port && !verify_openrouter);
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify) verify_workbench(*frame);
             if (verify_local) verify_local_workbench(*frame);
+            if (verify_trace) frame->verify_trace();
 #endif
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
             if (port) verify_live_workbench(*frame);

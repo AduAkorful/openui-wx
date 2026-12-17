@@ -1,0 +1,54 @@
+#pragma once
+
+#include "openui/wx/renderer_panel.hpp"
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace openui::workbench {
+
+enum class TraceKind { begin, append, batch, finish, cancel };
+
+struct Structure {
+    std::uint64_t fingerprint;
+    std::size_t components;
+    std::size_t diagnostics;
+    bool operator==(const Structure&) const = default;
+};
+
+struct SourceEvent {
+    TraceKind kind;
+    std::string bytes;
+    wx::UpdateResult result;
+    std::uint64_t elapsed_ms;
+    std::uint64_t revision;
+    Structure structure;
+};
+
+std::string_view trace_name(TraceKind kind);
+std::string_view trace_result(wx::UpdateResult result);
+Structure structure_of(const wx::RendererPanel& renderer);
+
+class SourceTrace {
+public:
+    void start(const wx::RendererPanel& renderer);
+    void record(TraceKind kind, std::string_view bytes, wx::UpdateResult result,
+                const wx::RendererPanel& renderer);
+
+    const std::vector<SourceEvent>& events() const noexcept { return events_; }
+    std::size_t dropped() const noexcept { return dropped_; }
+    std::string summary_jsonl() const;
+
+private:
+    std::vector<SourceEvent> events_;
+    std::chrono::steady_clock::time_point start_;
+    wx::SessionId session_ = 0;
+    std::size_t bytes_ = 0;
+    std::size_t dropped_ = 0;
+};
+
+} // namespace openui::workbench

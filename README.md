@@ -27,6 +27,14 @@ GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/workbench --output-on-failure
 
 Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build.
 
+### Capture and replay a source stream
+
+On the **Trace** tab, enable **Capture the next session**, then start the bundled replay, run or stream a local draft, or generate live. Use a session with non-sensitive source. The Workbench holds one capture in memory, up to 1 MiB and 4,096 events, and reports how many events it omitted if it reaches a limit.
+
+After the session ends, choose **Replay** and **Next event** to rebuild the preview offline and compare the component structure and diagnostic codes at each boundary. **Restart trace** opens a fresh replay session. The capture tracks source delivery and termination. Form edits and other interactions are outside its scope.
+
+**Export summary** saves a local JSON Lines file with timestamps relative to session start, revisions, event results, and counts. The file omits source and state and is labeled as a summary that cannot be replayed.
+
 ### Generate live with OpenAI or OpenRouter
 
 Enable the Workbench-only Responses API client at build time. It requires libcurl 7.85 or newer with asynchronous DNS, plus a json-c development package with UTF-8 validation support. The Linux build was verified with libcurl 8.18 and json-c 0.18.
