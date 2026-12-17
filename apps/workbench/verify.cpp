@@ -87,6 +87,10 @@ private:
         auto* inspectors = named<wxNotebook>(frame_, "inspectors");
         if (!expect(input_ && source_ && state_ && details_ && tree_ && renderer_ && step_ && play_ && restart_ && inspectors,
                     "initial replay or inspector controls are missing")) return;
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+        const auto* generate = named<wxButton>(frame_, "live-generate");
+        if (!expect(generate && !generate->IsEnabled(), "live generation was enabled without credentials")) return;
+#endif
         const auto* inspection = renderer_->inspection();
         const auto field = find_item(*tree_, tree_->GetRootItem(), "Input  nameField");
         if (!expect(inspection && !inspection->components.empty() && field.IsOk()
@@ -191,3 +195,141 @@ void verify_workbench(wxFrame& frame) {
     frame.Bind(wxEVT_TIMER, [verification](wxTimerEvent&) { verification->tick(); }, verification->timer.GetId());
     verification->timer.Start(20);
 }
+
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+namespace {
+
+class LiveVerification {
+public:
+    explicit LiveVerification(wxFrame& frame)
+        : timer(&frame), frame_(frame), deadline_(std::chrono::steady_clock::now() + std::chrono::seconds(15)) {}
+
+    void tick() {
+        if (std::chrono::steady_clock::now() >= deadline_) {
+            std::cerr << "Test phase " << static_cast<int>(phase_) << ", Workbench status: "
+                      << frame_.GetStatusBar()->GetStatusText().utf8_string() << '\n';
+            finish(1, "Timed out in the live Workbench test");
+            return;
+        }
+        switch (phase_) {
+        case Phase::setup: setup(); break;
+        case Phase::streaming: cancel_partial(); break;
+        case Phase::cancelled: replay(); break;
+        case Phase::replaying: retry(); break;
+        case Phase::complete: verify_complete(); break;
+        case Phase::interrupted: verify_interrupt(); break;
+        }
+    }
+
+    wxTimer timer;
+
+private:
+    enum class Phase { setup, streaming, cancelled, replaying, complete, interrupted };
+
+    bool expect(bool condition, const char* message) {
+        if (!condition) finish(1, message);
+        return condition;
+    }
+
+    void finish(int code, const char* message) {
+        timer.Stop();
+        (code ? std::cerr : std::cout) << message << '\n';
+        wxTheApp->GetMainLoop()->Exit(code);
+        frame_.Close();
+    }
+
+    void run(const wxString& prompt, Phase next) {
+        phase_ = next;
+        prompt_->SetValue(prompt);
+        press(*generate_);
+    }
+
+    bool status(const wxString& text) const {
+        return frame_.GetStatusBar()->GetStatusText().Contains(text);
+    }
+
+    void setup() {
+        prompt_ = named<wxTextCtrl>(frame_, "live-prompt");
+        source_ = named<wxTextCtrl>(frame_, "received-source");
+        generate_ = named<wxButton>(frame_, "live-generate");
+        cancel_ = named<wxButton>(frame_, "live-cancel");
+        restart_ = named<wxButton>(frame_, "replay-restart");
+        tree_ = named<wxTreeCtrl>(frame_, "component-tree");
+        renderer_ = named<openui::wx::RendererPanel>(frame_, "native-preview");
+        if (!expect(prompt_ && source_ && generate_ && cancel_ && restart_ && tree_ && renderer_
+                    && renderer_->inspection() && generate_->IsEnabled() && status("Offline replay"),
+                    "The live-enabled Workbench did not start in offline replay")) return;
+        session_ = renderer_->inspection()->session;
+        run("cancel", Phase::streaming);
+    }
+
+    void cancel_partial() {
+        const auto* field = named<wxTextCtrl>(frame_, "openui:partial");
+        if (!field || !status("Streaming from OpenAI")) return;
+        if (!expect(field->IsEnabled() && cancel_->IsEnabled() && !generate_->IsEnabled()
+                    && source_->GetValue().Contains("partial = Input") && renderer_->inspection()->session != session_,
+                    "A streamed provider delta did not reach the same native preview and source inspector")) return;
+        session_ = renderer_->inspection()->session;
+        press(*cancel_);
+        phase_ = Phase::cancelled;
+    }
+
+    void replay() {
+        const auto* field = named<wxTextCtrl>(frame_, "openui:partial");
+        if (!expect(status("Cancelled") && field && !field->IsEnabled() && !cancel_->IsEnabled()
+                    && source_->GetValue().Contains("partial = Input"),
+                    "Cancellation did not retain and disable the partial preview")) return;
+        press(*restart_);
+        phase_ = Phase::replaying;
+    }
+
+    void retry() {
+        if (!generate_->IsEnabled()) return;
+        if (!expect(status("Offline replay") && source_->GetValue().Contains("Quarterly report")
+                    && !source_->GetValue().Contains("partial = Input") && renderer_->inspection()->session != session_,
+                    "A cancelled stream affected the subsequent offline replay")) return;
+        run(wxString::FromUTF8("complete: \"café\""), Phase::complete);
+    }
+
+    void verify_complete() {
+        if (!status("Complete")) return;
+        const auto* field = named<wxTextCtrl>(frame_, "openui:finishedField");
+        const auto* inspection = renderer_->inspection();
+        if (!expect(field && field->IsEnabled() && generate_->IsEnabled() && !cancel_->IsEnabled()
+                    && inspection && !inspection->components.empty()
+                    && find_item(*tree_, tree_->GetRootItem(), "Input  finishedField").IsOk()
+                    && source_->GetValue().Contains(wxString::FromUTF8("Café ready"))
+                    && !source_->GetValue().Contains("response.output_text"),
+                    "The completed response lost text or did not finish as an interactive native preview")) return;
+        run("truncated", Phase::interrupted);
+    }
+
+    void verify_interrupt() {
+        if (!status("Stream interrupted")) return;
+        const auto* field = named<wxTextCtrl>(frame_, "openui:unfinished");
+        if (!expect(field && !field->IsEnabled() && !cancel_->IsEnabled() && generate_->IsEnabled(),
+                    "A disconnected stream was accepted as a complete response")) return;
+        finish(0, "Live Workbench streamed native controls, cancelled and returned to offline, and rejected an interrupted response.");
+    }
+
+    wxFrame& frame_;
+    std::chrono::steady_clock::time_point deadline_;
+    Phase phase_ = Phase::setup;
+    wxTextCtrl* prompt_ = nullptr;
+    wxTextCtrl* source_ = nullptr;
+    wxButton* generate_ = nullptr;
+    wxButton* cancel_ = nullptr;
+    wxButton* restart_ = nullptr;
+    wxTreeCtrl* tree_ = nullptr;
+    openui::wx::RendererPanel* renderer_ = nullptr;
+    openui::wx::SessionId session_ = 0;
+};
+
+} // namespace
+
+void verify_live_workbench(wxFrame& frame) {
+    auto verification = std::make_shared<LiveVerification>(frame);
+    frame.Bind(wxEVT_TIMER, [verification](wxTimerEvent&) { verification->tick(); }, verification->timer.GetId());
+    verification->timer.Start(20);
+}
+#endif

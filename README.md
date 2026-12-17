@@ -12,7 +12,7 @@ cmake --build build/dev-linux --target openuiwx_workbench --parallel
 build/dev-linux/apps/workbench/openuiwx_workbench
 ```
 
-Start typing in **Name** while the sample is playing. **Pause** and **Step** let you control when each chunk arrives. **Restart** starts a fresh session and clears the current form edits. The **Source** tab shows received lines and diagnostics, **Components** shows the projected tree and stable instance IDs, and **State** shows the runtime store as you edit the form.
+Start typing in **Name** while the sample is playing. **Pause** and **Step** let you control when each chunk arrives. **Restart replay** starts a fresh session and clears the current form edits. The **Source** tab shows received lines and diagnostics, **Components** shows the projected tree and stable instance IDs, and **State** shows the runtime store as you edit the form.
 
 The Workbench can also build on its own against the installed renderer.
 
@@ -24,6 +24,27 @@ GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/workbench --output-on-failure
 ```
 
 Use `-DOPENUIWX_BUILD_WORKBENCH=OFF` to omit the application from the SDK build.
+
+### Generate live with OpenAI
+
+Enable the Workbench-only OpenAI client at build time. It requires libcurl 7.85 or newer with asynchronous DNS, plus a json-c development package with UTF-8 validation support. The Linux build was verified with libcurl 8.18 and json-c 0.18.
+
+```sh
+cmake -S . -B build/live -DOPENUIWX_WORKBENCH_OPENAI=ON
+cmake --build build/live --target openuiwx_workbench --parallel
+```
+
+Set `OPENAI_API_KEY` in the Workbench process environment before launching it. The default model is `gpt-5.4-mini`. Set `OPENAI_MODEL` to select another model that supports streamed text through the Responses API. [OpenAI model documentation](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+
+```sh
+build/live/apps/workbench/openuiwx_workbench
+```
+
+Enter a prompt such as “Create a report form with a required name field and a quarterly bar chart,” then click **Generate live**. Text from the Responses API appears in the source inspector and feeds the native preview as it arrives. The request sends the prompt and OpenUI instructions, sets `store: false`, and enables no tools. Preview actions remain local. [OpenAI streaming documentation](https://developers.openai.com/api/docs/guides/streaming-responses)
+
+**Cancel generation** closes the client connection and keeps the partial preview visible with its controls disabled. **Restart replay** starts a new offline session. The bundled replay opens on launch and remains available without credentials in both builds.
+
+In a live-enabled build with tests, `native.workbench_live_transport` exercises the HTTP event stream against a loopback fixture. The test uses local fixture credentials and makes no requests to OpenAI.
 
 ## Build, install and run the independent host
 

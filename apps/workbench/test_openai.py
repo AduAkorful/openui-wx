@@ -1,0 +1,85 @@
+"""Exercise the live client against a local Responses API stream fixture."""
+
+import http.server
+import json
+import subprocess
+import sys
+import threading
+
+
+class ResponsesHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        try:
+            assert self.path == "/v1/responses"
+            assert self.headers["Authorization"] == "Bearer workbench-test-key"
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert request["model"] == "workbench-test-model"
+            assert request["stream"] is True and request["store"] is False
+            assert request["max_output_tokens"] == 3072
+            assert "OpenUI Lang" in request["instructions"]
+            assert "tools" not in request
+            prompt = request["input"]
+            self.server.requests.append(prompt)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.end_headers()
+            if prompt == "cancel":
+                self.delta('root = Stack([partial])\npartial = Input("name", "Partial", "text")\n')
+                self.connection.settimeout(8)
+                try:
+                    if self.connection.recv(1) == b"":
+                        self.server.disconnected.set()
+                except ConnectionResetError:
+                    self.server.disconnected.set()
+            elif prompt == 'complete: "café"':
+                self.delta('root = Stack([finishedField, heading])\nfinishedField = Input("name", "Ready", "text")\n')
+                self.delta('heading = InlineHeader("Café ready")\n')
+                self.event("response.output_text.done")
+                self.event("response.completed")
+            elif prompt == "truncated":
+                self.delta('root = Stack([unfinished])\nunfinished = Input("name", "Incomplete", "text")\n')
+                self.event("response.output_text.done")
+            else:
+                raise AssertionError("Unexpected fixture prompt")
+        except (AssertionError, KeyError, ValueError, OSError) as exc:
+            self.server.errors.append(str(exc) or type(exc).__name__)
+
+    def event(self, kind, **fields):
+        data = json.dumps({"type": kind, **fields}, ensure_ascii=False)
+        event = f": fixture\r\nevent: {kind}\r\ndata: {data}\r\n\r\n".encode()
+        # Flush separately across a UTF-8 code point and across an SSE record
+        # boundary. The client must also tolerate coalescing by the transport.
+        split = event.find(b"\xc3") + 1 or len(event) // 2
+        for part in (event[:split], event[split:-1], event[-1:]):
+            self.wfile.write(part)
+            self.wfile.flush()
+
+    def delta(self, text):
+        self.event("response.output_text.delta", delta=text)
+
+
+def main(executable):
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), ResponsesHandler) as server:
+        server.requests = []
+        server.errors = []
+        server.disconnected = threading.Event()
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            subprocess.run([executable, "--verify-live", str(server.server_port)], check=True, timeout=20)
+            assert server.requests == ["cancel", 'complete: "café"', "truncated"]
+            assert server.disconnected.wait(2), "Cancellation did not close the live HTTP connection"
+            assert not server.errors, server.errors
+        except subprocess.SubprocessError:
+            print(f"Fixture requests: {server.requests!r}; errors: {server.errors!r}", file=sys.stderr)
+            raise
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

@@ -1,5 +1,9 @@
 #include "openui/wx/renderer_panel.hpp"
 
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+#include "openai_provider.hpp"
+#endif
+
 #include <wx/app.h>
 #include <wx/button.h>
 #include <wx/frame.h>
@@ -14,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -22,6 +27,9 @@
 
 #ifdef OPENUIWX_WORKBENCH_VERIFY
 void verify_workbench(wxFrame& frame);
+#endif
+#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_OPENAI)
+void verify_live_workbench(wxFrame& frame);
 #endif
 
 namespace {
@@ -67,6 +75,43 @@ void show_text(wxTextCtrl& control, const wxString& text) {
     control.SetSelection(std::min(from, control.GetLastPosition()), std::min(to, control.GetLastPosition()));
 }
 
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+using openui::workbench::ProviderResult;
+using openui::workbench::ProviderStatus;
+
+std::string provider_model() {
+    const auto* model = std::getenv("OPENAI_MODEL");
+    return model && *model ? model : "gpt-5.4-mini";
+}
+
+std::string provider_key() {
+    const auto* key = std::getenv("OPENAI_API_KEY");
+    if (!key) return {};
+    std::string result(key);
+    if (result.size() > 4096 || !std::all_of(result.begin(), result.end(), [](unsigned char byte) {
+            return byte > 32 && byte < 127;
+        })) return {};
+    return result;
+}
+
+wxString result_message(ProviderResult result) {
+    switch (result.status) {
+    case ProviderStatus::complete: return "Complete";
+    case ProviderStatus::cancelled: return "Cancelled";
+    case ProviderStatus::connection_error: return "Connection failed";
+    case ProviderStatus::http_error: return wxString::Format("Provider returned HTTP %ld", result.http_status);
+    case ProviderStatus::timeout: return "Request timed out";
+    case ProviderStatus::invalid_stream: return "Invalid provider stream";
+    case ProviderStatus::interrupted: return "Stream interrupted";
+    case ProviderStatus::incomplete: return "Provider response incomplete";
+    case ProviderStatus::refused: return "Provider refused the prompt";
+    case ProviderStatus::failed: return "Provider generation failed";
+    case ProviderStatus::output_limit: return "Response exceeded the size limit";
+    }
+    return "Unexpected provider result";
+}
+#endif
+
 class ComponentRow final : public wxTreeItemData {
 public:
     explicit ComponentRow(std::size_t index) : index(index) {}
@@ -75,25 +120,35 @@ public:
 
 class Workbench final : public wxFrame {
 public:
-    explicit Workbench(int chunk_interval)
+    explicit Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
         : wxFrame(nullptr, wxID_ANY, "OpenUI WX Workbench"), playback_(this), inspector_timer_(this),
           chunk_interval_(chunk_interval) {
         SetSize(FromDIP(wxSize(1050, 740)));
         SetMinClientSize(FromDIP(wxSize(720, 510)));
         CreateStatusBar();
 
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+        test_port_ = test_port;
+        key_ = test_port_ ? "workbench-test-key" : provider_key();
+        model_ = test_port_ ? "workbench-test-model" : provider_model();
+#endif
+
         auto* surface = new wxPanel(this);
         auto* layout = new wxBoxSizer(wxVERTICAL);
         auto* controls = new wxBoxSizer(wxHORIZONTAL);
-        controls->Add(new wxStaticText(surface, wxID_ANY, "Offline replay"), 1,
+        mode_ = new wxStaticText(surface, wxID_ANY, "Offline replay");
+        controls->Add(mode_, 1,
                       wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
         play_ = new wxButton(surface, wxID_ANY, "Play", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-play");
         step_ = new wxButton(surface, wxID_ANY, "Step", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-step");
-        auto* restart = new wxButton(surface, wxID_ANY, "Restart", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-restart");
+        auto* restart = new wxButton(surface, wxID_ANY, "Restart replay", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-restart");
         controls->Add(play_, 0, wxRIGHT, FromDIP(6));
         controls->Add(step_, 0, wxRIGHT, FromDIP(6));
         controls->Add(restart);
         layout->Add(controls, 0, wxEXPAND | wxALL, FromDIP(10));
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+        add_generation_controls(*surface, *layout);
+#endif
 
         auto* splitter = new wxSplitterWindow(surface, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
         splitter->SetSashGravity(0.55);
@@ -106,8 +161,8 @@ public:
         preview_layout->Add(renderer_, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
         preview->SetSizer(preview_layout);
         renderer_->set_action_handler([this](const openui::wx::ActionEvent& event) {
-            // Offline actions stay in this host. They never invoke an external provider.
-            SetStatusText(display("Offline preview action · ") + display(event.message));
+            // Preview actions stay in this host and do not send provider requests.
+            SetStatusText(mode_->GetLabel() + display(" · Preview action · ") + display(event.message));
         });
 
         auto* tabs = new wxNotebook(splitter, wxID_ANY);
@@ -124,10 +179,20 @@ public:
         step_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { advance(); });
         restart->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { restart_replay(false); });
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) { advance(); }, playback_.GetId());
-        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_inspectors(); }, inspector_timer_.GetId());
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+            poll_generation();
+#endif
+            refresh_inspectors();
+        }, inspector_timer_.GetId());
     }
 
     void restart_replay(bool autoplay) {
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+        cancel_generation();
+        live_mode_ = false;
+#endif
+        mode_->SetLabel("Offline replay");
         playback_.Stop();
         next_chunk_ = 0;
         received_.clear();
@@ -147,6 +212,115 @@ public:
     }
 
 private:
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+    void add_generation_controls(wxPanel& surface, wxBoxSizer& layout) {
+        auto* row = new wxBoxSizer(wxHORIZONTAL);
+        prompt_ = new wxTextCtrl(&surface, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                 wxTE_PROCESS_ENTER, wxDefaultValidator, "live-prompt");
+        prompt_->SetHint("Describe the interface to generate");
+        prompt_->SetMaxLength(4096);
+        generate_ = new wxButton(&surface, wxID_ANY, "Generate live", wxDefaultPosition, wxDefaultSize,
+                                 0, wxDefaultValidator, "live-generate");
+        cancel_ = new wxButton(&surface, wxID_ANY, "Cancel generation", wxDefaultPosition, wxDefaultSize,
+                               0, wxDefaultValidator, "live-cancel");
+        row->Add(prompt_, 1, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
+        row->Add(generate_, 0, wxRIGHT, FromDIP(6));
+        row->Add(cancel_);
+        layout.Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
+        const auto provider_hint = key_.empty() ? wxString("Set OPENAI_API_KEY before launching to enable live generation.")
+                                                : "Provider: OpenAI / " + display(model_);
+        layout.Add(new wxStaticText(&surface, wxID_ANY, provider_hint), 0, wxLEFT | wxBOTTOM, FromDIP(10));
+        prompt_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { start_generation(); });
+        generate_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { start_generation(); });
+        cancel_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { cancel_generation(); });
+        update_generation_controls();
+    }
+
+    void update_generation_controls() {
+        generate_->Enable(!key_.empty() && !provider_.busy());
+        cancel_->Enable(live_session_ != 0);
+    }
+
+    void set_live_status(const wxString& message) {
+        SetStatusText(display("Live generation · ") + message);
+        update_generation_controls();
+    }
+
+    void start_generation() {
+        if (key_.empty() || provider_.busy()) return;
+        auto typed = prompt_->GetValue();
+        typed.Trim(true).Trim(false);
+        const auto prompt = typed.utf8_string();
+        if (prompt.empty() || prompt.size() > 16 * 1024) {
+            SetStatusText("Enter a prompt of up to 16 KiB.");
+            return;
+        }
+        if (!provider_.start(key_, model_, prompt, test_port_)) {
+            SetStatusText("Could not start the OpenAI connection.");
+            return;
+        }
+
+        playback_.Stop();
+        live_mode_ = true;
+        mode_->SetLabel("Live generation");
+        play_->Enable(false);
+        step_->Enable(false);
+        received_.clear();
+        session_ = renderer_->begin_stream();
+        live_session_ = session_;
+        show_source();
+        refresh_inspectors();
+        if (live_session_) {
+            set_live_status("Waiting for OpenAI");
+        } else {
+            provider_.cancel();
+            set_live_status("Could not start the renderer");
+        }
+    }
+
+    void cancel_generation() {
+        if (!live_session_) return;
+        provider_.cancel();
+        static_cast<void>(renderer_->cancel_stream(live_session_));
+        live_session_ = 0;
+        set_live_status("Cancelled");
+    }
+
+    void poll_generation() {
+        if (!provider_.busy()) return;
+        auto batch = provider_.poll();
+        if (!live_session_ || live_session_ != session_) {
+            if (batch.result) update_generation_controls();
+            return;
+        }
+
+        if (!batch.text.empty()) {
+            const bool first_chunk = received_.empty();
+            if (!append_source(batch.text)) {
+                provider_.cancel();
+                live_session_ = 0;
+                set_live_status("Renderer rejected the response");
+                return;
+            }
+            if (first_chunk) set_live_status("Streaming from OpenAI");
+        }
+
+        if (!batch.result) return;
+        live_session_ = 0;
+        if (batch.result->status == ProviderStatus::complete) {
+            const auto result = renderer_->finish_stream(session_);
+            const auto* inspection = renderer_->inspection();
+            if (result != UpdateResult::applied) set_live_status("Renderer could not finish the response");
+            else if (!inspection || inspection->components.empty()) set_live_status("Response complete. No UI rendered.");
+            else if (!renderer_->diagnostics().empty()) set_live_status("Response complete. See source diagnostics.");
+            else set_live_status("Complete");
+        } else {
+            static_cast<void>(renderer_->cancel_stream(session_));
+            set_live_status(result_message(*batch.result));
+        }
+    }
+#endif
+
     void make_inspectors(wxNotebook& tabs) {
         auto* source_page = new wxPanel(&tabs);
         auto* source_layout = new wxBoxSizer(wxVERTICAL);
@@ -186,6 +360,9 @@ private:
     }
 
     void toggle_playback() {
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+        if (live_mode_) return;
+#endif
         if (finished_ || failed_) return;
         if (playback_.IsRunning()) playback_.Stop();
         else playback_.Start(chunk_interval_);
@@ -193,10 +370,12 @@ private:
     }
 
     void advance() {
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+        if (live_mode_) return;
+#endif
         if (finished_ || failed_ || !session_) return;
         const auto chunk = chunks[next_chunk_];
-        if (renderer_->append_chunk(session_, chunk) == UpdateResult::applied) {
-            received_.append(chunk);
+        if (append_source(chunk)) {
             ++next_chunk_;
             if (next_chunk_ == chunks.size()) {
                 finished_ = renderer_->finish_stream(session_) == UpdateResult::applied;
@@ -207,8 +386,14 @@ private:
         }
         if (finished_ || failed_) playback_.Stop();
         update_status();
-        show_source();
         refresh_inspectors();
+    }
+
+    bool append_source(std::string_view chunk) {
+        if (renderer_->append_chunk(session_, chunk) != UpdateResult::applied) return false;
+        received_.append(chunk);
+        show_source();
+        return true;
     }
 
     void update_status() {
@@ -312,7 +497,19 @@ private:
             + "\nInstance: " + display(component.key) + "\nDisplay text: " + display(component.display_text));
     }
 
+#ifdef OPENUIWX_WORKBENCH_OPENAI
+    openui::workbench::OpenAIProvider provider_;
+    wxTextCtrl* prompt_ = nullptr;
+    wxButton* generate_ = nullptr;
+    wxButton* cancel_ = nullptr;
+    std::string key_;
+    std::string model_;
+    SessionId live_session_ = 0;
+    unsigned test_port_ = 0;
+    bool live_mode_ = false;
+#endif
     RendererPanel* renderer_ = nullptr;
+    wxStaticText* mode_ = nullptr;
     wxButton* play_ = nullptr;
     wxButton* step_ = nullptr;
     wxTextCtrl* source_ = nullptr;
@@ -344,12 +541,23 @@ public:
 #else
         bool verify = false;
 #endif
-        auto* frame = new Workbench(verify ? 450 : 3000);
+        unsigned port = 0;
+#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_OPENAI)
+        if (argc == 3 && wxString(argv[1]) == "--verify-live") {
+            unsigned long parsed = 0;
+            if (!wxString(argv[2]).ToULong(&parsed) || parsed == 0 || parsed > 65535) return false;
+            port = static_cast<unsigned>(parsed);
+        }
+#endif
+        auto* frame = new Workbench(verify ? 450 : 3000, port);
         frame->Show();
-        frame->CallAfter([frame, verify] {
-            frame->restart_replay(!verify);
+        frame->CallAfter([frame, verify, port] {
+            frame->restart_replay(!verify && !port);
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify) verify_workbench(*frame);
+#endif
+#if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_OPENAI)
+            if (port) verify_live_workbench(*frame);
 #endif
         });
         return true;

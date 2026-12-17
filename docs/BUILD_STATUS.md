@@ -45,6 +45,10 @@ The standalone build linked against the installed SDK with warnings treated as e
 
 All four SDK CTest entries, the two previously compiled host tests against the updated SDK, and all 16 adapter tests passed. The Workbench test made no IPv4 or IPv6 `connect` or `sendto` calls. [Run the Workbench](../README.md#run-the-workbench)
 
+## M4 live generation verification
+
+The optional OpenAI client builds with warnings treated as errors on Linux. Both GUI tests passed five consecutive runs in the live-enabled build. The loopback Responses API fixture verified incremental UTF-8 text reaching the same native preview, cancellation closing the client connection, a fresh offline replay after cancellation, successful completion, and rejection of a stream ending before response completion. The live-enabled offline replay ran with the key unset and no IPv4 or IPv6 `connect` or `sendto` calls. A successful request to OpenAI still requires verification with an API key. [Live setup](../README.md#generate-live-with-openai)
+
 ## Open gates
 
-Remaining component coverage, live Workbench generation and local source editing, the custom component registry and Data Inspector integration, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
+Remaining component coverage, credentialed live verification and local source editing, the custom component registry and Data Inspector integration, trace replay, Python integration, Windows and macOS verification, and distribution qualification are open. Organizer eligibility confirmation is pending. [Spec coverage by area](SPEC_COVERAGE.md)
