@@ -19,6 +19,8 @@ pub(super) const MULTILINE: u32 = 1;
 pub(super) const VERTICAL_LINE: u32 = 2;
 pub(super) const LINE_CHART: u32 = 4;
 pub(super) const DISABLED: u32 = 8;
+pub(super) const AREA_CHART: u32 = 16;
+pub(super) const STEP_CHART: u32 = 32;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -407,11 +409,23 @@ impl Snapshot {
         node.aux = number(element, "height").unwrap_or(240.0).clamp(140.0, 600.0) as i32;
         node.text = prop(element, "xLabel").to_owned();
         node.hint = prop(element, "yLabel").to_owned();
-        if element.name == "LineChart" {
+        let variant = prop(element, "variant");
+        let line = matches!(element.name.as_str(), "LineChart" | "AreaChart");
+        if line {
             node.flags |= LINE_CHART;
+            if element.name == "AreaChart" {
+                node.flags |= AREA_CHART;
+            }
+            if variant == "step" {
+                node.flags |= STEP_CHART;
+            }
         }
-        if !matches!(prop(element, "variant"), "" | "grouped" | "linear")
-            || element.props.get("stackGroups").is_some_and(|value| !value.is_null()) {
+        let supported = if line {
+            matches!(variant, "" | "linear" | "step")
+        } else {
+            matches!(variant, "" | "grouped")
+        };
+        if !supported || element.props.get("stackGroups").is_some_and(|value| !value.is_null()) {
             self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
             return;
         }
@@ -441,6 +455,29 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn area_and_step_chart_projection_preserves_gaps() {
+        let mut page = Session::new().unwrap();
+        page.ingest(concat!(
+            "root = Stack([area, line, unsupported])\n",
+            "area = AreaChart([\"A\", \"B\", \"C\"], [Series(\"Revenue\", [5, null, -3])], \"step\", \"Quarter\", \"Value\", 200)\n",
+            "line = LineChart([\"A\", \"B\"], [Series(\"Data\", [1, 2])], \"step\")\n",
+            "unsupported = AreaChart([\"A\"], [Series(\"Data\", [1])], \"natural\")\n",
+        ), 2).unwrap();
+        let area = page.snapshot.nodes.iter().find(|node| node.statement == "area").unwrap();
+        assert_eq!(area.kind, CHART);
+        assert_eq!(area.flags, LINE_CHART | AREA_CHART | STEP_CHART);
+        assert_eq!(area.aux, 200);
+        assert_eq!(area.data[1][1].number, Some(5.0));
+        assert_eq!(area.data[1][2].number, None);
+        assert_eq!(area.data[1][3].number, Some(-3.0));
+        let line = page.snapshot.nodes.iter().find(|node| node.statement == "line").unwrap();
+        assert_eq!(line.flags, LINE_CHART | STEP_CHART);
+        let unsupported = page.snapshot.nodes.iter().find(|node| node.statement == "unsupported").unwrap();
+        assert!(unsupported.data.is_empty());
+        assert!(page.snapshot.diagnostics.contains(&("unsupported-chart-variant", "unsupported".to_owned())));
+    }
 
     #[test]
     fn choice_keys_and_values_survive_reordering() {

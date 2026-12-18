@@ -1,6 +1,6 @@
 # Native component coverage
 
-The pinned OpenUI library contains 82 signatures. The C++ catalog has 1 direct native mapping, 33 partial native mappings, 11 data mappings, and 37 unsupported signatures. Python adapters remain open for the entire catalog. Counts measure mapping status. Native tests verify the listed behavior on Linux wxGTK.
+The pinned OpenUI library contains 82 signatures. The C++ catalog has 1 direct native mapping, 34 partial native mappings, 11 data mappings, and 36 unsupported signatures. The wxPython host shares the native renderer, with separate host-level verification. Counts measure mapping status. Native tests verify the listed behavior on Linux wxGTK.
 
 The signatures preserve upstream positional argument order. Bounds, variant gaps and control lifetimes are described in [Streaming and the native panel](STREAMING.md).
 
@@ -21,11 +21,11 @@ The signatures preserve upstream positional argument order. Bounds, variant gaps
 | `Col(label: string, data: any, type?: "string" &#124; "number" &#124; "action")` | Data mapping | Table consumes label and scalar data. Action-typed cells remain unsupported. | installed_sdk.native_catalog |
 | `EditableTable(name?: string, columns?: {type: "text" &#124; "number" &#124; "date-single" &#124; "select" &#124; "url", key?: string, header?: string, width?: number, options?: {value: string, label: string}[]}[], data?: {id: string, values: (string &#124; number)[]}[])` | Unsupported | Native cell editors, edit validation and structured form updates are pending. | Pending |
 | `BarChart(labels: string[], series: Series[], variant?: "grouped" &#124; "stacked", xLabel?: string, yLabel?: string, height?: number, stackGroups?: Record<string, string>)` | Partial | Native-drawn grouped bars with axes, legend and tabular values. Stacks, interaction and wider chart variants remain open. | installed_sdk.native_catalog |
-| `LineChart(labels: string[], series: Series[], variant?: "linear" &#124; "natural" &#124; "step", xLabel?: string, yLabel?: string, height?: number)` | Partial | Native-drawn linear series with gaps, axes, legend and tabular values. Natural and step variants and chart interaction remain open. | installed_sdk.native_catalog |
-| `AreaChart(labels: string[], series: Series[], variant?: "linear" &#124; "natural" &#124; "step", xLabel?: string, yLabel?: string, height?: number)` | Unsupported | This chart type or its data projection is pending. | Pending |
+| `LineChart(labels: string[], series: Series[], variant?: "linear" &#124; "natural" &#124; "step", xLabel?: string, yLabel?: string, height?: number)` | Partial | Native-drawn linear and step series with gaps, axes, legend and tabular values. Natural curves and chart interaction remain open. | installed_sdk.native_catalog |
+| `AreaChart(labels: string[], series: Series[], variant?: "linear" &#124; "natural" &#124; "step", xLabel?: string, yLabel?: string, height?: number)` | Partial | Native-drawn linear and step areas with a zero baseline, signed values, gaps, legend and tabular values. Natural curves and chart interaction remain open. | area_and_step_chart_projection_preserves_gaps, installed_sdk.native_catalog |
 | `RadarChart(labels: string[], series: Series[])` | Unsupported | This chart type or its data projection is pending. | Pending |
 | `HorizontalBarChart(labels: string[], series: Series[], variant?: "grouped" &#124; "stacked", xLabel?: string, yLabel?: string)` | Unsupported | This chart type or its data projection is pending. | Pending |
-| `Series(category: string, values: number[])` | Data mapping | BarChart and LineChart consume category and finite values, preserving missing values as gaps. Other chart families remain open. | installed_sdk.native_catalog |
+| `Series(category: string, values: number[])` | Data mapping | BarChart, LineChart and AreaChart consume category and finite values, preserving missing values as gaps. Other chart families remain open. | installed_sdk.native_catalog |
 | `PieChart(labels: string[], values: number[], variant?: "pie" &#124; "donut", appearance?: "circular" &#124; "semiCircular")` | Unsupported | This chart type or its data projection is pending. | Pending |
 | `RadialChart(labels: string[], values: number[])` | Unsupported | This chart type or its data projection is pending. | Pending |
 | `SingleStackedBarChart(labels: string[], values: number[])` | Unsupported | This chart type or its data projection is pending. | Pending |

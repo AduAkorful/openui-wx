@@ -28,7 +28,7 @@ print(f"The pinned OpenUI library contains {len(rows)} signatures. "
       f"The C++ catalog has {counts['Native']} direct native mapping, "
       f"{counts['Partial']} partial native mappings, "
       f"{counts['Data mapping']} data mappings, and {counts['Unsupported']} unsupported signatures. "
-      "Python adapters remain open for the entire catalog. Counts measure mapping status. Native tests verify the listed behavior on Linux wxGTK.\n")
+      "The wxPython host shares the native renderer, with separate host-level verification. Counts measure mapping status. Native tests verify the listed behavior on Linux wxGTK.\n")
 print("The signatures preserve upstream positional argument order. Bounds, variant gaps and control lifetimes are described in [Streaming and the native panel](STREAMING.md).\n")
 print("| Component and positional arguments | C++ status | Native behavior and limitations | Evidence |")
 print("| --- | --- | --- | --- |")

@@ -14,7 +14,7 @@ The panel keys each occurrence by its parent, component slot and component type.
 
 ## Supported milestone behavior
 
-The panel includes single-line and multiline text input, single and multiple choice, checkbox and switch groups, single-thumb sliders, and single-date input. It also projects tabs, accordion sections, read-only tables, basic bar and line charts with optional data grids, and plain-text display components. The catalog report lists supported properties, evidence and gaps for all pinned signatures. [Component coverage](COMPONENT_COVERAGE.md)
+The panel includes single-line and multiline text input, single and multiple choice, checkbox and switch groups, single-thumb sliders, and single-date input. It also projects tabs, accordion sections, read-only tables, grouped bar, linear and step line, and linear and step area charts with optional data grids, and plain-text display components. The catalog report lists supported properties, evidence and gaps for all pinned signatures. [Component coverage](COMPONENT_COVERAGE.md)
 
 The runtime handles `@Set`, `@Reset`, `@Run` and `@ToAssistant` for the panel's Button. A host event carries its kind, session, revision, widget and statement IDs, action name, parameters, message, form name, form state and optional context. Form state and context are JSON. URL and library-defined action events require explicit host opt-in. The URL path accepts HTTP(S) requests without credentials and leaves consent and opening to the host. The adapter validates supported fields and preserves typed form values before generating an action and rejects submission when a field cannot be represented by the native adapter.
 

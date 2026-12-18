@@ -217,25 +217,30 @@
     ],
     "LineChart": [
       "Partial",
-      "Native-drawn linear series with gaps, axes, legend and tabular values. Natural and step variants and chart interaction remain open.",
+      "Native-drawn linear and step series with gaps, axes, legend and tabular values. Natural curves and chart interaction remain open.",
       "installed_sdk.native_catalog"
     ],
     "Series": [
       "Data mapping",
-      "BarChart and LineChart consume category and finite values, preserving missing values as gaps. Other chart families remain open.",
+      "BarChart, LineChart and AreaChart consume category and finite values, preserving missing values as gaps. Other chart families remain open.",
       "installed_sdk.native_catalog"
+    ],
+    "AreaChart": [
+      "Partial",
+      "Native-drawn linear and step areas with a zero baseline, signed values, gaps, legend and tabular values. Natural curves and chart interaction remain open.",
+      "area_and_step_chart_projection_preserves_gaps, installed_sdk.native_catalog"
     ]
   },
   "gaps": {
     "MarkDownRenderer": "A native rich-text Markdown subset is pending.",
     "Image ImageBlock ImageGallery Icon ImageText ImageTextLarge": "Native image and icon loading, resource policy and fallback are pending.",
-    "AreaChart RadarChart HorizontalBarChart PieChart RadialChart SingleStackedBarChart Slice ScatterChart ScatterSeries Point": "This chart type or its data projection is pending.",
     "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
     "IconButton": "Native icon resolution and accessible icon button behavior are pending.",
     "Carousel": "Native paging, current-page state and input navigation are pending.",
     "EntityList ListBlock ListItem IconText": "Native list rows, structured content and row actions are pending.",
     "MetricIndicatorInline MetricIndicatorWithStrikethrough": "Native metric formatting and semantic values are pending.",
     "SnippetCardItem SnippetCardBlock OverviewCardItem OverviewCardBlock ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending.",
-    "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending."
+    "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
+    "RadarChart HorizontalBarChart PieChart RadialChart SingleStackedBarChart Slice ScatterChart ScatterSeries Point": "This chart type or its data projection is pending."
   }
 }

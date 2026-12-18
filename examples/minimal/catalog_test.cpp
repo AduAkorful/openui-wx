@@ -249,7 +249,7 @@ more = AccordionItem("details", "Renamed section", [code])
         }
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
-        if (!verify_basic_widgets()) return;
+        if (!verify_basic_widgets() || !verify_area_chart()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -294,6 +294,46 @@ cards = OptionCards("plan", "single", [OptionCard("a", "Standard"), OptionCard("
                      "a basic layout component, switch, or option card did not project")) return false;
         return require(panel_->apply_edit(session, "$visible = false") == UpdateResult::applied
                        && !named<wxStaticText>(*panel_, "callout"), "callout did not respond to its visibility binding");
+    }
+
+    bool verify_area_chart() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"(root = Stack([plot, late])
+plot = AreaChart(["A", "B", "C", "D"], [Series("Revenue", [5,-3,null,2])], "linear", "Quarter", "Value", 200)
+)";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "area chart streaming fixture failed")) return false;
+        auto* chart = named<wxPanel>(*panel_, "plot");
+        if (!require(chart, "area chart was not projected as a native panel")) return false;
+        auto* button = find_child(*chart, [](wxWindow& window) {
+            const auto* candidate = wxDynamicCast(&window, wxButton);
+            return candidate && candidate->GetLabelText() == "Show chart values";
+        });
+        if (!require(button, "area chart did not offer data access")) return false;
+        // Exercise the visible paint path before opening the native values grid.
+        chart->Refresh();
+        chart->Update();
+        command(*button, wxEVT_BUTTON);
+        auto* values = wxDynamicCast(find_child(*chart, [](wxWindow& window) {
+            return window.GetName() == "Chart values" && window.IsShown();
+        }), wxDataViewListCtrl);
+        if (!require(values && values->GetItemCount() == 4 && values->GetTextValue(1, 1) == "-3"
+                     && values->GetTextValue(2, 1).empty(), "area chart lost signed or missing samples")) return false;
+        button->SetFocus();
+        if (!require(panel_->append_chunk(session, "late = LineChart([\"A\", \"B\"], [Series(\"Trend\", [1, 2])], \"step\")\n") == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "plot") == chart && values->IsShown()
+                     && named<wxPanel>(*panel_, "late")
+                     && wxWindow::FindFocus() == button,
+                     "area chart or open data view lost identity or focus during streaming")) return false;
+        if (!require(panel_->apply_edit(session, R"(plot = AreaChart(["A", "B", "C", "D"], [Series("Revenue", [8,-4,null,2])], "step", "Quarter", "Value", 200))") == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "plot") == chart && values->IsShown()
+                     && values->GetTextValue(0, 1) == "8" && values->GetTextValue(1, 1) == "-4",
+                     "step area edit failed to update the existing values grid")) return false;
+        command(*button, wxEVT_BUTTON);
+        chart->Refresh();
+        chart->Update();
+        return require(!values->IsShown(), "step area did not return to the drawing");
     }
 
     RendererPanel* panel_ = nullptr;

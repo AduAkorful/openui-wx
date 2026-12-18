@@ -24,7 +24,7 @@ bool update_table(wxDataViewListCtrl& table, const NativeRows& previous, const N
 class Chart final : public wxPanel {
 public:
     explicit Chart(wxWindow* parent);
-    bool update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line);
+    bool update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line, bool area, bool step);
 
 private:
     void paint(wxPaintEvent& event);
@@ -40,6 +40,8 @@ private:
     wxString y_label_;
     int height_ = 0;
     bool line_ = false;
+    bool area_ = false;
+    bool step_ = false;
 };
 
 } // namespace openui::wx::detail

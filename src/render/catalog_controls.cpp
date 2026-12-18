@@ -91,13 +91,16 @@ Chart::Chart(wxWindow* parent)
     values_button_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { toggle_values(); });
 }
 
-bool Chart::update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line) {
-    if (rows_ == rows && x_label_ == x_label && y_label_ == y_label && height_ == height && line_ == line) return false;
+bool Chart::update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line, bool area, bool step) {
+    if (rows_ == rows && x_label_ == x_label && y_label_ == y_label && height_ == height
+        && line_ == line && area_ == area && step_ == step) return false;
     rows_ = std::move(rows);
     x_label_ = std::move(x_label);
     y_label_ = std::move(y_label);
     height_ = height;
     line_ = line;
+    area_ = area;
+    step_ = step;
     canvas_->SetMinSize({FromDIP(260), FromDIP(height)});
     values_->SetMinSize(canvas_->GetMinSize());
     values_button_->Enable(rows_.size() > 1 && !rows_.front().empty());
@@ -221,6 +224,44 @@ void Chart::paint(wxPaintEvent&) {
                                    wxColour(232, 158, 229), wxColour(255, 220, 119), wxColour(131, 214, 224)}
         : std::array<wxColour, 6>{wxColour(18, 99, 176), wxColour(155, 55, 24), wxColour(23, 114, 72),
                                    wxColour(121, 61, 131), wxColour(115, 87, 18), wxColour(20, 111, 124)};
+    // Fill only contiguous pairs. Missing samples break both the area and its outline.
+    if (area_) {
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        for (std::size_t series = 1; series < rows_.size(); ++series) {
+            const auto colour = colours[(series - 1) % colours.size()];
+            dc.SetBrush(wxBrush(wxColour(
+                (colour.Red() + 2 * background.Red()) / 3,
+                (colour.Green() + 2 * background.Green()) / 3,
+                (colour.Blue() + 2 * background.Blue()) / 3)));
+            for (std::size_t point = 2; point < rows_[series].size() && point <= categories; ++point) {
+                const auto before = rows_[series][point - 1].number;
+                const auto after = rows_[series][point].number;
+                if (!before || !after) continue;
+                const int x1 = left + static_cast<int>((point - 1.5) * band);
+                const int x2 = left + static_cast<int>((point - 0.5) * band);
+                const int y1 = y_at(*before / magnitude);
+                const int y2 = y_at(*after / magnitude);
+                if (step_) {
+                    dc.DrawRectangle(x1, std::min(y1, zero), x2 - x1, std::abs(y1 - zero));
+                } else if ((*before < 0 && *after > 0) || (*before > 0 && *after < 0)) {
+                    // Split at zero so opposite-sign segments form two simple polygons.
+                    const auto scale = std::max(std::abs(*before), std::abs(*after));
+                    const auto a = std::abs(*before / scale);
+                    const auto b = std::abs(*after / scale);
+                    const int cross = x1 + static_cast<int>(std::lround((x2 - x1) * a / (a + b)));
+                    const wxPoint first[] = {{x1, zero}, {x1, y1}, {cross, zero}};
+                    const wxPoint second[] = {{cross, zero}, {x2, y2}, {x2, zero}};
+                    dc.DrawPolygon(3, first);
+                    dc.DrawPolygon(3, second);
+                } else {
+                    const wxPoint polygon[] = {{x1, zero}, {x1, y1}, {x2, y2}, {x2, zero}};
+                    dc.DrawPolygon(4, polygon);
+                }
+            }
+        }
+        dc.SetPen(wxPen(foreground));
+        dc.DrawLine(left, zero, right, zero);
+    }
     for (std::size_t series = 1; series < rows_.size(); ++series) {
         const auto& colour = colours[(series - 1) % colours.size()];
         dc.SetPen(wxPen(colour, canvas_->FromDIP(2)));
@@ -242,7 +283,15 @@ void Chart::paint(wxPaintEvent&) {
             const auto y = y_at(*value / magnitude);
             if (line_) {
                 const wxPoint position(left + static_cast<int>((point - 0.5) * band), y);
-                if (previous) dc.DrawLine(*previous, position);
+                if (previous) {
+                    if (step_) {
+                        const wxPoint corner(position.x, previous->y);
+                        dc.DrawLine(*previous, corner);
+                        dc.DrawLine(corner, position);
+                    } else {
+                        dc.DrawLine(*previous, position);
+                    }
+                }
                 dc.DrawCircle(position, canvas_->FromDIP(3));
                 previous = position;
             } else {
