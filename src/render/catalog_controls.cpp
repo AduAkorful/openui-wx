@@ -1,4 +1,6 @@
 #include "catalog_controls.hpp"
+#include "bar_layout.hpp"
+#include "runtime_ffi.hpp"
 
 #include <wx/button.h>
 #include <wx/dataview.h>
@@ -91,19 +93,20 @@ Chart::Chart(wxWindow* parent)
     values_button_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { toggle_values(); });
 }
 
-bool Chart::update(NativeRows rows, wxString x_label, wxString y_label, int height, bool line, bool area, bool step) {
+bool Chart::update(NativeRows rows, wxString x_label, wxString y_label, int height, std::uint32_t flags) {
     if (rows_ == rows && x_label_ == x_label && y_label_ == y_label && height_ == height
-        && line_ == line && area_ == area && step_ == step) return false;
+        && flags_ == flags) return false;
     rows_ = std::move(rows);
     x_label_ = std::move(x_label);
     y_label_ = std::move(y_label);
     height_ = height;
-    line_ = line;
-    area_ = area;
-    step_ = step;
+    flags_ = flags;
+    if ((flags_ & horizontal_chart) && !rows_.empty()) {
+        height = std::clamp(static_cast<int>(rows_.front().size()) * 28 + 100, height, 600);
+    }
     canvas_->SetMinSize({FromDIP(260), FromDIP(height)});
     values_->SetMinSize(canvas_->GetMinSize());
-    values_button_->Enable(rows_.size() > 1 && !rows_.front().empty());
+    values_button_->Enable(values_->IsShown() || (rows_.size() > 1 && !rows_.front().empty()));
     if (values_->IsShown()) update_values();
     canvas_->Refresh();
     return true;
@@ -115,6 +118,7 @@ void Chart::toggle_values() {
     canvas_->Show(!show);
     values_->Show(show);
     values_button_->SetLabel(show ? "Hide chart values" : "Show chart values");
+    values_button_->Enable(show || (rows_.size() > 1 && !rows_.front().empty()));
     InvalidateBestSize();
     GetParent()->Layout();
     Layout();
@@ -123,9 +127,10 @@ void Chart::toggle_values() {
 void Chart::update_values() {
     NativeRows values;
     if (!rows_.empty()) {
-        values.emplace_back().push_back({x_label_.empty() ? "Category" : x_label_, std::nullopt});
+        const auto& category_label = flags_ & horizontal_chart ? y_label_ : x_label_;
+        values.emplace_back().push_back({category_label.empty() ? "Category" : category_label, std::nullopt});
         for (std::size_t series = 1; series < rows_.size(); ++series) {
-            values.front().push_back(rows_[series].front());
+            values.front().push_back({rows_[series].front().text, std::nullopt});
         }
         for (std::size_t category = 0; category < rows_.front().size(); ++category) {
             auto& row = values.emplace_back();
@@ -167,21 +172,28 @@ void Chart::paint(wxPaintEvent&) {
     }
 
     if (magnitude == 0) magnitude = 1;
-    double low = 0;
-    double high = 0;
-    for (std::size_t series = 1; series < rows_.size(); ++series) {
-        const auto end = std::min(categories + 1, rows_[series].size());
-        for (std::size_t point = 1; point < end; ++point) {
-            if (const auto number = rows_[series][point].number) {
-                low = std::min(low, *number / magnitude);
-                high = std::max(high, *number / magnitude);
+    const bool line = flags_ & line_chart;
+    const bool horizontal = flags_ & horizontal_chart;
+    const bool step = flags_ & step_chart;
+    const auto bars = line ? BarLayout{} : layout_bars(rows_, magnitude);
+    double low = bars.low;
+    double high = bars.high;
+    if (line) {
+        for (std::size_t series = 1; series < rows_.size(); ++series) {
+            const auto end = std::min(categories + 1, rows_[series].size());
+            for (std::size_t point = 1; point < end; ++point) {
+                if (const auto number = rows_[series][point].number) {
+                    low = std::min(low, *number / magnitude);
+                    high = std::max(high, *number / magnitude);
+                }
             }
         }
     }
     if (low == high) high = 1;
     const auto size = canvas_->GetClientSize();
-    const auto left = canvas_->FromDIP(y_label_.empty() ? 64 : 80);
-    const auto right = size.x - margin;
+    const auto left = horizontal ? std::min(canvas_->FromDIP(155), size.x * 2 / 5)
+                                 : canvas_->FromDIP(y_label_.empty() ? 64 : 80);
+    const auto right = size.x - (horizontal ? canvas_->FromDIP(36) : margin);
     const auto bottom = size.y - canvas_->FromDIP(x_label_.empty() ? 35 : 55);
     const auto legend_width = canvas_->FromDIP(112);
     const auto legend_columns = std::max(1, (right - left) / legend_width);
@@ -193,26 +205,55 @@ void Chart::paint(wxPaintEvent&) {
     const auto y_at = [&](double value) {
         return bottom - static_cast<int>(std::lround((value - low) / (high - low) * (bottom - top)));
     };
-    const auto band = static_cast<double>(right - left) / categories;
+    const auto x_at = [&](double value) {
+        return left + static_cast<int>(std::lround((value - low) / (high - low) * (right - left)));
+    };
+    const auto band = static_cast<double>(horizontal ? bottom - top : right - left) / categories;
     const auto zero = y_at(0.0);
     dc.SetPen(wxPen(foreground));
-    dc.DrawLine(left, top, left, bottom);
-    dc.DrawLine(left, zero, right, zero);
-    for (int tick = 0; tick <= 4; ++tick) {
-        const auto ratio = tick / 4.0;
-        const auto value = tick == 4 ? high : std::clamp(low + (high - low) * ratio, low, high);
-        const auto y = y_at(value);
-        const auto caption = wxString::Format("%.3g", value * magnitude);
-        const auto extent = dc.GetTextExtent(caption);
-        dc.DrawLine(left - 4, y, left, y);
-        dc.DrawText(caption, left - extent.x - 6, y - extent.y / 2);
+    if (horizontal) {
+        dc.DrawLine(left, bottom, right, bottom);
+        dc.DrawLine(x_at(0), top, x_at(0), bottom);
+    } else {
+        dc.DrawLine(left, top, left, bottom);
+        dc.DrawLine(left, zero, right, zero);
     }
-    const auto label_step = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(canvas_->FromDIP(54) / band)));
+    const int ticks = horizontal ? std::clamp((right - left) / canvas_->FromDIP(95), 1, 4) : 4;
+    for (int tick = 0; tick <= ticks; ++tick) {
+        const auto ratio = static_cast<double>(tick) / ticks;
+        const auto value = tick == ticks ? high : std::clamp(low + (high - low) * ratio, low, high);
+        const auto unscaled = value * magnitude;
+        const auto caption = std::isfinite(unscaled) ? wxString::Format("%.3g", unscaled)
+                                                     : wxString::Format("%.2g x %.2g", value, magnitude);
+        const auto extent = dc.GetTextExtent(caption);
+        if (horizontal) {
+            const auto x = x_at(value);
+            dc.DrawLine(x, bottom, x, bottom + 4);
+            dc.DrawText(caption, x - extent.x / 2, bottom + 6);
+        } else {
+            const auto y = y_at(value);
+            dc.DrawLine(left - 4, y, left, y);
+            dc.DrawText(caption, left - extent.x - 6, y - extent.y / 2);
+        }
+    }
+    const auto spacing = horizontal ? dc.GetCharHeight() + canvas_->FromDIP(3) : canvas_->FromDIP(54);
+    const auto label_step = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(spacing / band)));
     for (std::size_t category = 0; category < categories; category += label_step) {
         auto caption = rows_.front()[category].text;
-        if (caption.length() > 9) caption = caption.Left(8) + "…";
-        const auto width = dc.GetTextExtent(caption).x;
-        dc.DrawText(caption, left + static_cast<int>((category + 0.5) * band) - width / 2, bottom + 4);
+        if (horizontal) {
+            const auto available = left - canvas_->FromDIP(y_label_.empty() ? 12 : 30);
+            if (caption.length() > 40 || dc.GetTextExtent(caption).x > available) {
+                caption = caption.Left(40);
+                while (!caption.empty() && dc.GetTextExtent(caption + "…").x > available) caption.RemoveLast();
+                caption += "…";
+            }
+            dc.DrawText(caption, left - dc.GetTextExtent(caption).x - 6,
+                        top + static_cast<int>((category + 0.5) * band) - dc.GetCharHeight() / 2);
+        } else {
+            if (caption.length() > 9) caption = caption.Left(8) + "…";
+            const auto width = dc.GetTextExtent(caption).x;
+            dc.DrawText(caption, left + static_cast<int>((category + 0.5) * band) - width / 2, bottom + 4);
+        }
     }
     dc.DrawText(x_label_, left + (right - left - dc.GetTextExtent(x_label_).x) / 2,
                 size.y - dc.GetCharHeight() - 3);
@@ -225,7 +266,7 @@ void Chart::paint(wxPaintEvent&) {
         : std::array<wxColour, 6>{wxColour(18, 99, 176), wxColour(155, 55, 24), wxColour(23, 114, 72),
                                    wxColour(121, 61, 131), wxColour(115, 87, 18), wxColour(20, 111, 124)};
     // Fill only contiguous pairs. Missing samples break both the area and its outline.
-    if (area_) {
+    if (flags_ & area_chart) {
         dc.SetPen(*wxTRANSPARENT_PEN);
         for (std::size_t series = 1; series < rows_.size(); ++series) {
             const auto colour = colours[(series - 1) % colours.size()];
@@ -241,7 +282,7 @@ void Chart::paint(wxPaintEvent&) {
                 const int x2 = left + static_cast<int>((point - 0.5) * band);
                 const int y1 = y_at(*before / magnitude);
                 const int y2 = y_at(*after / magnitude);
-                if (step_) {
+                if (step) {
                     dc.DrawRectangle(x1, std::min(y1, zero), x2 - x1, std::abs(y1 - zero));
                 } else if ((*before < 0 && *after > 0) || (*before > 0 && *after < 0)) {
                     // Split at zero so opposite-sign segments form two simple polygons.
@@ -273,6 +314,7 @@ void Chart::paint(wxPaintEvent&) {
         auto caption = rows_[series].front().text;
         if (caption.length() > 12) caption = caption.Left(11) + "…";
         dc.DrawText(caption, legend_x + canvas_->FromDIP(15), legend_y);
+        if (!line) continue;
         std::optional<wxPoint> previous;
         for (std::size_t point = 1; point < rows_[series].size() && point <= categories; ++point) {
             const auto value = rows_[series][point].number;
@@ -281,24 +323,36 @@ void Chart::paint(wxPaintEvent&) {
                 continue;
             }
             const auto y = y_at(*value / magnitude);
-            if (line_) {
-                const wxPoint position(left + static_cast<int>((point - 0.5) * band), y);
-                if (previous) {
-                    if (step_) {
-                        const wxPoint corner(position.x, previous->y);
-                        dc.DrawLine(*previous, corner);
-                        dc.DrawLine(corner, position);
-                    } else {
-                        dc.DrawLine(*previous, position);
-                    }
+            const wxPoint position(left + static_cast<int>((point - 0.5) * band), y);
+            if (previous) {
+                if (step) {
+                    const wxPoint corner(position.x, previous->y);
+                    dc.DrawLine(*previous, corner);
+                    dc.DrawLine(corner, position);
+                } else {
+                    dc.DrawLine(*previous, position);
                 }
-                dc.DrawCircle(position, canvas_->FromDIP(3));
-                previous = position;
+            }
+            dc.DrawCircle(position, canvas_->FromDIP(3));
+            previous = position;
+        }
+    }
+    if (bars.slots) {
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        const auto width = 0.8 * band / bars.slots;
+        for (const auto& segment : bars.segments) {
+            dc.SetBrush(wxBrush(colours[segment.series % colours.size()]));
+            const auto offset = (segment.category + 0.1) * band + segment.slot * width;
+            if (horizontal) {
+                const auto start = x_at(segment.from);
+                const auto end = x_at(segment.to);
+                dc.DrawRectangle(std::min(start, end), top + static_cast<int>(offset),
+                                 std::max(1, std::abs(end - start)), std::max(1, static_cast<int>(width) - 1));
             } else {
-                const auto width = 0.8 * band / (rows_.size() - 1);
-                const auto x = left + static_cast<int>((point - 0.9) * band + (series - 1) * width);
-                dc.DrawRectangle(x, std::min(y, zero), std::max(1, static_cast<int>(width) - 1),
-                                 std::max(1, std::abs(y - zero)));
+                const auto start = y_at(segment.from);
+                const auto end = y_at(segment.to);
+                dc.DrawRectangle(left + static_cast<int>(offset), std::min(start, end),
+                                 std::max(1, static_cast<int>(width) - 1), std::max(1, std::abs(end - start)));
             }
         }
     }

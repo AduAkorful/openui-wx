@@ -212,8 +212,8 @@
     ],
     "BarChart": [
       "Partial",
-      "Native-drawn grouped bars with axes, legend and tabular values. Stacks, interaction and wider chart variants remain open.",
-      "installed_sdk.native_catalog"
+      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values. Chart interaction remains open.",
+      "bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog"
     ],
     "LineChart": [
       "Partial",
@@ -222,13 +222,18 @@
     ],
     "Series": [
       "Data mapping",
-      "BarChart, LineChart and AreaChart consume category and finite values, preserving missing values as gaps. Other chart families remain open.",
+      "BarChart, HorizontalBarChart, LineChart and AreaChart consume category and finite values, preserving missing samples. Other chart families remain open.",
       "installed_sdk.native_catalog"
     ],
     "AreaChart": [
       "Partial",
       "Native-drawn linear and step areas with a zero baseline, signed values, gaps, legend and tabular values. Natural curves and chart interaction remain open.",
       "area_and_step_chart_projection_preserves_gaps, installed_sdk.native_catalog"
+    ],
+    "HorizontalBarChart": [
+      "Partial",
+      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Wide category lists and chart interaction remain open.",
+      "bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog"
     ]
   },
   "gaps": {
@@ -241,6 +246,6 @@
     "MetricIndicatorInline MetricIndicatorWithStrikethrough": "Native metric formatting and semantic values are pending.",
     "SnippetCardItem SnippetCardBlock OverviewCardItem OverviewCardBlock ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending.",
     "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
-    "RadarChart HorizontalBarChart PieChart RadialChart SingleStackedBarChart Slice ScatterChart ScatterSeries Point": "This chart type or its data projection is pending."
+    "RadarChart PieChart RadialChart SingleStackedBarChart Slice ScatterChart ScatterSeries Point": "This chart type or its data projection is pending."
   }
 }

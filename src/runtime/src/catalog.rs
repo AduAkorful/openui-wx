@@ -21,6 +21,7 @@ pub(super) const LINE_CHART: u32 = 4;
 pub(super) const DISABLED: u32 = 8;
 pub(super) const AREA_CHART: u32 = 16;
 pub(super) const STEP_CHART: u32 = 32;
+pub(super) const HORIZONTAL_CHART: u32 = 64;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -420,12 +421,15 @@ impl Snapshot {
                 node.flags |= STEP_CHART;
             }
         }
+        if element.name == "HorizontalBarChart" {
+            node.flags |= HORIZONTAL_CHART;
+        }
         let supported = if line {
             matches!(variant, "" | "linear" | "step")
         } else {
-            matches!(variant, "" | "grouped")
+            matches!(variant, "" | "grouped" | "stacked")
         };
-        if !supported || element.props.get("stackGroups").is_some_and(|value| !value.is_null()) {
+        if !supported {
             self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
             return;
         }
@@ -435,9 +439,35 @@ impl Snapshot {
             self.diagnostics.push(("chart-size-limit", node.statement.clone()));
         }
         node.data.push(labels.iter().take(MAX_CATEGORIES).map(|value| Cell::label(label_value(value))).collect());
+        let groups = match element.props.get("stackGroups") {
+            Some(Value::Map(groups)) => Some(groups),
+            _ => None,
+        };
+        let mut slots = HashMap::new();
+        let mut next_slot = 0;
         for value in series.iter().take(MAX_SERIES) {
             let Value::Element(series) = value else { continue };
-            let mut row = vec![Cell::label(prop(series, "category"))];
+            let category = prop(series, "category");
+            let mut header = Cell::label(category);
+            // Bar headers carry the projected slot index alongside the display name.
+            // In grouped mode an unmapped series occupies its own slot.
+            if !line {
+                let slot = if variant == "stacked" {
+                    0
+                } else if let Some(group) = groups.and_then(|map| map.get(category)).and_then(Value::as_str) {
+                    *slots.entry(group).or_insert_with(|| {
+                        let slot = next_slot;
+                        next_slot += 1;
+                        slot
+                    })
+                } else {
+                    let slot = next_slot;
+                    next_slot += 1;
+                    slot
+                };
+                header.number = Some(slot as f64);
+            }
+            let mut row = vec![header];
             for value in items(series, "values").iter().take(MAX_CATEGORIES) {
                 row.push(Cell {
                     text: String::new(),
@@ -455,6 +485,26 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bar_slots_preserve_grouping_and_signs() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([horizontal, grouped, stacked])
+horizontal = HorizontalBarChart(["A", "B"], [Series("One", [2, -3]), Series("Two", [5, null])], "stacked", "Value", "Category")
+grouped = BarChart(["A"], [Series("One", [2]), Series("Two", [4]), Series("Three", [8]), Series("Four", [-3])], "grouped", null, null, null, {One: "G", Three: "G"})
+stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", null, null, null, {One: "G", Two: "H"})
+"#, 2).unwrap();
+        let chart = |name| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
+        let slots = |node: &Node| node.data.iter().skip(1).map(|row| row[0].number.unwrap() as usize).collect::<Vec<_>>();
+        let horizontal = chart("horizontal");
+        assert_eq!(horizontal.kind, CHART);
+        assert_eq!(horizontal.flags, HORIZONTAL_CHART);
+        assert_eq!(slots(horizontal), vec![0, 0]);
+        assert_eq!(horizontal.data[1][2].number, Some(-3.0));
+        assert_eq!(horizontal.data[2][2].number, None);
+        assert_eq!(slots(chart("grouped")), vec![0, 1, 0, 2]);
+        assert_eq!(slots(chart("stacked")), vec![0, 0]);
+    }
 
     #[test]
     fn area_and_step_chart_projection_preserves_gaps() {

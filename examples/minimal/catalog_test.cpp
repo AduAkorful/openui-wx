@@ -249,7 +249,7 @@ more = AccordionItem("details", "Renamed section", [code])
         }
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
-        if (!verify_basic_widgets() || !verify_area_chart()) return;
+        if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -334,6 +334,55 @@ plot = AreaChart(["A", "B", "C", "D"], [Series("Revenue", [5,-3,null,2])], "line
         chart->Refresh();
         chart->Update();
         return require(!values->IsShown(), "step area did not return to the drawing");
+    }
+
+    bool verify_bar_charts() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"(root = Stack([horizontal, vertical])
+horizontal = HorizontalBarChart(["First category", "Second category"], [Series("Revenue", [5,-3]), Series("Cost", [4,null])], "stacked", "Amount", "Region")
+)";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "horizontal bar streaming fixture failed")) return false;
+        auto* chart = named<wxPanel>(*panel_, "horizontal");
+        if (!require(chart, "horizontal chart was not projected")) return false;
+        chart->Refresh();
+        chart->Update();
+        auto* button = find_child(*chart, [](wxWindow& window) {
+            const auto* candidate = wxDynamicCast(&window, wxButton);
+            return candidate && candidate->GetLabelText() == "Show chart values";
+        });
+        if (!require(button, "horizontal chart missing values button")) return false;
+        command(*button, wxEVT_BUTTON);
+        auto* values = wxDynamicCast(find_child(*chart, [](wxWindow& window) {
+            return window.GetName() == "Chart values" && window.IsShown();
+        }), wxDataViewListCtrl);
+        if (!require(values && values->GetItemCount() == 2 && values->GetColumnCount() == 3
+                     && values->GetColumn(0)->GetTitle() == "Region" && values->GetColumn(1)->GetTitle() == "Revenue"
+                     && values->GetTextValue(1, 1) == "-3" && values->GetTextValue(1, 2).empty(),
+                     "horizontal chart did not expose category and original signed samples")) return false;
+        button->SetFocus();
+        constexpr std::string_view tail = R"(vertical = BarChart(["A", "B"], [Series("Revenue", [4,-5]), Series("Cost", [3,-2]), Series("Other", [2,1])], "grouped", "Region", "Amount", 200, {Revenue: "Total", Cost: "Total"})
+)";
+        if (!require(panel_->append_chunk(session, tail) == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "horizontal") == chart && values->IsShown()
+                     && wxWindow::FindFocus() == button && named<wxPanel>(*panel_, "vertical"),
+                     "bar chart streaming lost the open values grid, focus or widget identity")) return false;
+        constexpr std::string_view changed = R"(horizontal = HorizontalBarChart(["First category", "Second category"], [Series("Revenue", [8,-7]), Series("Cost", [4,2])], "grouped", "Amount", "Region")
+vertical = BarChart(["A", "B"], [Series("Revenue", [4,-5]), Series("Cost", [3,-2]), Series("Other", [2,1])], "stacked", "Region", "Amount", 200)
+)";
+        auto* vertical = named<wxPanel>(*panel_, "vertical");
+        if (!require(panel_->apply_edit(session, changed) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "horizontal") == chart && values->IsShown()
+                     && values->GetTextValue(1, 1) == "-7" && values->GetTextValue(1, 2) == "2"
+                     && named<wxPanel>(*panel_, "vertical") == vertical,
+                     "bar variant edit failed to preserve controls and update values")) return false;
+        command(*button, wxEVT_BUTTON);
+        chart->Refresh();
+        chart->Update();
+        vertical->Refresh();
+        vertical->Update();
+        return require(!values->IsShown(), "grouped horizontal chart did not return to the drawing");
     }
 
     RendererPanel* panel_ = nullptr;

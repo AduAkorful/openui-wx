@@ -855,9 +855,7 @@ private:
             break;
         case NodeKind::chart:
             changed = static_cast<detail::Chart*>(widget.window)->update(std::move(data), text, hint, node.aux,
-                                                                         node.flags & detail::line_chart,
-                                                                         node.flags & detail::area_chart,
-                                                                         node.flags & detail::step_chart);
+                                                                         node.flags);
             break;
         case NodeKind::slider: {
             auto* slider = static_cast<wxSlider*>(widget.window);

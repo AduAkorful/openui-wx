@@ -101,6 +101,11 @@ if(BUILD_TESTING)
     add_test(NAME core.utf8_stream COMMAND openuiwx_utf8_stream_test)
 
     if(OPENUIWX_BUILD_RENDERER)
+        add_executable(openuiwx_bar_layout_test tests/core/bar_layout_test.cpp)
+        target_include_directories(openuiwx_bar_layout_test PRIVATE src/render)
+        target_compile_features(openuiwx_bar_layout_test PRIVATE cxx_std_20)
+        target_link_libraries(openuiwx_bar_layout_test PRIVATE wxWidgets::wxWidgets)
+        add_test(NAME core.bar_layout COMMAND openuiwx_bar_layout_test)
         add_test(NAME runtime.adapter COMMAND "${OPENUIWX_CARGO}" test --locked ${cargo_offline}
             --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/Cargo.toml"
             --target-dir "${cargo_target}")

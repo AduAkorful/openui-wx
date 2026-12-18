@@ -517,7 +517,7 @@ impl Snapshot {
             "Slider" if self.slider(element, form, runtime, &mut node) => {}
             "DatePicker" if self.date_picker(element, form, runtime, &mut node) => {}
             "Table" => self.table(element, &mut node),
-            "BarChart" | "LineChart" | "AreaChart" => self.chart(element, &mut node),
+            "BarChart" | "HorizontalBarChart" | "LineChart" | "AreaChart" => self.chart(element, &mut node),
             "Tabs" => {
                 node.kind = NOTEBOOK;
                 slots = &["items"];
