@@ -249,7 +249,8 @@ more = AccordionItem("details", "Renamed section", [code])
         }
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
-        if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts() || !verify_polar_charts()) return;
+        if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
+            || !verify_polar_charts() || !verify_point_charts()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -443,6 +444,75 @@ radial = RadialChart(["First", "Second"], [1, 7])
         }), wxDataViewListCtrl);
         return require(radial_values && radial_values->GetItemCount() == 2
                        && radial_values->GetTextValue(1, 1) == "7", "radial chart values did not reflect the edit");
+    }
+
+    bool verify_point_charts() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"(root = Stack([scatter, radar, stack])
+scatter = ScatterChart([ScatterSeries("A", [Point(-3, 4, 5), Point(2, 0), Point(null, 1)]), ScatterSeries("B", [Point(0, -6, -4)])], "Time", "Score")
+)";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "scatter streaming fixture failed")) return false;
+        auto* chart = named<wxPanel>(*panel_, "scatter");
+        if (!require(chart, "scatter chart was not projected")) return false;
+        chart->Refresh();
+        chart->Update();
+        const auto open_values = [](wxPanel& chart) {
+            auto* button = find_child(chart, [](wxWindow& window) {
+                const auto* candidate = wxDynamicCast(&window, wxButton);
+                return candidate && candidate->GetLabelText() == "Show chart values";
+            });
+            if (button) command(*button, wxEVT_BUTTON);
+            return button;
+        };
+        const auto grid = [](wxPanel& chart) {
+            return wxDynamicCast(find_child(chart, [](wxWindow& window) {
+                return window.GetName() == "Chart values" && window.IsShown();
+            }), wxDataViewListCtrl);
+        };
+        auto* button = open_values(*chart);
+        auto* values = grid(*chart);
+        if (!require(button && values && values->GetColumnCount() == 4 && values->GetItemCount() == 3
+                     && values->GetColumn(0)->GetTitle() == "Dataset" && values->GetTextValue(0, 0) == "A"
+                     && values->GetTextValue(0, 1) == "-3" && values->GetTextValue(1, 3).empty()
+                     && values->GetTextValue(2, 0) == "B" && values->GetTextValue(2, 3) == "-4",
+                     "scatter grid lost signed coordinates, dataset names or optional sizes")) return false;
+        button->SetFocus();
+        constexpr std::string_view tail = R"(radar = RadarChart(["Quality", "Speed", "Price"], [Series("One", [-2, null, 5]), Series("Two", [2, 3, 4])])
+stack = SingleStackedBarChart(["North", "South", "West"], [5, 3, 2])
+)";
+        if (!require(panel_->append_chunk(session, tail) == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "scatter") == chart && values->IsShown()
+                     && wxWindow::FindFocus() == button && named<wxPanel>(*panel_, "radar") && named<wxPanel>(*panel_, "stack"),
+                     "scatter streaming lost values-grid identity or focus")) return false;
+        auto* radar = named<wxPanel>(*panel_, "radar");
+        auto* stack = named<wxPanel>(*panel_, "stack");
+        constexpr std::string_view changed = R"(scatter = ScatterChart([ScatterSeries("A", [Point(-9, 4, 8), Point(2, 0)]), ScatterSeries("B", [Point(0, -6)])], "Time", "Score")
+radar = RadarChart(["Quality", "Speed", "Price"], [Series("One", [-4, null, 8]), Series("Two", [2, 3, 4])])
+stack = SingleStackedBarChart(["North", "South", "West"], [6, 0, null])
+)";
+        if (!require(panel_->apply_edit(session, changed) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "scatter") == chart && values->IsShown()
+                     && values->GetTextValue(0, 1) == "-9" && values->GetTextValue(0, 3) == "8"
+                     && named<wxPanel>(*panel_, "radar") == radar && named<wxPanel>(*panel_, "stack") == stack,
+                     "point-chart edit failed to preserve controls and update scatter samples")) return false;
+        command(*button, wxEVT_BUTTON);
+        chart->Refresh();
+        chart->Update();
+        radar->Refresh();
+        radar->Update();
+        if (!require(open_values(*radar), "radar chart missing values control")) return false;
+        const auto* radar_values = grid(*radar);
+        if (!require(radar_values && radar_values->GetItemCount() == 3 && radar_values->GetTextValue(0, 1) == "-4"
+                     && radar_values->GetTextValue(1, 1).empty(), "radar chart lost signed and missing samples")) return false;
+        stack->Refresh();
+        stack->Update();
+        if (!require(open_values(*stack), "single stacked bar missing values control")) return false;
+        const auto* stack_values = grid(*stack);
+        return require(stack_values && stack_values->GetItemCount() == 3
+                       && stack_values->GetTextValue(0, 1) == "6" && stack_values->GetTextValue(1, 1) == "0"
+                       && stack_values->GetTextValue(2, 1).empty(), "single stacked bar lost original data");
     }
 
     RendererPanel* panel_ = nullptr;

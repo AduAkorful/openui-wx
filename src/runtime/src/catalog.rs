@@ -26,6 +26,9 @@ pub(super) const POLAR_CHART: u32 = 128;
 pub(super) const DONUT_CHART: u32 = 256;
 pub(super) const SEMICIRCULAR_CHART: u32 = 512;
 pub(super) const RADIAL_CHART: u32 = 1024;
+pub(super) const SINGLE_STACK_CHART: u32 = 2048;
+pub(super) const RADAR_CHART: u32 = 4096;
+pub(super) const SCATTER_CHART: u32 = 8192;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -415,6 +418,9 @@ impl Snapshot {
         node.aux = 260;
         if element.name == "RadialChart" {
             node.flags |= RADIAL_CHART;
+        } else if element.name == "SingleStackedBarChart" {
+            node.flags |= SINGLE_STACK_CHART;
+            node.aux = 180;
         } else {
             match prop(element, "variant") {
                 "" | "pie" => {},
@@ -458,6 +464,41 @@ impl Snapshot {
         node.data.push(samples);
     }
 
+    pub(super) fn scatter_chart(&mut self, element: &Element, node: &mut Node) {
+        node.kind = CHART;
+        node.flags = SCATTER_CHART;
+        node.aux = 300;
+        node.text = prop(element, "xLabel").to_owned();
+        node.hint = prop(element, "yLabel").to_owned();
+        node.data.push(vec![Cell::label("Dataset"), Cell::label("X"), Cell::label("Y"), Cell::label("Z")]);
+        let datasets = items(element, "datasets");
+        let mut limited = datasets.len() > MAX_SERIES;
+        for (index, value) in datasets.iter().take(MAX_SERIES).enumerate() {
+            let Value::Element(dataset) = value else { continue };
+            let points = items(dataset, "points");
+            limited |= points.len() > MAX_CATEGORIES;
+            for value in points.iter().take(MAX_CATEGORIES) {
+                if node.data.len() > MAX_TABLE_ROWS {
+                    limited = true;
+                    break;
+                }
+                let Value::Element(point) = value else { continue };
+                let (Some(x), Some(y)) = (number(point, "x"), number(point, "y")) else { continue };
+                // The header cell's number carries the dataset palette index; its
+                // text remains the dataset name. The values grid strips the index.
+                node.data.push(vec![
+                    Cell { text: prop(dataset, "name").to_owned(), number: Some(index as f64) },
+                    Cell { text: String::new(), number: Some(x) },
+                    Cell { text: String::new(), number: Some(y) },
+                    Cell { text: String::new(), number: number(point, "z") },
+                ]);
+            }
+        }
+        if limited {
+            self.diagnostics.push(("chart-size-limit", node.statement.clone()));
+        }
+    }
+
     pub(super) fn chart(&mut self, element: &Element, node: &mut Node) {
         node.kind = CHART;
         node.aux = number(element, "height").unwrap_or(240.0).clamp(140.0, 600.0) as i32;
@@ -465,6 +506,11 @@ impl Snapshot {
         node.hint = prop(element, "yLabel").to_owned();
         let variant = prop(element, "variant");
         let line = matches!(element.name.as_str(), "LineChart" | "AreaChart");
+        let radar = element.name == "RadarChart";
+        if radar {
+            node.flags |= RADAR_CHART;
+            node.aux = 300;
+        }
         if line {
             node.flags |= LINE_CHART;
             if element.name == "AreaChart" {
@@ -477,7 +523,9 @@ impl Snapshot {
         if element.name == "HorizontalBarChart" {
             node.flags |= HORIZONTAL_CHART;
         }
-        let supported = if line {
+        let supported = if radar {
+            variant.is_empty()
+        } else if line {
             matches!(variant, "" | "linear" | "step")
         } else {
             matches!(variant, "" | "grouped" | "stacked")
@@ -504,7 +552,7 @@ impl Snapshot {
             let mut header = Cell::label(category);
             // Bar headers carry the projected slot index alongside the display name.
             // In grouped mode an unmapped series occupies its own slot.
-            if !line {
+            if !line && !radar {
                 let slot = if variant == "stacked" {
                     0
                 } else if let Some(group) = groups.and_then(|map| map.get(category)).and_then(Value::as_str) {
@@ -538,6 +586,41 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scatter_radar_and_single_stack_projection() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([scatter, radar, stack])
+scatter = ScatterChart([ScatterSeries("A", [Point(-3, 4, 5), Point(2, 0), Point(null, 1), Point(1, 2, -4)]), ScatterSeries("B", [Point(0, -6)])], "Time", "Score")
+radar = RadarChart(["A", "B", "C"], [Series("One", [-1, null, 5]), Series("Two", [2, 3, 4])])
+stack = SingleStackedBarChart(["A", "B", "C"], [4, 0, null])
+"#, 2).unwrap();
+        let chart = |name| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
+        let scatter = chart("scatter");
+        assert_eq!(scatter.flags, SCATTER_CHART);
+        assert_eq!(scatter.data.len(), 5);
+        assert_eq!(scatter.data[1][0].text, "A");
+        assert_eq!(scatter.data[1][1].number, Some(-3.0));
+        assert_eq!(scatter.data[1][3].number, Some(5.0));
+        assert_eq!(scatter.data[2][3].number, None);
+        assert_eq!(scatter.data[3][3].number, Some(-4.0));
+        assert_eq!(scatter.data[4][0].number, Some(1.0));
+        let radar = chart("radar");
+        assert_eq!(radar.flags, RADAR_CHART);
+        assert_eq!(radar.data[1][1].number, Some(-1.0));
+        assert_eq!(radar.data[1][2].number, None);
+        assert_eq!(radar.data[1][0].number, None);
+        assert_eq!(chart("stack").flags, POLAR_CHART | SINGLE_STACK_CHART);
+        assert_eq!(chart("stack").data[1][2].number, Some(0.0));
+        assert_eq!(chart("stack").data[1][3].number, None);
+
+        let points = vec!["Point(1, 2)"; MAX_CATEGORIES + 1].join(",");
+        let source = format!("root = ScatterChart([ScatterSeries(\"Wide\", [{points}])])");
+        let mut bounded = Session::new().unwrap();
+        bounded.ingest(&source, 2).unwrap();
+        assert_eq!(bounded.snapshot.nodes[0].data.len(), MAX_CATEGORIES + 1);
+        assert!(bounded.snapshot.diagnostics.contains(&("chart-size-limit", "root".to_owned())));
+    }
 
     #[test]
     fn polar_charts_preserve_values_and_bound_projection() {

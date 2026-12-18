@@ -38,6 +38,9 @@ constexpr std::uint32_t polar_chart = 128;
 constexpr std::uint32_t donut_chart = 256;
 constexpr std::uint32_t semicircular_chart = 512;
 constexpr std::uint32_t radial_chart = 1024;
+constexpr std::uint32_t single_stack_chart = 2048;
+constexpr std::uint32_t radar_chart = 4096;
+constexpr std::uint32_t scatter_chart = 8192;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {

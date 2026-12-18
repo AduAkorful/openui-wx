@@ -31,6 +31,8 @@ public:
 private:
     void paint(wxPaintEvent& event);
     void paint_polar(wxDC& dc, const wxColour& background, const wxColour& foreground);
+    void paint_scatter(wxDC& dc, const wxColour& background, const wxColour& foreground);
+    void paint_radar(wxDC& dc, const wxColour& background, const wxColour& foreground);
     void toggle_values();
     void update_values();
 
