@@ -29,6 +29,7 @@ pub(super) const RADIAL_CHART: u32 = 1024;
 pub(super) const SINGLE_STACK_CHART: u32 = 2048;
 pub(super) const RADAR_CHART: u32 = 4096;
 pub(super) const SCATTER_CHART: u32 = 8192;
+pub(super) const MARKDOWN_LABEL: u32 = 16384;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -412,6 +413,24 @@ impl Snapshot {
         }
     }
 
+    pub(super) fn bounded_markdown(&mut self, source: &str, statement: &str) -> String {
+        const MAX_BYTES: usize = 32 * 1024;
+        const MAX_LINES: usize = 512;
+        let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+        let source = normalized.as_str();
+        let mut end = source.len().min(MAX_BYTES);
+        while !source.is_char_boundary(end) { end -= 1; }
+        if let Some((index, _)) = source[..end].match_indices('\n').nth(MAX_LINES - 1) {
+            end = index;
+        }
+        let mut text = source[..end].replace('\0', "\u{fffd}");
+        if end < source.len() {
+            self.diagnostics.push(("markdown-size-limit", statement.to_owned()));
+            text.push_str("\n[Markdown display limit reached]");
+        }
+        text
+    }
+
     pub(super) fn polar_chart(&mut self, element: &Element, node: &mut Node) {
         node.kind = CHART;
         node.flags = POLAR_CHART;
@@ -586,6 +605,31 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_projects_source_and_bounds_unicode() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([md, label])
+md = MarkDownRenderer("**Café**", "sunk")
+label = TextContent("*Hello*", "large-heavy")
+"#, 2).unwrap();
+        let md = page.snapshot.nodes.iter().find(|node| node.statement == "md").unwrap();
+        assert_eq!(md.kind, MARKDOWN);
+        assert_eq!(md.text, "**Café**");
+        assert_eq!(md.hint, "sunk");
+        let label = page.snapshot.nodes.iter().find(|node| node.statement == "label").unwrap();
+        assert_eq!(label.flags, MARKDOWN_LABEL);
+        assert!(label.bold);
+        assert_eq!(label.hint, "large-heavy");
+
+        let source = format!("root = MarkDownRenderer(\"{}\")", "🙂".repeat(8193));
+        let mut bounded = Session::new().unwrap();
+        bounded.ingest(&source, 2).unwrap();
+        let md = &bounded.snapshot.nodes[0];
+        assert_eq!(md.text.chars().filter(|ch| *ch == '🙂').count(), 8192);
+        assert!(md.text.ends_with("[Markdown display limit reached]"));
+        assert!(bounded.snapshot.diagnostics.contains(&("markdown-size-limit", "root".to_owned())));
+    }
 
     #[test]
     fn scatter_radar_and_single_stack_projection() {

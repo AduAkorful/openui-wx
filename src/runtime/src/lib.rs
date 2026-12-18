@@ -27,6 +27,7 @@ const LABEL: u32 = 3;
 const INPUT: u32 = 4;
 const BUTTON: u32 = 5;
 const NATIVE: u32 = 18;
+const MARKDOWN: u32 = 19;
 
 #[repr(C)]
 #[derive(Default)]
@@ -488,9 +489,16 @@ impl Snapshot {
             "TagBlock" => {
                 node.text = items(element, "tags").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" · ");
             }
+            "MarkDownRenderer" => {
+                node.kind = MARKDOWN;
+                node.text = self.bounded_markdown(prop(element, "textMarkdown"), &node.statement);
+                node.hint = prop(element, "variant").to_owned();
+            }
             "TextContent" => {
-                node.text = prop(element, "text").to_owned();
+                node.text = self.bounded_markdown(prop(element, "text"), &node.statement);
+                node.hint = prop(element, "size").to_owned();
                 node.bold = matches!(prop(element, "size"), "small-heavy" | "large-heavy");
+                node.flags |= MARKDOWN_LABEL;
             }
             "Label" | "Tag" => node.text = prop(element, "text").to_owned(),
             "Text" | "BoldText" => {

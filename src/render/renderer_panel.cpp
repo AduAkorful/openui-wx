@@ -3,6 +3,7 @@
 #include "openui/wx/utf8_stream.hpp"
 #include "runtime_ffi.hpp"
 #include "catalog_controls.hpp"
+#include "markdown_control.hpp"
 #include "gtk_accessibility.hpp"
 
 #include <wx/button.h>
@@ -505,7 +506,8 @@ private:
             break;
         }
         case NodeKind::label:
-            widget.window = new wxStaticText(parent, wxID_ANY, {});
+            if (node.flags & detail::markdown_label) widget.window = new detail::MarkdownLabel(parent);
+            else widget.window = new wxStaticText(parent, wxID_ANY, {});
             break;
         case NodeKind::native: {
             const auto component = detail::copy(node.component);
@@ -637,6 +639,9 @@ private:
             widget.window = page;
             break;
         }
+        case NodeKind::markdown:
+            widget.window = new detail::MarkdownControl(parent);
+            break;
         case NodeKind::code: {
             auto* code = new wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
                                         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
@@ -756,11 +761,15 @@ private:
         }
         case NodeKind::label: {
             auto* label = static_cast<wxStaticText*>(widget.window);
+            const auto weight = node.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL;
+            if (node.flags & detail::markdown_label) {
+                changed = static_cast<detail::MarkdownLabel*>(widget.window)->update(detail::copy(node.text), hint, node.bold);
+                break;
+            }
             if (label->GetLabelText() != text) {
                 label->SetLabelText(text);
                 changed = true;
             }
-            const auto weight = node.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL;
             auto font = label->GetFont();
             if (font.GetWeight() != weight) {
                 font.SetWeight(weight);
@@ -890,6 +899,9 @@ private:
                 widget.window->SetLabel(text);
                 changed = true;
             }
+            break;
+        case NodeKind::markdown:
+            changed = static_cast<detail::MarkdownControl*>(widget.window)->update(detail::copy(node.text), hint);
             break;
         case NodeKind::code: {
             auto* code = static_cast<wxTextCtrl*>(widget.window);

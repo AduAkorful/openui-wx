@@ -12,6 +12,7 @@
 #include <wx/frame.h>
 #include <wx/notebook.h>
 #include <wx/radiobox.h>
+#include <wx/richtext/richtextctrl.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/statline.h>
@@ -250,7 +251,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts()) return;
+            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -513,6 +514,58 @@ stack = SingleStackedBarChart(["North", "South", "West"], [6, 0, null])
         return require(stack_values && stack_values->GetItemCount() == 3
                        && stack_values->GetTextValue(0, 1) == "6" && stack_values->GetTextValue(1, 1) == "0"
                        && stack_values->GetTextValue(2, 1).empty(), "single stacked bar lost original data");
+    }
+
+    bool verify_markdown() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([field, summary, md])
+field = Input("name", "Name")
+summary = TextContent("**Summary** & <safe>", "large-heavy")
+md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n- List\n> Quote\n[Docs](https://example.invalid)\n<script>literal</script>\n![Alt](file:///secret)\n*unfinished)OPENUI";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "Markdown streaming fixture failed")) return false;
+        auto* field = named<wxTextCtrl>(*panel_, "field");
+        auto* md = named<wxRichTextCtrl>(*panel_, "md");
+        auto* summary = named<wxStaticText>(*panel_, "summary");
+        if (!require(field && md && !md->IsEditable() && summary
+                     && summary->GetLabelText() == "Summary & <safe>" && summary->GetFont().GetWeight() == wxFONTWEIGHT_BOLD,
+                     "Markdown and formatted native text were not materialized")) return false;
+        const auto initial = md->GetValue();
+        const auto bold = initial.Find("Bold");
+        const auto italic = initial.Find("italic");
+        const auto code = initial.Find("code");
+        const auto link = initial.Find("Docs");
+        wxRichTextAttr bold_style, italic_style, code_style, heading_style, link_style, body_style;
+        if (!require(bold != wxNOT_FOUND && italic != wxNOT_FOUND && code != wxNOT_FOUND && link != wxNOT_FOUND
+                     && md->GetStyle(bold, bold_style) && bold_style.GetFontWeight() == wxFONTWEIGHT_BOLD
+                     && md->GetStyle(italic, italic_style) && italic_style.GetFontStyle() == wxFONTSTYLE_ITALIC
+                     && md->GetStyle(code, code_style) && code_style.GetFontFamily() == wxFONTFAMILY_TELETYPE
+                     && md->GetStyle(0, heading_style) && md->GetStyle(link, body_style)
+                     && heading_style.GetFontSize() > body_style.GetFontSize()
+                     && md->GetStyle(link, link_style) && link_style.GetURL().empty()
+                     && initial.Contains("Docs (https://example.invalid)")
+                     && initial.Contains("<script>literal</script>") && initial.Contains("![Alt](file:///secret)")
+                     && initial.EndsWith("*unfinished"), "native Markdown styles, inert markup or partial text are incorrect")) return false;
+        field->SetValue("Edited name");
+        field->SetFocus();
+        field->SetInsertionPoint(6);
+        if (!require(panel_->append_chunk(session, R"OPENUI(*\nMore", "sunk")
+)OPENUI") == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxRichTextCtrl>(*panel_, "md") == md && named<wxTextCtrl>(*panel_, "field") == field
+                     && wxWindow::FindFocus() == field && field->GetValue() == "Edited name" && field->GetInsertionPoint() == 6
+                     && md->GetValue().EndsWith("unfinished\nMore"),
+                     "Markdown streaming lost focus, form edits, or rich-text identity")) return false;
+        md->SetFocus();
+        md->SetSelection(0, 4);
+        if (!require(panel_->apply_edit(session, R"OPENUI(md = MarkDownRenderer("# Overview\n**Changed** and `code`", "card")
+)OPENUI") == UpdateResult::applied && named<wxRichTextCtrl>(*panel_, "md") == md
+                     && wxWindow::FindFocus() == md && !md->IsEditable()
+                     && md->GetValue() == "Overview\nChanged and code" && field->GetValue() == "Edited name",
+                     "completed Markdown edit replaced a widget or modified the form")) return false;
+        long from = 0, to = 0;
+        md->GetSelection(&from, &to);
+        return require(from == 0 && to == 4, "Markdown edit lost its text selection");
     }
 
     RendererPanel* panel_ = nullptr;

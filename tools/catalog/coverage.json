@@ -17,8 +17,8 @@
     ],
     "TextContent": [
       "Partial",
-      "Plain native text and heavy weight. Markdown and exact sizes remain open.",
-      "installed_sdk.native_catalog"
+      "Native static text with escaped Markdown markup where supported, literal fallback, relative body sizes and weight. Full Markdown and wrapping remain open.",
+      "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "Text": [
       "Partial",
@@ -269,10 +269,14 @@
       "Partial",
       "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Negative values are diagnosed and retained in the grid; interaction and legacy Slice input remain open.",
       "scatter_radar_and_single_stack_projection, core.polar_layout, installed_sdk.native_catalog"
+    ],
+    "MarkDownRenderer": [
+      "Partial",
+      "Selectable read-only wxRichTextCtrl with headings, basic emphasis, inline and fenced code, bullets, quotes, inert links and literal HTML and image syntax. Bounded source and formatting; nested Markdown, tables and clickable links remain open.",
+      "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog"
     ]
   },
   "gaps": {
-    "MarkDownRenderer": "A native rich-text Markdown subset is pending.",
     "Image ImageBlock ImageGallery Icon ImageText ImageTextLarge": "Native image and icon loading, resource policy and fallback are pending.",
     "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
     "IconButton": "Native icon resolution and accessible icon button behavior are pending.",

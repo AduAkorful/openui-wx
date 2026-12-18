@@ -79,7 +79,7 @@ In a live-enabled build with tests, `native.workbench_live_transport` exercises 
 
 ## Build, install and run the independent host
 
-Use CMake 3.27+, a C++20 compiler, Cargo with a Rust 2024 toolchain, and wxWidgets 3.2 with the core, base, and adv modules. The example also requires wxWidgets' native UI action simulator. The verified configuration uses Linux x86-64, Clang 21, Rust 1.98, wxGTK 3.2.9 and Xvfb. Cargo resolves the locked dependencies at build time. Once cached, use `-DOPENUIWX_CARGO_OFFLINE=ON` for an offline build. The Rust adapter currently uses Cargo's development profile for every CMake configuration.
+Use CMake 3.27+, a C++20 compiler, Cargo with a Rust 2024 toolchain, and wxWidgets 3.2 with the core, base, adv, and richtext modules. The example also requires wxWidgets' native UI action simulator. The verified configuration uses Linux x86-64, Clang 21, Rust 1.98, wxGTK 3.2.9 and Xvfb. Cargo resolves the locked dependencies at build time. Once cached, use `-DOPENUIWX_CARGO_OFFLINE=ON` for an offline build. The Rust adapter currently uses Cargo's development profile for every CMake configuration.
 
 ```sh
 cmake -S . -B build/dev-linux -DCMAKE_BUILD_TYPE=Debug

@@ -26,7 +26,7 @@ install(TARGETS openuiwx_core EXPORT OpenUIWXTargets)
 install(FILES include/openui/wx/utf8_stream.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/openui/wx")
 
 if(OPENUIWX_BUILD_RENDERER)
-    find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base adv)
+    find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base adv richtext)
 elseif(BUILD_TESTING AND OPENUIWX_NATIVE_SMOKE)
     find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base)
 endif()
@@ -52,7 +52,8 @@ if(OPENUIWX_BUILD_RENDERER)
         VERBATIM)
     add_custom_target(openuiwx_runtime_build DEPENDS "${runtime_archive}")
 
-    add_library(openuiwx_renderer SHARED src/render/renderer_panel.cpp src/render/catalog_controls.cpp)
+    add_library(openuiwx_renderer SHARED src/render/renderer_panel.cpp src/render/catalog_controls.cpp
+        src/render/markdown.cpp src/render/markdown_control.cpp)
     add_library(OpenUIWX::Renderer ALIAS openuiwx_renderer)
     add_dependencies(openuiwx_renderer openuiwx_runtime_build)
     set_target_properties(openuiwx_renderer PROPERTIES
@@ -116,6 +117,10 @@ if(BUILD_TESTING)
         target_compile_features(openuiwx_point_layout_test PRIVATE cxx_std_20)
         target_link_libraries(openuiwx_point_layout_test PRIVATE wxWidgets::wxWidgets)
         add_test(NAME core.point_layout COMMAND openuiwx_point_layout_test)
+        add_executable(openuiwx_markdown_test tests/core/markdown_test.cpp src/render/markdown.cpp)
+        target_include_directories(openuiwx_markdown_test PRIVATE src/render)
+        target_compile_features(openuiwx_markdown_test PRIVATE cxx_std_20)
+        add_test(NAME core.markdown COMMAND openuiwx_markdown_test)
         add_test(NAME runtime.adapter COMMAND "${OPENUIWX_CARGO}" test --locked ${cargo_offline}
             --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/Cargo.toml"
             --target-dir "${cargo_target}")
