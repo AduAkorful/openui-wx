@@ -303,6 +303,12 @@ class RendererPanel(wx.Panel):
     def _update_native_widget(self, index: int, widget: wx.Window, values: tuple[NativeValue, ...]) -> None:
         self._components[index].update(widget, values)
 
+    def register_image(self, source: str, bitmap: wx.Bitmap) -> bool:
+        """Approve a decoded bitmap by exact source before the first stream."""
+        if not isinstance(source, str) or not isinstance(bitmap, wx.Bitmap):
+            raise TypeError("Expected a source string and wx.Bitmap.")
+        return bool(_native.register_image(self._mount, source, bitmap))
+
     def begin_stream(self) -> int:
         session = _native.begin(self._mount)
         if self._tools:

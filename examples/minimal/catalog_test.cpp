@@ -10,12 +10,14 @@
 #include <wx/dateevt.h>
 #include <wx/evtloop.h>
 #include <wx/frame.h>
+#include <wx/image.h>
 #include <wx/notebook.h>
 #include <wx/radiobox.h>
 #include <wx/richtext/richtextctrl.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/statline.h>
+#include <wx/statbmp.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
@@ -90,6 +92,15 @@ public:
         : wxFrame(nullptr, wxID_ANY, "OpenUI WX Native Catalog", wxDefaultPosition, {780, 700}),
           timer_(this), preview_(preview) {
         panel_ = new RendererPanel(this);
+        wxImage wide(240, 120);
+        wide.SetRGB(wxRect(0, 0, 240, 120), 32, 116, 198);
+        wxImage tall(40, 80);
+        tall.SetRGB(wxRect(0, 0, 40, 80), 30, 156, 102);
+        assets_registered_ = panel_->register_image("asset:wide", wxBitmap(wide))
+            && panel_->register_image("asset:tall", wxBitmap(tall))
+            && !panel_->register_image("asset:wide", wxBitmap(wide))
+            && !panel_->register_image("asset:invalid", wxBitmap{})
+            && !panel_->register_image("asset:large", wxBitmap(2049, 1));
         auto* layout = new wxBoxSizer(wxVERTICAL);
         layout->Add(panel_, 1, wxEXPAND);
         SetSizer(layout);
@@ -105,9 +116,11 @@ public:
     }
 
     void start() {
+        if (!require(assets_registered_, "host image registry did not enforce approved resources and limits")) return;
         session_ = panel_->begin_stream();
         if (preview_) {
-            const auto source = std::string(program) + "late = InlineHeader(\"Native catalog\", \"Offline component sample\")\n";
+            const auto source = std::string(program) + R"(late = Stack([InlineHeader("Native catalog", "Offline component sample"), ImageText("asset:wide", "Approved local asset", "Host-registered bitmap", "Resources are resolved by exact source", true), IconText(Icon("check"), null, null, "Native icon")])
+)";
             const auto result = panel_->replace_document(session_, source);
             SetStatusText(result == UpdateResult::applied ? "Offline sample" : "Catalog failed to load");
             return;
@@ -251,7 +264,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown()) return;
+            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -568,6 +581,108 @@ md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n- List\n> Quote\n[D
         return require(from == 0 && to == 4, "Markdown edit lost its text selection");
     }
 
+    bool verify_media() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([field, picture, blocked, localPath, icon, unknown, button, gallery, thumb, iconText, large])
+field = Input("name", "Name")
+picture = Image("Approved image", imageSource)
+blocked = ImageBlock("https://example.invalid/private.png", "Remote image")
+localPath = Image("Private file", "file:///etc/passwd")
+icon = Icon("check")
+unknown = Icon("unrecognized-name")
+button = IconButton("Send", Icon("arrow-right"), @ToAssistant("Send image"), null, "large")
+gallery = ImageGallery([{src: "asset:wide", alt: "First", details: "Details"}, {src: "https://example.invalid/gallery.png", alt: "Second"}])
+thumb = ImageText("asset:wide", "Thumbnail", "Title", "Subtitle", true, "horizontal", 48)
+iconText = IconText(Icon("info"), null, null, "Information")
+large = ImageTextLarge("asset:tall", "Large", "Banner", "Subtitle")
+)OPENUI";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "media streaming fixture failed")) return false;
+        auto* field = named<wxTextCtrl>(*panel_, "field");
+        auto* picture = named<wxPanel>(*panel_, "picture");
+        auto* blocked = named<wxPanel>(*panel_, "blocked");
+        auto* local = named<wxPanel>(*panel_, "localPath");
+        auto* icon = named<wxPanel>(*panel_, "icon");
+        auto* unknown = named<wxPanel>(*panel_, "unknown");
+        auto* button = named<wxButton>(*panel_, "button");
+        auto* gallery = named<wxPanel>(*panel_, "gallery");
+        const auto bitmap = [](wxWindow& parent) {
+            return wxDynamicCast(find_child(parent, [](wxWindow& window) {
+                return wxDynamicCast(&window, wxStaticBitmap) != nullptr;
+            }), wxStaticBitmap);
+        };
+        const auto fallback = [](wxWindow& parent, const wxString& label) {
+            return find_child(parent, [&label](wxWindow& window) {
+                const auto* text = wxDynamicCast(&window, wxStaticText);
+                return text && text->IsShown() && text->GetLabelText() == label;
+            }) != nullptr;
+        };
+        const auto diagnosed = [this](std::string_view code, std::string_view statement) {
+            for (const auto& item : panel_->diagnostics()) {
+                if (item.code == code && item.statement == statement) return true;
+            }
+            return false;
+        };
+        if (!require(field && picture && blocked && local && icon && unknown && button && gallery
+                     && bitmap(*picture) && !bitmap(*picture)->IsShown()
+                     && fallback(*blocked, "Image unavailable: Remote image")
+                     && fallback(*local, "Image unavailable: Private file")
+                     && !bitmap(*blocked)->IsShown() && !bitmap(*local)->IsShown()
+                     && bitmap(*icon) && bitmap(*icon)->IsShown()
+                     && fallback(*unknown, "Icon unavailable: unrecognized-name")
+                     && button->GetBitmapLabel().IsOk() && !button->IsEnabled()
+                     && diagnosed("image-unavailable", "blocked")
+                     && diagnosed("gallery-image-unavailable", "gallery"),
+                     "media policy, fallback, gallery or streaming icon button was incorrect")) return false;
+        const auto actions_before = actions_;
+        command(*button, wxEVT_BUTTON);
+        if (!require(actions_ == actions_before, "streaming icon button dispatched an action")) return false;
+        auto* picture_bitmap = bitmap(*picture);
+        field->SetValue("Edited");
+        field->SetFocus();
+        field->SetInsertionPoint(3);
+        if (!require(panel_->append_chunk(session, "imageSource = \"asset:wide\"\n") == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "picture") == picture && bitmap(*picture) == picture_bitmap
+                     && picture_bitmap->IsShown() && picture_bitmap->GetName() == "Approved image"
+                     && picture_bitmap->GetBitmap().GetWidth() == 160 && picture_bitmap->GetBitmap().GetHeight() == 80
+                     && field->GetValue() == "Edited" && field->GetInsertionPoint() == 3 && wxWindow::FindFocus() == field
+                     && button->IsEnabled() && !diagnosed("image-unavailable", "picture"),
+                     "approved resource did not resolve in place or focus and form state changed")) return false;
+        auto* thumb = named<wxPanel>(*panel_, "thumb");
+        auto* icon_text = named<wxPanel>(*panel_, "iconText");
+        auto* large = named<wxPanel>(*panel_, "large");
+        if (!require(thumb && icon_text && large && bitmap(*thumb)->GetBitmap().GetWidth() == 48
+                     && bitmap(*thumb)->GetBitmap().GetHeight() == 24
+                     && bitmap(*icon_text)->GetBitmap().IsOk() && bitmap(*large)->GetBitmap().IsOk()
+                     && fallback(*gallery, "Image unavailable: Second"),
+                     "thumbnail aspect ratio or composite media projection failed")) return false;
+        command(*button, wxEVT_BUTTON);
+        if (!require(actions_ == actions_before + 1 && action_ && action_->message == "Send image",
+                     "enabled icon button did not dispatch its typed action")) return false;
+        if (!require(panel_->apply_edit(session, R"(imageSource = "asset:tall"
+gallery = ImageGallery([{src: "asset:tall", alt: "Only approved"}])
+)") == UpdateResult::applied && named<wxPanel>(*panel_, "picture") == picture
+                     && bitmap(*picture) == picture_bitmap && picture_bitmap->GetBitmap().GetWidth() == 40
+                     && picture_bitmap->GetBitmap().GetHeight() == 80
+                     && named<wxPanel>(*panel_, "gallery") == gallery && !diagnosed("gallery-image-unavailable", "gallery"),
+                     "media source edit or gallery shrink failed to update in place")) return false;
+        if (!require(panel_->apply_edit(session, R"(imageSource = "file:///private.png")") == UpdateResult::applied
+                     && !picture_bitmap->IsShown() && fallback(*picture, "Image unavailable: Approved image")
+                     && diagnosed("image-unavailable", "picture")
+                     && !panel_->register_image("asset:late", wxBitmap(16, 16)),
+                     "unapproved replacement displayed a stale bitmap or allowed late resource registration")) return false;
+        const auto replay = panel_->begin_replay_stream();
+        if (!require(replay && panel_->replace_document(replay, R"(root = Stack([picture, button])
+picture = ImageBlock("asset:wide", "Replay image")
+button = IconButton("Send", Icon("check"), @ToAssistant("Blocked"))
+)") == UpdateResult::applied, "media replay fixture failed")) return false;
+        auto* replay_picture = named<wxPanel>(*panel_, "picture");
+        auto* replay_button = named<wxButton>(*panel_, "button");
+        return require(replay_picture && bitmap(*replay_picture)->IsShown() && replay_button && !replay_button->IsEnabled(),
+                       "offline replay lost approved assets or enabled an action");
+    }
+
     RendererPanel* panel_ = nullptr;
     wxTimer timer_;
     wxUIActionSimulator simulator_;
@@ -582,6 +697,7 @@ md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n- List\n> Quote\n[D
     bool pressed_ = false;
     std::chrono::steady_clock::time_point deadline_;
     bool preview_;
+    bool assets_registered_ = false;
 };
 
 } // namespace

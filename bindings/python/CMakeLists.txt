@@ -45,7 +45,7 @@ if(SKBUILD)
     install(FILES
         "${examples}/__init__.py" "${examples}/report.py"
         "${examples}/stations.py" "${examples}/stations.csv" "${examples}/station-report.openui"
-        "${examples}/notes.py" "${examples}/verify_queries.py" "${examples}/verify_mutations.py"
+        "${examples}/notes.py" "${examples}/verify_queries.py" "${examples}/verify_mutations.py" "${examples}/verify_media.py"
         verify_abi.py "${examples}/../../apps/workbench/fixtures/quarterly-report.openui"
         DESTINATION openui_wx_examples)
 endif()
@@ -69,6 +69,10 @@ if(BUILD_TESTING)
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/wxpython/verify_mutations.py"
             "$<TARGET_FILE_DIR:_openui_wx>")
     set_tests_properties(installed_sdk.wxpython_mutations PROPERTIES TIMEOUT 25 LABELS native)
+    add_test(NAME installed_sdk.wxpython_media
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/wxpython/verify_media.py"
+            "$<TARGET_FILE_DIR:_openui_wx>")
+    set_tests_properties(installed_sdk.wxpython_media PROPERTIES TIMEOUT 25 LABELS native)
     add_test(NAME installed_sdk.wxpython_abi_guard
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/verify_abi.py"
             "$<TARGET_FILE_DIR:_openui_wx>")

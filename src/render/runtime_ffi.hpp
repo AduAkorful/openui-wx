@@ -24,7 +24,7 @@ inline std::string copy(Text text) {
 
 enum class NodeKind : std::uint32_t {
     column = 1, row, label, input, button, choice, radio, check, separator,
-    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown
+    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown, media, gallery
 };
 
 constexpr std::uint32_t multiline = 1;
@@ -42,6 +42,9 @@ constexpr std::uint32_t single_stack_chart = 2048;
 constexpr std::uint32_t radar_chart = 4096;
 constexpr std::uint32_t scatter_chart = 8192;
 constexpr std::uint32_t markdown_label = 16384;
+constexpr std::uint32_t media_icon = 32768;
+constexpr std::uint32_t media_horizontal = 65536;
+constexpr std::uint32_t icon_button = 131072;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {

@@ -30,12 +30,16 @@ pub(super) const SINGLE_STACK_CHART: u32 = 2048;
 pub(super) const RADAR_CHART: u32 = 4096;
 pub(super) const SCATTER_CHART: u32 = 8192;
 pub(super) const MARKDOWN_LABEL: u32 = 16384;
+pub(super) const MEDIA_ICON: u32 = 32768;
+pub(super) const MEDIA_HORIZONTAL: u32 = 65536;
+pub(super) const ICON_BUTTON: u32 = 131072;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
 const MAX_TABLE_ROWS: usize = 1024;
 const MAX_CATEGORIES: usize = 128;
 const MAX_SERIES: usize = 12;
+const MAX_GALLERY_IMAGES: usize = 16;
 
 #[derive(Default)]
 pub(super) struct Cell {
@@ -44,7 +48,7 @@ pub(super) struct Cell {
 }
 
 impl Cell {
-    fn label(text: impl Into<String>) -> Self {
+    pub(super) fn label(text: impl Into<String>) -> Self {
         Self { text: text.into(), number: None }
     }
 }
@@ -131,6 +135,16 @@ fn number(element: &Element, key: &str) -> Option<f64> {
     match element.props.get(key) {
         Some(Value::Num(value)) if value.is_finite() => Some(*value),
         _ => None,
+    }
+}
+
+pub(super) fn icon_size(size: &str) -> i32 {
+    match size {
+        "xs" | "extra-small" => 16,
+        "s" | "sm" | "small" => 20,
+        "l" | "lg" | "large" => 32,
+        "xl" => 40,
+        _ => 24,
     }
 }
 
@@ -413,6 +427,76 @@ impl Snapshot {
         }
     }
 
+    fn media_source(&mut self, value: &str, statement: &str) -> String {
+        if value.len() > 2048 || value.contains('\0') {
+            self.diagnostics.push(("media-source-limit", statement.to_owned()));
+            String::new()
+        } else {
+            value.to_owned()
+        }
+    }
+
+    pub(super) fn icon_props(&mut self, element: &Element, statement: &str) -> (String, String) {
+        let icon = match element.props.get("icon") {
+            Some(Value::Element(icon)) if icon.name == "Icon" => icon.as_ref(),
+            _ => return (String::new(), String::new()),
+        };
+        (self.media_source(prop(icon, "name"), statement),
+         self.media_source(prop(icon, "category"), statement))
+    }
+
+    pub(super) fn media(&mut self, element: &Element, node: &mut Node) {
+        node.kind = MEDIA;
+        let icon = matches!(element.name.as_str(), "Icon" | "IconText");
+        if icon {
+            node.flags |= MEDIA_ICON;
+            if element.name == "Icon" {
+                node.text = self.media_source(prop(element, "name"), &node.statement);
+                node.hint = self.media_source(prop(element, "category"), &node.statement);
+                node.aux = 24;
+            } else {
+                (node.text, node.hint) = self.icon_props(element, &node.statement);
+                node.aux = icon_size(prop(element, "iconSize"));
+            }
+            node.extent = node.aux;
+        } else {
+            node.text = self.media_source(prop(element, "src"), &node.statement);
+            node.hint = prop(element, "alt").to_owned();
+            (node.aux, node.extent) = match element.name.as_str() {
+                "ImageText" => {
+                    let size = number(element, "imageSize").unwrap_or(48.0).clamp(16.0, 160.0) as i32;
+                    (size, size)
+                }
+                "ImageBlock" | "ImageTextLarge" => (420, 260),
+                _ => (160, 120),
+            };
+        }
+        if matches!(element.name.as_str(), "ImageText" | "IconText") && prop(element, "layout") != "vertical" {
+            node.flags |= MEDIA_HORIZONTAL;
+        }
+        if matches!(element.name.as_str(), "ImageText" | "ImageTextLarge" | "IconText") {
+            node.bold = element.name == "ImageTextLarge" || matches!(element.props.get("bold"), Some(Value::Bool(true)));
+            node.data.push(vec![Cell::label(prop(element, "title")), Cell::label(prop(element, "subtitle"))]);
+        }
+    }
+
+    pub(super) fn gallery(&mut self, element: &Element, node: &mut Node) {
+        node.kind = GALLERY;
+        let images = items(element, "images");
+        if images.len() > MAX_GALLERY_IMAGES {
+            self.diagnostics.push(("gallery-size-limit", node.statement.clone()));
+        }
+        for value in images.iter().take(MAX_GALLERY_IMAGES) {
+            let Value::Map(image) = value else { continue };
+            let text = |key| image.get(key).and_then(Value::as_str).unwrap_or("");
+            node.data.push(vec![
+                Cell::label(self.media_source(text("src"), &node.statement)),
+                Cell::label(text("alt")),
+                Cell::label(text("details")),
+            ]);
+        }
+    }
+
     pub(super) fn bounded_markdown(&mut self, source: &str, statement: &str) -> String {
         const MAX_BYTES: usize = 32 * 1024;
         const MAX_LINES: usize = 512;
@@ -605,6 +689,51 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_projection_and_icon_action() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([image, icon, thumb, gallery, send])
+image = Image("Alt", "asset:approved")
+icon = Icon("check", "status")
+thumb = ImageText("asset:approved", "Thumb", "Title", "Subtitle", true, "horizontal", 48)
+gallery = ImageGallery([{src: "asset:approved", alt: "First", details: "Details"}, {src: "https://example.invalid/private"}])
+send = IconButton("Send", Icon("arrow-right"), @ToAssistant("Send report"), null, "large")
+"#, 2).unwrap();
+        let index = |name| page.snapshot.nodes.iter().position(|node| node.statement == name).unwrap();
+        let image = &page.snapshot.nodes[index("image")];
+        assert_eq!(image.kind, MEDIA);
+        assert_eq!(image.text, "asset:approved");
+        assert_eq!(image.hint, "Alt");
+        let icon = &page.snapshot.nodes[index("icon")];
+        assert_eq!(icon.flags, MEDIA_ICON);
+        assert_eq!(icon.text, "check");
+        let thumb = &page.snapshot.nodes[index("thumb")];
+        assert_eq!(thumb.flags, MEDIA_HORIZONTAL);
+        assert_eq!(thumb.aux, 48);
+        assert_eq!(thumb.data[0][0].text, "Title");
+        assert!(thumb.bold);
+        let gallery = &page.snapshot.nodes[index("gallery")];
+        assert_eq!(gallery.kind, GALLERY);
+        assert_eq!(gallery.data[0][2].text, "Details");
+        assert_eq!(gallery.data.len(), 2);
+        let send_index = index("send");
+        assert_eq!(page.snapshot.nodes[send_index].flags, ICON_BUTTON);
+        assert_eq!(page.snapshot.nodes[send_index].data[0][0].text, "arrow-right");
+        assert_eq!(page.snapshot.nodes[send_index].data[0][2].number, Some(32.0));
+        page.click(send_index).unwrap();
+        assert_eq!(page.events[0].message, "Send report");
+
+        let source = format!("root = ImageGallery([{}])", vec![r#"{src: "asset:one"}"#; MAX_GALLERY_IMAGES + 1].join(","));
+        let mut bounded = Session::new().unwrap();
+        bounded.ingest(&source, 2).unwrap();
+        assert_eq!(bounded.snapshot.nodes[0].data.len(), MAX_GALLERY_IMAGES);
+        assert!(bounded.snapshot.diagnostics.contains(&("gallery-size-limit", "root".to_owned())));
+        let source = format!("root = Image(\"Alt\", \"{}\")", "a".repeat(2049));
+        bounded.ingest(&source, 2).unwrap();
+        assert!(bounded.snapshot.nodes[0].text.is_empty());
+        assert!(bounded.snapshot.diagnostics.contains(&("media-source-limit", "root".to_owned())));
+    }
 
     #[test]
     fn markdown_projects_source_and_bounds_unicode() {

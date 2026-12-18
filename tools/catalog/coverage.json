@@ -274,17 +274,55 @@
       "Partial",
       "Selectable read-only wxRichTextCtrl with headings, basic emphasis, inline and fenced code, bullets, quotes, inert links and literal HTML and image syntax. Bounded source and formatting; nested Markdown, tables and clickable links remain open.",
       "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog"
+    ],
+    "Image": [
+      "Partial",
+      "Native bitmap from an exact host-approved source with aspect ratio, alt text and unavailable fallback. Network and file loading are host-controlled; sizing parity remains open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "ImageBlock": [
+      "Partial",
+      "Native bounded bitmap with visible alt text and unavailable fallback. Loading animation and sizing parity remain open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "ImageGallery": [
+      "Partial",
+      "Bounded two-column native bitmap and alt/detail layout with in-place slot updates and unavailable fallbacks. Modal preview and responsive layout remain open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "Icon": [
+      "Partial",
+      "Curated native wxArtProvider name and topical category mapping with readable unknown-icon fallback. The full upstream icon set remains open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "IconButton": [
+      "Partial",
+      "Native labelled bitmap button, size mapping and typed action with streaming and replay disablement. Icon-only shape and variant styling remain open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "IconText": [
+      "Partial",
+      "Native icon with readable fallback, heading, subtitle, weight and horizontal or vertical layout. Badge variants and full icon catalog remain open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "ImageText": [
+      "Partial",
+      "Native bounded thumbnail with title, subtitle, weight, layout and visible alt fallback. Avatar styling remains open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "ImageTextLarge": [
+      "Partial",
+      "Native bounded banner bitmap with bold title, subtitle and alt fallback. Full-width responsive image styling remains open.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ]
   },
   "gaps": {
-    "Image ImageBlock ImageGallery Icon ImageText ImageTextLarge": "Native image and icon loading, resource policy and fallback are pending.",
     "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
-    "IconButton": "Native icon resolution and accessible icon button behavior are pending.",
     "Carousel": "Native paging, current-page state and input navigation are pending.",
-    "EntityList ListBlock ListItem IconText": "Native list rows, structured content and row actions are pending.",
     "MetricIndicatorInline MetricIndicatorWithStrikethrough": "Native metric formatting and semantic values are pending.",
     "SnippetCardItem SnippetCardBlock OverviewCardItem OverviewCardBlock ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending.",
     "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
-    "Slice": "This chart type or its data projection is pending."
+    "Slice": "This chart type or its data projection is pending.",
+    "EntityList ListBlock ListItem": "Native list rows, structured content and row actions are pending."
   }
 }

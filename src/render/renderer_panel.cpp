@@ -4,6 +4,7 @@
 #include "runtime_ffi.hpp"
 #include "catalog_controls.hpp"
 #include "markdown_control.hpp"
+#include "media_controls.hpp"
 #include "gtk_accessibility.hpp"
 
 #include <wx/button.h>
@@ -74,6 +75,7 @@ struct Widget {
     wxWeakRef<wxWindow> native_child;
     std::optional<std::vector<NativeValue>> native_values;
     bool native_failed = false;
+    const char* media_error = nullptr;
     std::size_t index = 0;
     std::uint64_t instance = 0;
     std::string component;
@@ -134,6 +136,10 @@ public:
         viewport_->SetScrollRate(panel_.FromDIP(16), panel_.FromDIP(16));
     }
 
+    bool register_image(std::string_view source, const wxBitmap& bitmap) {
+        return wxIsMainThread() && !applying_ && generation_ == 0 && images_.add(source, bitmap);
+    }
+
     SessionId begin(bool replay = false) {
         if (!wxIsMainThread() || applying_) {
             return 0;
@@ -142,6 +148,7 @@ public:
         replay_ = replay;
         replay_elapsed_ms_ = 0;
         clear_widgets();
+        images_.clear_cache();
         diagnostics_.clear();
         inspection_.reset();
         profile_.reset();
@@ -556,7 +563,7 @@ private:
         case NodeKind::button: {
             auto* button = new wxButton(parent, wxID_ANY, {});
             button->Bind(wxEVT_BUTTON, [this, key, button, lifetime](wxCommandEvent&) {
-                if (!lifetime.expired() && is_current(key, button)) click(key);
+                if (!lifetime.expired() && is_current(key, button) && button->IsEnabled()) click(key);
             });
             widget.window = button;
             break;
@@ -639,6 +646,12 @@ private:
             widget.window = page;
             break;
         }
+        case NodeKind::media:
+            widget.window = new detail::MediaControl(parent);
+            break;
+        case NodeKind::gallery:
+            widget.window = new detail::GalleryControl(parent);
+            break;
         case NodeKind::markdown:
             widget.window = new detail::MarkdownControl(parent);
             break;
@@ -784,6 +797,22 @@ private:
                 button->SetLabelText(text);
                 changed = true;
             }
+            if (node.flags & detail::icon_button) {
+                if (widget.data != data) {
+                    const auto& icon = data.front();
+                    const auto bundle = detail::resolve_icon(icon[0].text, icon[1].text,
+                                                              static_cast<int>(*icon[2].number));
+                    button->SetBitmap(bundle);
+                    widget.media_error = bundle.IsOk() ? nullptr : "icon-unavailable";
+                    widget.data = std::move(data);
+                    changed = true;
+                }
+                const bool enabled = !replay_ && stream_->status() == StreamStatus::finished;
+                if (button->IsThisEnabled() != enabled) {
+                    button->Enable(enabled);
+                    changed = true;
+                }
+            }
             break;
         }
         case NodeKind::input: {
@@ -900,6 +929,31 @@ private:
                 changed = true;
             }
             break;
+        case NodeKind::media: {
+            detail::MediaSpec spec;
+            spec.source = detail::copy(node.text);
+            spec.alt = hint;
+            spec.icon = node.flags & detail::media_icon;
+            spec.horizontal = node.flags & detail::media_horizontal;
+            spec.bold = node.bold;
+            spec.width = node.aux;
+            spec.height = node.extent;
+            if (!data.empty()) {
+                spec.title = data[0][0].text;
+                spec.subtitle = data[0][1].text;
+            }
+            auto* media = static_cast<detail::MediaControl*>(widget.window);
+            changed = media->update(spec, images_);
+            widget.media_error = media->unavailable()
+                ? (spec.icon ? "icon-unavailable" : "image-unavailable") : nullptr;
+            break;
+        }
+        case NodeKind::gallery: {
+            auto* gallery = static_cast<detail::GalleryControl*>(widget.window);
+            changed = gallery->update(data, images_);
+            widget.media_error = gallery->unavailable() ? "gallery-image-unavailable" : nullptr;
+            break;
+        }
         case NodeKind::markdown:
             changed = static_cast<detail::MarkdownControl*>(widget.window)->update(detail::copy(node.text), hint);
             break;
@@ -1069,6 +1123,9 @@ private:
             if (widget.native_failed) {
                 diagnostics_.push_back({"native-component-failed", detail::copy(views[widget.index].statement)});
             }
+            if (widget.media_error) {
+                diagnostics_.push_back({widget.media_error, detail::copy(views[widget.index].statement)});
+            }
         }
         ++revision_;
         if (inspection_) {
@@ -1165,6 +1222,7 @@ private:
     RendererOptions options_;
     InspectionMode inspection_mode_;
     NativeComponentRegistry registry_;
+    detail::ImageRegistry images_;
     std::chrono::steady_clock::time_point clock_start_;
     wxScrolledWindow* viewport_;
     wxBoxSizer* layout_;
@@ -1202,6 +1260,10 @@ RendererPanel::RendererPanel(wxWindow* parent, RendererOptions options, Inspecti
     : wxPanel(parent), impl_(std::make_unique<Impl>(*this, std::move(options), inspection, std::move(registry))) {}
 
 RendererPanel::~RendererPanel() = default;
+
+bool RendererPanel::register_image(std::string_view source, const wxBitmap& bitmap) {
+    return impl_->register_image(source, bitmap);
+}
 
 SessionId RendererPanel::begin_stream() { return impl_->begin(); }
 SessionId RendererPanel::begin_replay_stream() { return impl_->begin(true); }

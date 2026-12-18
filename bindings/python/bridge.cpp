@@ -8,6 +8,7 @@
 #error The wxPython embedding proof requires wxGTK.
 #endif
 
+#include <wx/bitmap.h>
 #include <wxPython/sip.h>
 #include <wxPython/wxpy_api.h>
 
@@ -285,6 +286,27 @@ PyObject* attach(PyObject*, PyObject* args) {
     });
 }
 
+PyObject* register_image(PyObject*, PyObject* args) {
+    PyObject* capsule;
+    PyObject* source;
+    PyObject* bitmap;
+    if (!PyArg_ParseTuple(args, "OOO", &capsule, &source, &bitmap)) return nullptr;
+    auto* mount = active_mount(capsule);
+    if (!mount) return nullptr;
+    Py_ssize_t size;
+    const char* name = PyUnicode_AsUTF8AndSize(source, &size);
+    if (!name) return nullptr;
+    return guarded([&]() -> PyObject* {
+        void* pointer = nullptr;
+        if (!wxPyConvertWrappedPtr(bitmap, &pointer, "wxBitmap") || !pointer) {
+            if (!PyErr_Occurred()) PyErr_SetString(PyExc_TypeError, "Expected a live wx.Bitmap.");
+            return nullptr;
+        }
+        return PyBool_FromLong(mount->renderer().register_image(
+            std::string_view(name, static_cast<std::size_t>(size)), *static_cast<wxBitmap*>(pointer)));
+    });
+}
+
 PyObject* begin(PyObject*, PyObject* capsule) {
     auto* mount = active_mount(capsule);
     if (!mount) return nullptr;
@@ -521,6 +543,7 @@ PyMethodDef methods[] = {
     {"set_accessible_name", set_accessible_name, METH_VARARGS, nullptr},
     {"attach", attach, METH_VARARGS, nullptr},
     {"begin", begin, METH_O, nullptr},
+    {"register_image", register_image, METH_VARARGS, nullptr},
     {"append", append, METH_VARARGS, nullptr},
     {"finish", end_stream<&RendererPanel::finish_stream>, METH_VARARGS, nullptr},
     {"cancel", end_stream<&RendererPanel::cancel_stream>, METH_VARARGS, nullptr},

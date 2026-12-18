@@ -28,6 +28,8 @@ const INPUT: u32 = 4;
 const BUTTON: u32 = 5;
 const NATIVE: u32 = 18;
 const MARKDOWN: u32 = 19;
+const MEDIA: u32 = 20;
+const GALLERY: u32 = 21;
 
 #[repr(C)]
 #[derive(Default)]
@@ -293,6 +295,10 @@ impl Session {
 
     fn click(&mut self, index: usize) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
+        if node.flags & ICON_BUTTON != 0 && self.source.is_none() {
+            self.events.clear();
+            return Ok(());
+        }
         let Interaction::Button { form, plan, unsupported } = &node.interaction else {
             return Err(());
         };
@@ -489,6 +495,10 @@ impl Snapshot {
             "TagBlock" => {
                 node.text = items(element, "tags").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" · ");
             }
+            "Image" | "ImageBlock" | "ImageText" | "ImageTextLarge" | "Icon" | "IconText" => {
+                self.media(element, &mut node);
+            }
+            "ImageGallery" => self.gallery(element, &mut node),
             "MarkDownRenderer" => {
                 node.kind = MARKDOWN;
                 node.text = self.bounded_markdown(prop(element, "textMarkdown"), &node.statement);
@@ -537,9 +547,17 @@ impl Snapshot {
                 node.text = prop(element, "trigger").to_owned();
                 slots = &["content"];
             }
-            "Button" => {
+            "Button" | "IconButton" => {
                 node.kind = BUTTON;
-                node.text = prop(element, "label").to_owned();
+                node.text = prop(element, if element.name == "IconButton" { "name" } else { "label" }).to_owned();
+                if element.name == "IconButton" {
+                    node.flags |= ICON_BUTTON;
+                    let (name, category) = self.icon_props(element, &node.statement);
+                    node.data.push(vec![Cell::label(name), Cell::label(category), Cell {
+                        text: String::new(),
+                        number: Some(icon_size(prop(element, "size")) as f64),
+                    }]);
+                }
                 let (plan, unsupported) = match element.props.get("action") {
                     Some(Value::Plan(plan)) => (Some(plan.clone()), false),
                     None | Some(Value::Null) => (None, false),

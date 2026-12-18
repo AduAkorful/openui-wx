@@ -16,6 +16,7 @@
 #include <vector>
 
 class wxTextCtrl;
+class wxBitmap;
 
 namespace openui::wx {
 
@@ -144,6 +145,12 @@ public:
     RendererPanel(wxWindow* parent, RendererOptions options, InspectionMode inspection,
                   NativeComponentRegistry registry);
     ~RendererPanel() override;
+
+    // Register a predecoded, host-approved bitmap by exact source identifier.
+    // Call on the GUI thread before the first session. Duplicate, invalid,
+    // oversized or excess entries are rejected. The renderer never opens a
+    // model-provided path or URL.
+    [[nodiscard]] bool register_image(std::string_view source, const wxBitmap& bitmap);
 
     // Starts a fresh session. Zero indicates initialization failure.
     [[nodiscard]] SessionId begin_stream();
