@@ -314,15 +314,38 @@
       "Partial",
       "Native bounded banner bitmap with bold title, subtitle and alt fallback. Full-width responsive image styling remains open.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+    ],
+    "EntityList": [
+      "Partial",
+      "Native key/value rows with right alignment, numeric monospaced font, compact size and optional header/footer in default size. Wrapping and inline Markdown remain open.",
+      "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
+    ],
+    "ListBlock": [
+      "Partial",
+      "Native numbered or approved-thumbnail rows with compact size and keyed item reconciliation. Responsive list styling remains open.",
+      "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
+    ],
+    "ListItem": [
+      "Partial",
+      "Native title, subtitle, optional thumbnail fallback and labelled action button in a ListBlock. Actions use the page scope and are disabled during replay. Whole-row click and action icon styling remain open.",
+      "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
+    ],
+    "MetricIndicatorInline": [
+      "Partial",
+      "Native bold value, inline subtext and signed trend with arrow and theme-aware colour. Exact typography and assistive announcements remain open.",
+      "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
+    ],
+    "MetricIndicatorWithStrikethrough": [
+      "Partial",
+      "Native value, struck-through previous value, subtext and signed trend with arrow and theme-aware colour. Exact typography and assistive announcements remain open.",
+      "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ]
   },
   "gaps": {
     "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
     "Carousel": "Native paging, current-page state and input navigation are pending.",
-    "MetricIndicatorInline MetricIndicatorWithStrikethrough": "Native metric formatting and semantic values are pending.",
     "SnippetCardItem SnippetCardBlock OverviewCardItem OverviewCardBlock ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending.",
     "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
-    "Slice": "This chart type or its data projection is pending.",
-    "EntityList ListBlock ListItem": "Native list rows, structured content and row actions are pending."
+    "Slice": "This chart type or its data projection is pending."
   }
 }

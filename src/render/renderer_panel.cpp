@@ -5,6 +5,7 @@
 #include "catalog_controls.hpp"
 #include "markdown_control.hpp"
 #include "media_controls.hpp"
+#include "list_controls.hpp"
 #include "gtk_accessibility.hpp"
 
 #include <wx/button.h>
@@ -646,6 +647,21 @@ private:
             widget.window = page;
             break;
         }
+        case NodeKind::entity_list:
+            widget.window = new detail::EntityListControl(parent);
+            break;
+        case NodeKind::list_item: {
+            auto* item = new detail::ListItemControl(parent);
+            auto* button = item->action_button();
+            button->Bind(wxEVT_BUTTON, [this, key, item, button, lifetime](wxCommandEvent&) {
+                if (!lifetime.expired() && is_current(key, item) && button->IsShown() && button->IsEnabled()) click(key);
+            });
+            widget.window = item;
+            break;
+        }
+        case NodeKind::metric:
+            widget.window = new detail::MetricControl(parent, node.flags & detail::metric_inline);
+            break;
         case NodeKind::media:
             widget.window = new detail::MediaControl(parent);
             break;
@@ -928,6 +944,30 @@ private:
                 widget.window->SetLabel(text);
                 changed = true;
             }
+            break;
+        case NodeKind::entity_list:
+            changed = static_cast<detail::EntityListControl*>(widget.window)->update(data, node.flags & detail::list_small);
+            break;
+        case NodeKind::list_item: {
+            detail::ListItemSpec spec;
+            spec.title = text;
+            spec.subtitle = hint;
+            spec.ordinal = node.aux;
+            spec.image = node.flags & detail::list_image;
+            spec.small = node.flags & detail::list_small;
+            spec.action = node.flags & detail::list_action;
+            spec.enabled = !replay_;
+            const auto& row = data.front();
+            spec.source = row[0].text.utf8_string();
+            spec.alt = row[1].text;
+            spec.action_label = row[2].text;
+            auto* item = static_cast<detail::ListItemControl*>(widget.window);
+            changed = item->update(spec, images_);
+            widget.media_error = item->unavailable() ? "list-image-unavailable" : nullptr;
+            break;
+        }
+        case NodeKind::metric:
+            changed = static_cast<detail::MetricControl*>(widget.window)->update(text, hint, data);
             break;
         case NodeKind::media: {
             detail::MediaSpec spec;

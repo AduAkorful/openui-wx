@@ -53,7 +53,7 @@ if(OPENUIWX_BUILD_RENDERER)
     add_custom_target(openuiwx_runtime_build DEPENDS "${runtime_archive}")
 
     add_library(openuiwx_renderer SHARED src/render/renderer_panel.cpp src/render/catalog_controls.cpp
-        src/render/markdown.cpp src/render/markdown_control.cpp src/render/media_controls.cpp)
+        src/render/markdown.cpp src/render/markdown_control.cpp src/render/media_controls.cpp src/render/list_controls.cpp)
     add_library(OpenUIWX::Renderer ALIAS openuiwx_renderer)
     add_dependencies(openuiwx_renderer openuiwx_runtime_build)
     set_target_properties(openuiwx_renderer PROPERTIES

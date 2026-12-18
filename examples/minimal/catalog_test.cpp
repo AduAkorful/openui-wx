@@ -264,7 +264,8 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()) return;
+            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
+            || !verify_lists_and_metrics()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -681,6 +682,105 @@ button = IconButton("Send", Icon("check"), @ToAssistant("Blocked"))
         auto* replay_button = named<wxButton>(*panel_, "button");
         return require(replay_picture && bitmap(*replay_picture)->IsShown() && replay_button && !replay_button->IsEnabled(),
                        "offline replay lost approved assets or enabled an action");
+    }
+
+    bool verify_lists_and_metrics() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([field, facts, list, metric, price])
+field = Input("name", "Name")
+facts = EntityList([{left: "Revenue", right: "$12", rightVariant: "number"}, {left: "Status", right: "Ready"}], "default", {left: "Key", right: "Value"}, {left: "Total", right: "$12"})
+list = ListBlock([first, late, second], "number")
+first = ListItem("First report", "Summary", {src: "asset:wide", alt: "Preview"}, "Read", @ToAssistant("Open first"))
+second = ListItem("Second report", "No action")
+metric = MetricIndicatorInline("$12", "Today", {direction: "up", value: 5.5})
+price = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "down", value: 2})
+)OPENUI";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "list and metric streaming fixture failed")) return false;
+        auto* field = named<wxTextCtrl>(*panel_, "field");
+        auto* facts = named<wxPanel>(*panel_, "facts");
+        auto* list = named<wxPanel>(*panel_, "list");
+        auto* first = named<wxPanel>(*panel_, "first");
+        auto* second = named<wxPanel>(*panel_, "second");
+        auto* metric = named<wxPanel>(*panel_, "metric");
+        auto* price = named<wxPanel>(*panel_, "price");
+        const auto label = [](wxWindow& parent, const wxString& value) {
+            return wxDynamicCast(find_child(parent, [&value](wxWindow& child) {
+                auto* item = wxDynamicCast(&child, wxStaticText);
+                return item && item->IsShown() && item->GetLabelText() == value;
+            }), wxStaticText);
+        };
+        const auto action = [](wxWindow& parent) {
+            return wxDynamicCast(find_child(parent, [](wxWindow& child) {
+                return wxDynamicCast(&child, wxButton) != nullptr;
+            }), wxButton);
+        };
+        const auto shown_bitmap = [](wxWindow& parent) {
+            return wxDynamicCast(find_child(parent, [](wxWindow& child) {
+                auto* item = wxDynamicCast(&child, wxStaticBitmap);
+                return item && item->IsShown() && item->GetBitmap().IsOk();
+            }), wxStaticBitmap);
+        };
+        if (!require(field && facts && list && first && second && metric && price,
+                     "native list, row or metric was not projected")) return false;
+        auto* first_action = action(*first);
+        auto* second_action = action(*second);
+        auto* amount = label(*facts, "$12");
+        auto* previous_value = label(*price, "$12");
+        if (!require(label(*facts, "Key") && label(*facts, "Total") && amount
+                     && amount->GetFont().GetFamily() == wxFONTFAMILY_TELETYPE
+                     && (amount->GetWindowStyleFlag() & wxALIGN_RIGHT)
+                     && label(*first, "1.") && label(*second, "2.")
+                     && first_action && first_action->IsEnabled() && first_action->GetLabelText() == "Read"
+                     && second_action && !second_action->IsShown()
+                     && label(*metric, "$12") && label(*metric, wxString::FromUTF8("↑ +5.5%"))
+                     && previous_value && previous_value->GetFont().GetStrikethrough()
+                     && label(*price, wxString::FromUTF8("↓ -2%")),
+                     "entity alignment, numbering, actions or metric styling is incorrect")) return false;
+        field->SetValue("Edited list");
+        field->SetFocus();
+        field->SetInsertionPoint(3);
+        if (!require(panel_->append_chunk(session, R"(late = ListItem("Late report", "Arrived")
+)") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "first") == first && named<wxPanel>(*panel_, "second") == second
+                     && action(*first) == first_action && label(*second, "3.")
+                     && named<wxTextCtrl>(*panel_, "field") == field && wxWindow::FindFocus() == field
+                     && field->GetValue() == "Edited list" && field->GetInsertionPoint() == 3,
+                     "list streaming lost row identity, numbering, focus or the field edit")) return false;
+        const auto before = actions_;
+        command(*first_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 1 && action_ && action_->message == "Open first" && action_->form_name.empty(),
+                     "list item did not dispatch its page-scoped typed action")) return false;
+        first_action->SetFocus();
+        constexpr std::string_view changed = R"OPENUI(list = ListBlock([second, first, late], "image", "small")
+facts = EntityList([{left: "Revenue", right: "$20", rightVariant: "number"}], "small", {left: "Key", right: "Value"}, {left: "Total", right: "$20"})
+metric = MetricIndicatorInline("$20", "Today", {direction: "up", value: 0})
+price = MetricIndicatorWithStrikethrough("$8", "Sale", "$10", {direction: "down", value: 20})
+)OPENUI";
+        if (!require(panel_->apply_edit(session, changed) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "list") == list && named<wxPanel>(*panel_, "first") == first
+                     && named<wxPanel>(*panel_, "second") == second && action(*first) == first_action
+                     && wxWindow::FindFocus() == first_action && !label(*first, "1.")
+                     && shown_bitmap(*first) && shown_bitmap(*first)->GetBitmap().GetWidth() == 32
+                     && named<wxPanel>(*panel_, "facts") == facts && label(*facts, "$20")
+                     && !label(*facts, "Key") && !label(*facts, "Total")
+                     && named<wxPanel>(*panel_, "metric") == metric && label(*metric, wxString::FromUTF8("↑ +0%"))
+                     && named<wxPanel>(*panel_, "price") == price && label(*price, "$8")
+                     && label(*price, "$10") && label(*price, "$10")->GetFont().GetStrikethrough()
+                     && label(*price, wxString::FromUTF8("↓ -20%")),
+                     "list reorder, image variant, compact entity rows or metric edit lost state")) return false;
+        if (!require(panel_->apply_edit(session, R"(first = ListItem("First report", "Summary", {src: "asset:wide", alt: "Preview"}))") == UpdateResult::applied
+                     && action(*first) == first_action && !first_action->IsShown() && !first_action->IsEnabled(),
+                     "removing a list action did not disable its existing control")) return false;
+        command(*first_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 1, "removed list action was dispatched")) return false;
+        const auto replay = panel_->begin_replay_stream();
+        if (!require(replay && panel_->replace_document(replay, R"(root = ListBlock([item])
+item = ListItem("Replay item", null, null, "Read", @ToAssistant("Blocked"))
+)") == UpdateResult::applied, "list replay fixture failed")) return false;
+        auto* replay_item = named<wxPanel>(*panel_, "item");
+        return require(replay_item && action(*replay_item) && !action(*replay_item)->IsEnabled(),
+                       "list action was enabled in replay");
     }
 
     RendererPanel* panel_ = nullptr;

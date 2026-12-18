@@ -30,6 +30,9 @@ const NATIVE: u32 = 18;
 const MARKDOWN: u32 = 19;
 const MEDIA: u32 = 20;
 const GALLERY: u32 = 21;
+const ENTITY_LIST: u32 = 22;
+const LIST_ITEM: u32 = 23;
+const METRIC: u32 = 24;
 
 #[repr(C)]
 #[derive(Default)]
@@ -499,6 +502,21 @@ impl Snapshot {
                 self.media(element, &mut node);
             }
             "ImageGallery" => self.gallery(element, &mut node),
+            "EntityList" => self.entity_list(element, &mut node),
+            "ListBlock" => {
+                node.kind = STACK;
+                node.flags |= LIST_BLOCK;
+                if prop(element, "variant") == "image" { node.flags |= LIST_IMAGE; }
+                if prop(element, "size") == "small" { node.flags |= LIST_SMALL; }
+                if items(element, "items").len() > MAX_LIST_ITEMS {
+                    self.diagnostics.push(("list-size-limit", node.statement.clone()));
+                }
+                slots = &["items"];
+            }
+            "ListItem" if parent != NO_PARENT && self.nodes[parent].flags & LIST_BLOCK != 0 => {
+                self.list_item(element, &mut node, parent);
+            }
+            "MetricIndicatorInline" | "MetricIndicatorWithStrikethrough" => self.metric(element, &mut node),
             "MarkDownRenderer" => {
                 node.kind = MARKDOWN;
                 node.text = self.bounded_markdown(prop(element, "textMarkdown"), &node.statement);
@@ -594,8 +612,12 @@ impl Snapshot {
                 }
                 Some(Value::List(children)) => {
                     let mut counts = HashMap::new();
+                    let list = self.nodes[index].flags & LIST_BLOCK != 0;
+                    let mut list_position = 0;
                     for (position, child) in children.iter().enumerate() {
+                        if list && position >= MAX_LIST_ITEMS { break; }
                         let Value::Element(child) = child else { continue };
+                        if list && child.name != "ListItem" { continue; }
                         if self.nodes[index].kind == NOTEBOOK && child.name != "TabItem" {
                             continue;
                         }
@@ -616,7 +638,12 @@ impl Snapshot {
                         } else {
                             format!("inline:{position}")
                         };
+                        let child_index = self.nodes.len();
                         self.push(child, index, slot, &occurrence, form_name, runtime)?;
+                        if list && self.nodes.len() > child_index {
+                            list_position += 1;
+                            self.nodes[child_index].aux = list_position;
+                        }
                     }
                 }
                 _ => {}

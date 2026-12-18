@@ -33,6 +33,11 @@ pub(super) const MARKDOWN_LABEL: u32 = 16384;
 pub(super) const MEDIA_ICON: u32 = 32768;
 pub(super) const MEDIA_HORIZONTAL: u32 = 65536;
 pub(super) const ICON_BUTTON: u32 = 131072;
+pub(super) const LIST_BLOCK: u32 = 262144;
+pub(super) const LIST_IMAGE: u32 = 524288;
+pub(super) const LIST_SMALL: u32 = 1048576;
+pub(super) const LIST_ACTION: u32 = 2097152;
+pub(super) const METRIC_INLINE: u32 = 4194304;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -40,6 +45,7 @@ const MAX_TABLE_ROWS: usize = 1024;
 const MAX_CATEGORIES: usize = 128;
 const MAX_SERIES: usize = 12;
 const MAX_GALLERY_IMAGES: usize = 16;
+pub(super) const MAX_LIST_ITEMS: usize = 128;
 
 #[derive(Default)]
 pub(super) struct Cell {
@@ -427,6 +433,86 @@ impl Snapshot {
         }
     }
 
+    pub(super) fn entity_list(&mut self, element: &Element, node: &mut Node) {
+        node.kind = ENTITY_LIST;
+        let small = prop(element, "size") == "small";
+        if small { node.flags |= LIST_SMALL; }
+        let entry = |value: &Value, kind: &str| {
+            let Value::Map(row) = value else { return None };
+            let text = |name| row.get(name).and_then(Value::as_str).unwrap_or("");
+            Some(vec![Cell::label(text("left")), Cell::label(text("right")),
+                      Cell::label(kind), Cell::label(text("rightVariant"))])
+        };
+        if !small {
+            if let Some(header) = element.props.get("header").and_then(|value| entry(value, "header")) {
+                node.data.push(header);
+            }
+        }
+        let rows = items(element, "rows");
+        if rows.len() > MAX_LIST_ITEMS {
+            self.diagnostics.push(("list-size-limit", node.statement.clone()));
+        }
+        node.data.extend(rows.iter().take(MAX_LIST_ITEMS).filter_map(|value| entry(value, "body")));
+        if !small {
+            if let Some(footer) = element.props.get("footer").and_then(|value| entry(value, "footer")) {
+                node.data.push(footer);
+            }
+        }
+    }
+
+    pub(super) fn list_item(&mut self, element: &Element, node: &mut Node, parent: usize) {
+        node.kind = LIST_ITEM;
+        node.flags |= self.nodes[parent].flags & (LIST_SMALL | LIST_IMAGE);
+        node.text = prop(element, "title").to_owned();
+        node.hint = prop(element, "subtitle").to_owned();
+        let image = element.props.get("image");
+        let (src, alt) = match image {
+            Some(Value::Map(image)) if node.flags & LIST_IMAGE != 0 => {
+                let text = |name| image.get(name).and_then(Value::as_str).unwrap_or("");
+                (self.media_source(text("src"), &node.statement), text("alt").to_owned())
+            }
+            _ => (String::new(), String::new()),
+        };
+        node.data.push(vec![Cell::label(src), Cell::label(alt), Cell::label(prop(element, "actionLabel"))]);
+        let (plan, unsupported) = match element.props.get("action") {
+            Some(Value::Plan(plan)) => (Some(plan.clone()), false),
+            None | Some(Value::Null) => return,
+            _ => (None, true),
+        };
+        node.flags |= LIST_ACTION;
+        // The upstream list action is page-scoped and uses the item title.
+        node.interaction = Interaction::Button { form: None, plan, unsupported };
+    }
+
+    pub(super) fn metric(&mut self, element: &Element, node: &mut Node) {
+        node.kind = METRIC;
+        let inline = element.name == "MetricIndicatorInline";
+        if inline { node.flags |= METRIC_INLINE; }
+        node.text = prop(element, "value").to_owned();
+        node.hint = prop(element, "subtext").to_owned();
+        let mut direction = "";
+        let mut trend = None;
+        if let Some(Value::Map(value)) = element.props.get("trend") {
+            direction = value.get("direction").and_then(Value::as_str).unwrap_or("");
+            if matches!(direction, "up" | "down") {
+                trend = match value.get("value") {
+                    Some(Value::Num(value)) if value.is_finite() => Some(*value),
+                    _ => None,
+                };
+                if trend.is_some_and(|value| value < 0.0) {
+                    self.diagnostics.push(("negative-metric-trend", node.statement.clone()));
+                }
+            }
+            if trend.is_none() {
+                self.diagnostics.push(("invalid-metric-trend", node.statement.clone()));
+            }
+        }
+        node.data.push(vec![
+            Cell::label(if inline { "" } else { prop(element, "previousValue") }),
+            Cell { text: direction.to_owned(), number: trend },
+        ]);
+    }
+
     fn media_source(&mut self, value: &str, statement: &str) -> String {
         if value.len() > 2048 || value.contains('\0') {
             self.diagnostics.push(("media-source-limit", statement.to_owned()));
@@ -689,6 +775,56 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_and_metric_projection_preserves_identity_and_actions() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([facts, list, metric, previous])
+facts = EntityList([{left: "Revenue", right: "$12", rightVariant: "number"}], "default", {left: "Key", right: "Value"}, {left: "Total", right: "$12"})
+list = ListBlock([first, second], "image", "small")
+first = ListItem("First", "Note", {src: "asset:wide", alt: "Preview"}, "Read", @ToAssistant("Open first"))
+second = ListItem("Second")
+metric = MetricIndicatorInline("$12", "Today", {direction: "up", value: 5.5})
+previous = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "down", value: -2})
+"#, 2).unwrap();
+        let index = |name| page.snapshot.nodes.iter().position(|node| node.statement == name).unwrap();
+        let facts = &page.snapshot.nodes[index("facts")];
+        assert_eq!(facts.kind, ENTITY_LIST);
+        assert_eq!(facts.data.len(), 3);
+        assert_eq!(facts.data[0][2].text, "header");
+        assert_eq!(facts.data[1][3].text, "number");
+        assert_eq!(facts.data[2][2].text, "footer");
+        let first_index = index("first");
+        let first = &page.snapshot.nodes[first_index];
+        let first_key = first.key.clone();
+        assert_eq!(first.kind, LIST_ITEM);
+        assert_eq!(first.aux, 1);
+        assert_eq!(first.flags, LIST_IMAGE | LIST_SMALL | LIST_ACTION);
+        assert_eq!(first.data[0][0].text, "asset:wide");
+        assert_eq!(page.snapshot.nodes[index("second")].aux, 2);
+        assert_eq!(page.snapshot.nodes[index("second")].flags, LIST_IMAGE | LIST_SMALL);
+        let metric = &page.snapshot.nodes[index("metric")];
+        assert_eq!(metric.kind, METRIC);
+        assert_eq!(metric.flags, METRIC_INLINE);
+        assert_eq!(metric.data[0][1].number, Some(5.5));
+        let previous = &page.snapshot.nodes[index("previous")];
+        assert_eq!(previous.data[0][0].text, "$12");
+        assert_eq!(previous.data[0][1].number, Some(-2.0));
+        assert!(page.snapshot.diagnostics.contains(&("negative-metric-trend", "previous".to_owned())));
+        page.click(first_index).unwrap();
+        assert_eq!(page.events[0].message, "Open first");
+        assert!(page.events[0].form_name.is_empty());
+        assert_eq!(page.apply_edit(r#"list = ListBlock([second, first], "number")"#, 1024).unwrap(), super::super::EditOutcome::Applied);
+        let first = page.snapshot.nodes.iter().find(|node| node.statement == "first").unwrap();
+        assert_eq!(first.key, first_key);
+        assert_eq!(first.aux, 2);
+        assert_eq!(first.flags, LIST_ACTION);
+        let source = format!("root = EntityList([{}], \"small\", {{left: \"Header\", right: \"Value\"}})", vec![r#"{left: "Key", right: "Value"}"#; MAX_LIST_ITEMS + 1].join(","));
+        let mut bounded = Session::new().unwrap();
+        bounded.ingest(&source, 2).unwrap();
+        assert_eq!(bounded.snapshot.nodes[0].data.len(), MAX_LIST_ITEMS);
+        assert!(bounded.snapshot.diagnostics.contains(&("list-size-limit", "root".to_owned())));
+    }
 
     #[test]
     fn media_projection_and_icon_action() {
