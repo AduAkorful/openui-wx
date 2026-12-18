@@ -249,7 +249,7 @@ more = AccordionItem("details", "Renamed section", [code])
         }
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
-        if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()) return;
+        if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts() || !verify_polar_charts()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -383,6 +383,66 @@ vertical = BarChart(["A", "B"], [Series("Revenue", [4,-5]), Series("Cost", [3,-2
         vertical->Refresh();
         vertical->Update();
         return require(!values->IsShown(), "grouped horizontal chart did not return to the drawing");
+    }
+
+    bool verify_polar_charts() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"(root = Stack([pie, radial])
+pie = PieChart(["North", "South", "Unknown", "Negative"], [4, 6, null, -1], "pie", "circular")
+)";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "pie streaming fixture failed")) return false;
+        auto* pie = named<wxPanel>(*panel_, "pie");
+        if (!require(pie, "pie chart was not projected")) return false;
+        pie->Refresh();
+        pie->Update();
+        auto* button = find_child(*pie, [](wxWindow& window) {
+            const auto* candidate = wxDynamicCast(&window, wxButton);
+            return candidate && candidate->GetLabelText() == "Show chart values";
+        });
+        if (!require(button, "pie chart missing values button")) return false;
+        command(*button, wxEVT_BUTTON);
+        auto* values = wxDynamicCast(find_child(*pie, [](wxWindow& window) {
+            return window.GetName() == "Chart values" && window.IsShown();
+        }), wxDataViewListCtrl);
+        if (!require(values && values->GetItemCount() == 4 && values->GetColumnCount() == 2
+                     && values->GetColumn(0)->GetTitle() == "Category" && values->GetColumn(1)->GetTitle() == "Value"
+                     && values->GetTextValue(1, 0) == "South" && values->GetTextValue(1, 1) == "6"
+                     && values->GetTextValue(2, 1).empty() && values->GetTextValue(3, 1) == "-1",
+                     "pie values grid did not retain original missing and negative values")) return false;
+        button->SetFocus();
+        constexpr std::string_view tail = R"(radial = RadialChart(["First", "Second"], [4, 9])
+)";
+        if (!require(panel_->append_chunk(session, tail) == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "pie") == pie && values->IsShown()
+                     && wxWindow::FindFocus() == button && named<wxPanel>(*panel_, "radial"),
+                     "polar streaming lost chart or values grid identity and focus")) return false;
+        auto* radial = named<wxPanel>(*panel_, "radial");
+        constexpr std::string_view changed = R"(pie = PieChart(["North", "South", "Unknown", "Negative"], [8, 2, 0, 1], "donut", "semiCircular")
+radial = RadialChart(["First", "Second"], [1, 7])
+)";
+        if (!require(panel_->apply_edit(session, changed) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "pie") == pie && values->IsShown()
+                     && values->GetTextValue(0, 1) == "8" && values->GetTextValue(2, 1) == "0"
+                     && named<wxPanel>(*panel_, "radial") == radial,
+                     "donut variant edit failed to preserve charts and update values")) return false;
+        command(*button, wxEVT_BUTTON);
+        pie->Refresh();
+        pie->Update();
+        auto* radial_button = find_child(*radial, [](wxWindow& window) {
+            const auto* candidate = wxDynamicCast(&window, wxButton);
+            return candidate && candidate->GetLabelText() == "Show chart values";
+        });
+        if (!require(!values->IsShown() && radial_button, "polar charts did not restore the drawing")) return false;
+        radial->Refresh();
+        radial->Update();
+        command(*radial_button, wxEVT_BUTTON);
+        auto* radial_values = wxDynamicCast(find_child(*radial, [](wxWindow& window) {
+            return window.GetName() == "Chart values" && window.IsShown();
+        }), wxDataViewListCtrl);
+        return require(radial_values && radial_values->GetItemCount() == 2
+                       && radial_values->GetTextValue(1, 1) == "7", "radial chart values did not reflect the edit");
     }
 
     RendererPanel* panel_ = nullptr;

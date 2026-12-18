@@ -7,6 +7,7 @@
 #include <vector>
 
 class wxButton;
+class wxDC;
 class wxDataViewListCtrl;
 class wxPaintEvent;
 
@@ -29,6 +30,7 @@ public:
 
 private:
     void paint(wxPaintEvent& event);
+    void paint_polar(wxDC& dc, const wxColour& background, const wxColour& foreground);
     void toggle_values();
     void update_values();
 

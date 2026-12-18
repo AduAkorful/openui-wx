@@ -1,6 +1,6 @@
 # Native component coverage
 
-The pinned OpenUI library contains 82 signatures. The C++ catalog has 1 direct native mapping, 35 partial native mappings, 11 data mappings, and 35 unsupported signatures. The wxPython host shares the native renderer, with separate host-level verification. Counts measure mapping status. Native tests verify the listed behavior on Linux wxGTK.
+The pinned OpenUI library contains 82 signatures. The C++ catalog has 1 direct native mapping, 37 partial native mappings, 11 data mappings, and 33 unsupported signatures. The wxPython host shares the native renderer, with separate host-level verification. Counts measure mapping status. Native tests verify the listed behavior on Linux wxGTK.
 
 The signatures preserve upstream positional argument order. Bounds, variant gaps and control lifetimes are described in [Streaming and the native panel](STREAMING.md).
 
@@ -26,8 +26,8 @@ The signatures preserve upstream positional argument order. Bounds, variant gaps
 | `RadarChart(labels: string[], series: Series[])` | Unsupported | This chart type or its data projection is pending. | Pending |
 | `HorizontalBarChart(labels: string[], series: Series[], variant?: "grouped" &#124; "stacked", xLabel?: string, yLabel?: string)` | Partial | Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Wide category lists and chart interaction remain open. | bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog |
 | `Series(category: string, values: number[])` | Data mapping | BarChart, HorizontalBarChart, LineChart and AreaChart consume category and finite values, preserving missing samples. Other chart families remain open. | installed_sdk.native_catalog |
-| `PieChart(labels: string[], values: number[], variant?: "pie" &#124; "donut", appearance?: "circular" &#124; "semiCircular")` | Unsupported | This chart type or its data projection is pending. | Pending |
-| `RadialChart(labels: string[], values: number[])` | Unsupported | This chart type or its data projection is pending. | Pending |
+| `PieChart(labels: string[], values: number[], variant?: "pie" &#124; "donut", appearance?: "circular" &#124; "semiCircular")` | Partial | Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Negative samples remain in the grid with a diagnostic; interaction and legacy Slice input remain open. | polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog |
+| `RadialChart(labels: string[], values: number[])` | Partial | Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Negative samples remain in the grid with a diagnostic; interaction and legacy Slice input remain open. | polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog |
 | `SingleStackedBarChart(labels: string[], values: number[])` | Unsupported | This chart type or its data projection is pending. | Pending |
 | `Slice(category: string, value: number)` | Unsupported | This chart type or its data projection is pending. | Pending |
 | `ScatterChart(datasets: ScatterSeries[], xLabel?: string, yLabel?: string)` | Unsupported | This chart type or its data projection is pending. | Pending |

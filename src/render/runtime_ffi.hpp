@@ -34,6 +34,10 @@ constexpr std::uint32_t disabled = 8;
 constexpr std::uint32_t area_chart = 16;
 constexpr std::uint32_t step_chart = 32;
 constexpr std::uint32_t horizontal_chart = 64;
+constexpr std::uint32_t polar_chart = 128;
+constexpr std::uint32_t donut_chart = 256;
+constexpr std::uint32_t semicircular_chart = 512;
+constexpr std::uint32_t radial_chart = 1024;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {

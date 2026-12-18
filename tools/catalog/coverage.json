@@ -234,6 +234,16 @@
       "Partial",
       "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Wide category lists and chart interaction remain open.",
       "bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog"
+    ],
+    "PieChart": [
+      "Partial",
+      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Negative samples remain in the grid with a diagnostic; interaction and legacy Slice input remain open.",
+      "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
+    ],
+    "RadialChart": [
+      "Partial",
+      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Negative samples remain in the grid with a diagnostic; interaction and legacy Slice input remain open.",
+      "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
     ]
   },
   "gaps": {
@@ -246,6 +256,6 @@
     "MetricIndicatorInline MetricIndicatorWithStrikethrough": "Native metric formatting and semantic values are pending.",
     "SnippetCardItem SnippetCardBlock OverviewCardItem OverviewCardBlock ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending.",
     "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
-    "RadarChart PieChart RadialChart SingleStackedBarChart Slice ScatterChart ScatterSeries Point": "This chart type or its data projection is pending."
+    "RadarChart SingleStackedBarChart Slice ScatterChart ScatterSeries Point": "This chart type or its data projection is pending."
   }
 }

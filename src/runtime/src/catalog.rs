@@ -22,6 +22,10 @@ pub(super) const DISABLED: u32 = 8;
 pub(super) const AREA_CHART: u32 = 16;
 pub(super) const STEP_CHART: u32 = 32;
 pub(super) const HORIZONTAL_CHART: u32 = 64;
+pub(super) const POLAR_CHART: u32 = 128;
+pub(super) const DONUT_CHART: u32 = 256;
+pub(super) const SEMICIRCULAR_CHART: u32 = 512;
+pub(super) const RADIAL_CHART: u32 = 1024;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -405,6 +409,55 @@ impl Snapshot {
         }
     }
 
+    pub(super) fn polar_chart(&mut self, element: &Element, node: &mut Node) {
+        node.kind = CHART;
+        node.flags = POLAR_CHART;
+        node.aux = 260;
+        if element.name == "RadialChart" {
+            node.flags |= RADIAL_CHART;
+        } else {
+            match prop(element, "variant") {
+                "" | "pie" => {},
+                "donut" => node.flags |= DONUT_CHART,
+                _ => {
+                    self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
+                    return;
+                }
+            }
+            match prop(element, "appearance") {
+                "" | "circular" => {},
+                "semiCircular" => node.flags |= SEMICIRCULAR_CHART,
+                _ => {
+                    self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
+                    return;
+                }
+            }
+        }
+        let labels = items(element, "labels");
+        let values = items(element, "values");
+        if labels.len() > MAX_CATEGORIES || values.len() > MAX_CATEGORIES {
+            self.diagnostics.push(("chart-size-limit", node.statement.clone()));
+        }
+        let labels = labels.iter().take(MAX_CATEGORIES);
+        let mut categories = Vec::new();
+        let mut samples = vec![Cell::label("Value")];
+        let mut negative = false;
+        for (index, label) in labels.enumerate() {
+            categories.push(Cell::label(label_value(label)));
+            let number = match values.get(index) {
+                Some(Value::Num(value)) if value.is_finite() => Some(*value),
+                _ => None,
+            };
+            negative |= number.is_some_and(|value| value < 0.0);
+            samples.push(Cell { text: String::new(), number });
+        }
+        if negative {
+            self.diagnostics.push(("negative-polar-chart-value", node.statement.clone()));
+        }
+        node.data.push(categories);
+        node.data.push(samples);
+    }
+
     pub(super) fn chart(&mut self, element: &Element, node: &mut Node) {
         node.kind = CHART;
         node.aux = number(element, "height").unwrap_or(240.0).clamp(140.0, 600.0) as i32;
@@ -485,6 +538,36 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polar_charts_preserve_values_and_bound_projection() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([pie, donut, radial])
+pie = PieChart(["A", "B", "C", "D"], [2, -3, null, 0])
+donut = PieChart(["A", "B"], [5], "donut", "semiCircular")
+radial = RadialChart(["A", "B"], [2, 8])
+"#, 2).unwrap();
+        let chart = |name| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
+        let pie = chart("pie");
+        assert_eq!(pie.kind, CHART);
+        assert_eq!(pie.flags, POLAR_CHART);
+        assert_eq!(pie.data[1][2].number, Some(-3.0));
+        assert_eq!(pie.data[1][3].number, None);
+        assert_eq!(pie.data[1][4].number, Some(0.0));
+        assert_eq!(chart("donut").flags, POLAR_CHART | DONUT_CHART | SEMICIRCULAR_CHART);
+        assert_eq!(chart("donut").data[1][2].number, None);
+        assert_eq!(chart("radial").flags, POLAR_CHART | RADIAL_CHART);
+        assert!(page.snapshot.diagnostics.contains(&("negative-polar-chart-value", "pie".to_owned())));
+
+        let labels = vec!["\"A\""; MAX_CATEGORIES + 1].join(",");
+        let values = vec!["1"; MAX_CATEGORIES + 1].join(",");
+        let source = format!("root = PieChart([{labels}], [{values}])");
+        let mut bounded = Session::new().unwrap();
+        bounded.ingest(&source, 2).unwrap();
+        assert_eq!(bounded.snapshot.nodes[0].data[0].len(), MAX_CATEGORIES);
+        assert_eq!(bounded.snapshot.nodes[0].data[1].len(), MAX_CATEGORIES + 1);
+        assert!(bounded.snapshot.diagnostics.contains(&("chart-size-limit", "root".to_owned())));
+    }
 
     #[test]
     fn bar_slots_preserve_grouping_and_signs() {

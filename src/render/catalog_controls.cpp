@@ -1,5 +1,6 @@
 #include "catalog_controls.hpp"
 #include "bar_layout.hpp"
+#include "polar_layout.hpp"
 #include "runtime_ffi.hpp"
 
 #include <wx/button.h>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace openui::wx::detail {
@@ -18,6 +20,38 @@ namespace {
 
 wxString table_text(const NativeCell& value) {
     return value.number ? wxString::Format("%.8g", *value.number) : value.text;
+}
+
+std::array<wxColour, 6> chart_colours(const wxColour& background) {
+    const bool dark = background.Red() + background.Green() + background.Blue() < 384;
+    return dark
+        ? std::array<wxColour, 6>{wxColour(104, 184, 255), wxColour(255, 176, 99), wxColour(123, 226, 176),
+                                   wxColour(232, 158, 229), wxColour(255, 220, 119), wxColour(131, 214, 224)}
+        : std::array<wxColour, 6>{wxColour(18, 99, 176), wxColour(155, 55, 24), wxColour(23, 114, 72),
+                                   wxColour(121, 61, 131), wxColour(115, 87, 18), wxColour(20, 111, 124)};
+}
+
+void draw_sector(wxDC& dc, wxPoint centre, double inner, double outer, double start, double end) {
+    if (end <= start || outer <= inner) return;
+    // Sample at most two degrees apart, including the exact endpoints.
+    const int steps = std::max(1, static_cast<int>(std::ceil((end - start) * 90 / std::numbers::pi)));
+    const auto point = [&](double radius, double angle) {
+        return wxPoint(centre.x + static_cast<int>(std::lround(radius * std::cos(angle))),
+                       centre.y + static_cast<int>(std::lround(radius * std::sin(angle))));
+    };
+    std::vector<wxPoint> polygon;
+    polygon.reserve(2 * (steps + 1));
+    for (int i = 0; i <= steps; ++i) {
+        polygon.push_back(point(outer, start + (end - start) * i / steps));
+    }
+    if (inner > 0) {
+        for (int i = steps; i >= 0; --i) {
+            polygon.push_back(point(inner, start + (end - start) * i / steps));
+        }
+    } else {
+        polygon.push_back(centre);
+    }
+    dc.DrawPolygon(static_cast<int>(polygon.size()), polygon.data());
 }
 
 std::size_t row_count(const NativeRows& rows) {
@@ -104,6 +138,9 @@ bool Chart::update(NativeRows rows, wxString x_label, wxString y_label, int heig
     if ((flags_ & horizontal_chart) && !rows_.empty()) {
         height = std::clamp(static_cast<int>(rows_.front().size()) * 28 + 100, height, 600);
     }
+    if ((flags_ & radial_chart) && !rows_.empty()) {
+        height = std::clamp(static_cast<int>(rows_.front().size()) * 10 + 100, height, 600);
+    }
     canvas_->SetMinSize({FromDIP(260), FromDIP(height)});
     values_->SetMinSize(canvas_->GetMinSize());
     values_button_->Enable(values_->IsShown() || (rows_.size() > 1 && !rows_.front().empty()));
@@ -152,6 +189,11 @@ void Chart::paint(wxPaintEvent&) {
     dc.SetBackground(wxBrush(background));
     dc.Clear();
     dc.SetTextForeground(foreground);
+
+    if (flags_ & polar_chart) {
+        paint_polar(dc, background, foreground);
+        return;
+    }
 
     double magnitude = 0.0;
     bool has_sample = false;
@@ -259,12 +301,7 @@ void Chart::paint(wxPaintEvent&) {
                 size.y - dc.GetCharHeight() - 3);
     if (!y_label_.empty()) dc.DrawRotatedText(y_label_, 4, bottom, 90);
 
-    const bool dark = background.Red() + background.Green() + background.Blue() < 384;
-    const std::array<wxColour, 6> colours = dark
-        ? std::array<wxColour, 6>{wxColour(104, 184, 255), wxColour(255, 176, 99), wxColour(123, 226, 176),
-                                   wxColour(232, 158, 229), wxColour(255, 220, 119), wxColour(131, 214, 224)}
-        : std::array<wxColour, 6>{wxColour(18, 99, 176), wxColour(155, 55, 24), wxColour(23, 114, 72),
-                                   wxColour(121, 61, 131), wxColour(115, 87, 18), wxColour(20, 111, 124)};
+    const auto colours = chart_colours(background);
     // Fill only contiguous pairs. Missing samples break both the area and its outline.
     if (flags_ & area_chart) {
         dc.SetPen(*wxTRANSPARENT_PEN);
@@ -355,6 +392,84 @@ void Chart::paint(wxPaintEvent&) {
                                  std::max(1, static_cast<int>(width) - 1), std::max(1, std::abs(end - start)));
             }
         }
+    }
+}
+
+void Chart::paint_polar(wxDC& dc, const wxColour& background, const wxColour& foreground) {
+    const auto margin = canvas_->FromDIP(12);
+    const bool radial = flags_ & radial_chart;
+    const bool semi = flags_ & semicircular_chart;
+    const auto segments = layout_polar(rows_, radial);
+    if (segments.empty()) {
+        dc.DrawText("No positive chart values to display", margin, margin);
+        return;
+    }
+
+    auto size = canvas_->GetClientSize();
+    const bool negative = std::any_of(rows_[1].begin() + 1, rows_[1].end(), [](const NativeCell& cell) {
+        return cell.number && *cell.number < 0;
+    });
+    if (negative) {
+        size.y -= dc.GetCharHeight() + margin;
+        dc.DrawText("Negative values shown only in data", margin, size.y);
+    }
+    const auto categories = rows_.front().size();
+    const auto colours = chart_colours(background);
+    const auto legend_left = size.x * 3 / 5;
+    const auto diameter = std::min(legend_left - 2 * margin, semi ? 2 * (size.y - 2 * margin)
+                                                                  : size.y - 2 * margin);
+    if (diameter <= 0) return;
+    const double radius = diameter / 2.0;
+    const wxPoint centre(legend_left / 2, semi ? (size.y + diameter / 2) / 2 : size.y / 2);
+    const double start = semi ? -std::numbers::pi : -std::numbers::pi / 2;
+    const double sweep = semi ? std::numbers::pi : 2 * std::numbers::pi;
+    const double inner = radial ? radius * 0.25 : (flags_ & donut_chart ? radius * 0.52 : 0.0);
+    const double band = (radius - inner) / categories;
+    const double gap = std::min(band * 0.2, static_cast<double>(canvas_->FromDIP(2)));
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    if (radial) {
+        const wxColour track((3 * background.Red() + foreground.Red()) / 4,
+                             (3 * background.Green() + foreground.Green()) / 4,
+                             (3 * background.Blue() + foreground.Blue()) / 4);
+        dc.SetBrush(wxBrush(track));
+        for (std::size_t category = 0; category < categories; ++category) {
+            const double outer = inner + (category + 1) * band;
+            draw_sector(dc, centre, outer - band + gap, outer, start, start + sweep);
+        }
+    }
+    for (const auto& segment : segments) {
+        const double outer = radial ? inner + (segment.category + 1) * band : radius;
+        const double inside = radial ? outer - band + gap : inner;
+        dc.SetBrush(wxBrush(colours[segment.category % colours.size()]));
+        draw_sector(dc, centre, inside, outer, start + segment.start * sweep, start + segment.end * sweep);
+    }
+
+    const auto row_height = dc.GetCharHeight() + canvas_->FromDIP(6);
+    const auto available = static_cast<std::size_t>(std::max(0, (size.y - 2 * margin) / row_height));
+    const auto shown = categories > available && available > 0 ? available - 1 : std::min(categories, available);
+    for (std::size_t category = 0; category < shown; ++category) {
+        const int y = margin + static_cast<int>(category) * row_height;
+        const auto& value = rows_[1][category + 1];
+        dc.SetBrush(wxBrush(colours[category % colours.size()]));
+        dc.DrawRectangle(legend_left, y + 3, canvas_->FromDIP(9), canvas_->FromDIP(9));
+        const auto caption_left = legend_left + canvas_->FromDIP(15);
+        const auto number = value.number ? wxString::Format("%.3g", *value.number) : wxString("—");
+        const auto number_left = size.x - margin - dc.GetTextExtent(number).x;
+        dc.DrawText(number, number_left, y);
+        auto caption = rows_.front()[category].text;
+        const auto width = number_left - caption_left - canvas_->FromDIP(6);
+        if (width > 0) {
+            if (caption.length() > 48 || dc.GetTextExtent(caption).x > width) {
+                caption = caption.Left(48);
+                while (!caption.empty() && dc.GetTextExtent(caption + "…").x > width) caption.RemoveLast();
+                caption += "…";
+            }
+            dc.DrawText(caption, caption_left, y);
+        }
+    }
+    if (shown < categories && available > 0) {
+        dc.DrawText(wxString::Format("+%zu more (chart values)", categories - shown),
+                    legend_left, margin + static_cast<int>(shown) * row_height);
     }
 }
 
