@@ -1,4 +1,7 @@
 #include "openui/wx/renderer_panel.hpp"
+#ifdef OPENUIWX_WORKBENCH_RESPONSES
+#include "responses_provider.hpp"
+#endif
 
 #include <wx/button.h>
 #include <wx/choice.h>
@@ -565,6 +568,69 @@ void verify_live_workbench(wxFrame& frame) {
 #endif
 
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
+// Run by native.workbench_live_transport with the Local provider configured only through
+// OPENUIWX_LOCAL_BASE_URL and OPENUIWX_LOCAL_MODEL, pointing at the loopback fixture.
+void verify_local_provider_workbench(wxFrame& frame) {
+    using openui::workbench::local_responses_endpoint;
+    const auto rejected = [](std::string_view url) { return !local_responses_endpoint(url); };
+    if (local_responses_endpoint("http://localhost:11434/v1/") != "http://localhost:11434/v1/responses"
+        || local_responses_endpoint("http://127.0.0.1:1234/v1") != "http://127.0.0.1:1234/v1/responses"
+        || local_responses_endpoint("http://[::1]:8080/v1") != "http://[::1]:8080/v1/responses"
+        || local_responses_endpoint("https://models.example.com/v1") != "https://models.example.com/v1/responses"
+        || !rejected("http://example.com/v1") || !rejected("http://192.168.1.4:11434/v1")
+        || !rejected("http://127.0.0.1.example.com/v1") || !rejected("http://localhost.example.com/v1")
+        || !rejected("ftp://localhost/v1") || !rejected("http://user:secret@localhost/v1")
+        || !rejected("https://models.example.com/v1?key=1") || !rejected("localhost:11434")
+        || !rejected("http://local host/v1") || !rejected("")) {
+        std::cerr << "Local endpoint validation accepted or rejected the wrong URL.\n";
+        finish_workbench_verification(frame, 1);
+        return;
+    }
+
+    using Clock = std::chrono::steady_clock;
+    struct State {
+        explicit State(wxFrame& frame) : timer(&frame) {}
+        wxTimer timer;
+        Clock::time_point deadline = Clock::now() + std::chrono::seconds(15);
+        bool started = false;
+    };
+    auto state = std::make_shared<State>(frame);
+    frame.Bind(wxEVT_TIMER, [state, &frame](wxTimerEvent&) {
+        const auto finish = [&frame, &state](int code, const char* message) {
+            state->timer.Stop();
+            (code ? std::cerr : std::cout) << message << '\n';
+            finish_workbench_verification(frame, code);
+        };
+        const auto status = frame.GetStatusBar()->GetStatusText();
+        auto* provider = named<wxChoice>(frame, "live-provider");
+        auto* prompt = named<wxTextCtrl>(frame, "live-prompt");
+        auto* generate = named<wxButton>(frame, "live-generate");
+        if (!provider || !prompt || !generate) return finish(1, "The live Workbench controls are missing.");
+        if (Clock::now() >= state->deadline) {
+            std::cerr << "Workbench status: " << status.utf8_string() << '\n';
+            return finish(1, "Timed out waiting for the local provider.");
+        }
+        if (!state->started) {
+            // No OpenAI or OpenRouter key is set, so the picker must open on the configured local server.
+            if (provider->GetStringSelection() != "Local" || !generate->IsEnabled()) {
+                return finish(1, "The Workbench did not select the configured local provider.");
+            }
+            prompt->SetValue("local");
+            state->started = true;
+            press(*generate);
+            return;
+        }
+        if (!generate->IsEnabled()) return;
+        const auto* field = named<wxTextCtrl>(frame, "openui:localField");
+        if (!status.EndsWith("Complete") || !field || !field->IsEnabled()) {
+            std::cerr << "Workbench status: " << status.utf8_string() << '\n';
+            return finish(1, "The local provider did not stream an interactive native preview.");
+        }
+        finish(0, "Local provider streamed a native preview from an OpenAI-compatible loopback server without a key.");
+    }, state->timer.GetId());
+    state->timer.Start(20);
+}
+
 // Manual smoke. Uses the selected OpenRouter account and is excluded from CTest.
 void verify_openrouter_workbench(wxFrame& frame) {
     using Clock = std::chrono::steady_clock;

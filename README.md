@@ -49,33 +49,39 @@ For a non-sensitive capture, **Export replay file** saves the original source by
 
 Run `openuiwx_workbench --check-trace PATH` to replay a file in a fresh process and check every event. It exits with `0` for a match, `1` for a divergence, and `2` when the file cannot be read or replayed. On divergence it writes a JSON object to stderr with the first failing event and its expected and replayed results, counts, and fingerprints. The command uses the native renderer, so it needs a graphical session or Xvfb on Linux.
 
-### Generate live with OpenAI or OpenRouter
+### Generate live with OpenAI, OpenRouter or a local model
 
-Enable the Workbench-only Responses API client at build time. It requires libcurl 7.85 or newer with asynchronous DNS, plus a json-c development package with UTF-8 validation support. The Linux build was verified with libcurl 8.18 and json-c 0.18.
+The Workbench includes its live client whenever libcurl 7.85 or newer (with asynchronous DNS) and json-c with UTF-8 validation are installed. CMake reports `Workbench live generation enabled` or names the missing packages. On Debian and Ubuntu, install `libcurl4-openssl-dev` and `libjson-c-dev`. Pass `-DOPENUIWX_WORKBENCH_OPENAI=ON` to require the client, or `OFF` to leave it out. The Linux archive always ships the offline Workbench. The Linux build was verified with libcurl 8.18 and json-c 0.18.
 
 ```sh
-cmake -S . -B build/live -DOPENUIWX_WORKBENCH_OPENAI=ON
+cmake -S . -B build/live
 cmake --build build/live --target openuiwx_workbench --parallel
 ```
 
-Set the matching key in the Workbench process environment and select your provider in the app.
+Set a provider in the Workbench process environment before launching. The provider picker opens on the first one that is configured, and **Generate live** stays disabled until one is.
 
-| Provider | Key variable | Optional model variable | Default model |
+| Provider | Required | Optional | Default model |
 | --- | --- | --- | --- |
 | OpenAI | `OPENAI_API_KEY` | `OPENAI_MODEL` | `gpt-5.4-mini` |
 | OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | `openai/gpt-5.4-mini` |
+| Local | `OPENUIWX_LOCAL_MODEL` | `OPENUIWX_LOCAL_BASE_URL` (default `http://localhost:11434/v1`), `OPENUIWX_LOCAL_API_KEY` | None |
 
-Both providers stream text through their Responses API. [OpenAI model documentation](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [OpenRouter Responses API](https://openrouter.ai/docs/api/api-reference/responses/create-a-response)
+All three stream text through the Responses API. **Local** works with any OpenAI-compatible server that implements `/v1/responses` with streaming, such as Ollama 0.13.3 or newer. It sends no Authorization header unless `OPENUIWX_LOCAL_API_KEY` is set. Plain `http` is accepted only for `localhost`, `127.0.0.0/8` and `[::1]`; any other host must use `https`. Local requests may run for up to five minutes. [OpenAI model documentation](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [OpenRouter Responses API](https://openrouter.ai/docs/api/api-reference/responses/create-a-response) · [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)
 
 ```sh
-build/live/apps/workbench/openuiwx_workbench
+OPENAI_API_KEY=... build/live/apps/workbench/openuiwx_workbench
+```
+
+```sh
+ollama pull qwen3
+OPENUIWX_LOCAL_MODEL=qwen3 build/live/apps/workbench/openuiwx_workbench
 ```
 
 Enter a prompt such as “Create a report form with a required name field and a quarterly bar chart,” then click **Generate live**. Text from the Responses API appears in the source inspector and feeds the native preview as it arrives. The request sends the prompt and OpenUI instructions, sets `store: false`, and enables no tools. Preview actions remain local. [OpenAI streaming documentation](https://developers.openai.com/api/docs/guides/streaming-responses)
 
 **Cancel generation** closes the client connection and keeps the partial preview visible with its controls disabled. **Restart replay** starts a new offline session. The bundled replay opens on launch and remains available without credentials in both builds.
 
-In a live-enabled build with tests, `native.workbench_live_transport` exercises the HTTP event stream against a loopback fixture. The test uses local fixture credentials for both providers and makes no external requests. With a valid OpenRouter key and `BUILD_TESTING=ON`, pass `--verify-openrouter` to the Workbench binary to run the opt-in smoke check. It sends two requests to OpenRouter and uses account credits.
+In a live-enabled build with tests, `native.workbench_live_transport` exercises the HTTP event stream against a loopback fixture. The test uses local fixture credentials for OpenAI and OpenRouter, configures the Local provider only through its environment variables with no key, checks which base URLs are accepted, and makes no external requests. With a valid OpenRouter key and `BUILD_TESTING=ON`, pass `--verify-openrouter` to the Workbench binary to run the opt-in smoke check. It sends two requests to OpenRouter and uses account credits.
 
 ## Build, install and run the independent host
 

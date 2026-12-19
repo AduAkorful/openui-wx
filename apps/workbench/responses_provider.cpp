@@ -211,12 +211,28 @@ struct Headers {
     }
 };
 
+bool loopback_host(std::string_view host) {
+    if (host == "localhost" || host == "[::1]" || host == "::1") return true;
+    // 127.0.0.0/8 in dotted decimal only; other spellings are rejected rather than resolved.
+    if (!host.starts_with("127.")) return false;
+    int parts = 0;
+    for (std::size_t start = 0; start <= host.size();) {
+        const auto end = std::min(host.find('.', start), host.size());
+        const auto part = host.substr(start, end - start);
+        if (part.empty() || part.size() > 3 || !std::all_of(part.begin(), part.end(), [](char c) { return c >= '0' && c <= '9'; })
+            || std::stoi(std::string(part)) > 255) return false;
+        ++parts;
+        start = end + 1;
+    }
+    return parts == 4;
+}
+
 ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pending,
                        const std::string& key, const std::string& model, const std::string& prompt,
-                       ResponsesService service, unsigned test_port) {
+                       ResponsesService service, unsigned test_port, const std::string& local_endpoint) {
     const auto body = request_body(model, prompt);
     Headers headers;
-    if (body.empty() || !headers.append(("Authorization: Bearer " + key).c_str())
+    if (body.empty() || (!key.empty() && !headers.append(("Authorization: Bearer " + key).c_str()))
         || !headers.append("Content-Type: application/json") || !headers.append("Accept: text/event-stream")) {
         return {ProviderStatus::connection_error};
     }
@@ -224,20 +240,26 @@ ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pen
     const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> easy(curl_easy_init(), curl_easy_cleanup);
     const std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> multi(curl_multi_init(), curl_multi_cleanup);
     if (!easy || !multi) return {ProviderStatus::connection_error};
+    const bool local = service == ResponsesService::local;
     const auto* remote = service == ResponsesService::openrouter ? "https://openrouter.ai/api/v1/responses"
                                                                   : "https://api.openai.com/v1/responses";
     const auto endpoint = test_port ? "http://127.0.0.1:" + std::to_string(test_port) + "/v1/responses"
+                          : local   ? local_endpoint
                                     : std::string(remote);
+    if (endpoint.empty()) return {ProviderStatus::connection_error};
+    const bool plain = endpoint.starts_with("http://");
     Transfer transfer{easy.get(), stop, mutex, pending, {}, {}};
     if (curl_easy_setopt(easy.get(), CURLOPT_URL, endpoint.c_str()) != CURLE_OK
-        || curl_easy_setopt(easy.get(), CURLOPT_PROTOCOLS_STR, test_port ? "http" : "https") != CURLE_OK
-        || (test_port && curl_easy_setopt(easy.get(), CURLOPT_NOPROXY, "*") != CURLE_OK)
+        || curl_easy_setopt(easy.get(), CURLOPT_PROTOCOLS_STR, plain ? "http" : "https") != CURLE_OK
+        // A proxy must not see loopback traffic, and redirects are never followed.
+        || (plain && curl_easy_setopt(easy.get(), CURLOPT_NOPROXY, "*") != CURLE_OK)
         || curl_easy_setopt(easy.get(), CURLOPT_USERAGENT, "OpenUIWXWorkbench/0.1") != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_HTTPHEADER, headers.list) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_POSTFIELDS, body.c_str()) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size())) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_CONNECTTIMEOUT_MS, 10000L) != CURLE_OK
-        || curl_easy_setopt(easy.get(), CURLOPT_TIMEOUT_MS, 90000L) != CURLE_OK
+        // Local models on modest hardware can take minutes to finish a program.
+        || curl_easy_setopt(easy.get(), CURLOPT_TIMEOUT_MS, local ? 300000L : 90000L) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_NOSIGNAL, 1L) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_FAILONERROR, 1L) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_WRITEFUNCTION, &Transfer::write) != CURLE_OK
@@ -272,8 +294,32 @@ ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pen
 
 } // namespace
 
+std::optional<std::string> local_responses_endpoint(std::string_view base_url) {
+    while (base_url.ends_with('/')) base_url.remove_suffix(1);
+    if (base_url.empty() || base_url.size() > 2048 || !std::all_of(base_url.begin(), base_url.end(), [](unsigned char c) {
+            return c > 32 && c < 127;
+        })) return std::nullopt;
+    const std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> url(curl_url(), curl_url_cleanup);
+    const std::string text(base_url);
+    if (!url || curl_url_set(url.get(), CURLUPART_URL, text.c_str(), 0) != CURLUE_OK) return std::nullopt;
+    const auto part = [&url](CURLUPart which) -> std::optional<std::string> {
+        char* value = nullptr;
+        if (curl_url_get(url.get(), which, &value, 0) != CURLUE_OK || !value) return std::nullopt;
+        std::string result(value);
+        curl_free(value);
+        return result;
+    };
+    const auto scheme = part(CURLUPART_SCHEME);
+    const auto host = part(CURLUPART_HOST);
+    // Credentials, queries and fragments in the base URL would leak into logs or change the path.
+    if (!scheme || !host || part(CURLUPART_USER) || part(CURLUPART_PASSWORD) || part(CURLUPART_QUERY)
+        || part(CURLUPART_FRAGMENT)) return std::nullopt;
+    if (*scheme != "https" && !(*scheme == "http" && loopback_host(*host))) return std::nullopt;
+    return text + "/responses";
+}
+
 bool ResponsesProvider::start(ResponsesService service, std::string api_key, std::string model, std::string prompt,
-                              unsigned test_port) {
+                              unsigned test_port, std::string endpoint) {
     if (busy()) return false;
     static const CurlLibrary curl;
     if (curl.status != CURLE_OK || !(curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_ASYNCHDNS)) {
@@ -281,11 +327,11 @@ bool ResponsesProvider::start(ResponsesService service, std::string api_key, std
     }
 
     try {
-        worker_ = std::jthread([this, key = std::move(api_key), model = std::move(model),
-                                prompt = std::move(prompt), service, test_port](std::stop_token stop) {
+        worker_ = std::jthread([this, key = std::move(api_key), model = std::move(model), prompt = std::move(prompt),
+                                endpoint = std::move(endpoint), service, test_port](std::stop_token stop) {
             ProviderResult result{ProviderStatus::connection_error};
             try {
-                result = request(stop, mutex_, pending_.text, key, model, prompt, service, test_port);
+                result = request(stop, mutex_, pending_.text, key, model, prompt, service, test_port, endpoint);
             } catch (...) {
                 // The exception may contain private request data. Report only a fixed status.
             }

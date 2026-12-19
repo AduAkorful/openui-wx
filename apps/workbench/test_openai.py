@@ -2,6 +2,7 @@
 
 import http.server
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -16,9 +17,13 @@ class ResponsesHandler(http.server.BaseHTTPRequestHandler):
             assert self.path == "/v1/responses"
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             prompt = request["input"]
-            name = "workbench-test" if prompt == "cancel" else "workbench-test-openrouter"
-            assert self.headers["Authorization"] == f"Bearer {name}-key"
-            assert request["model"] == f"{name}-model"
+            if prompt == "local":
+                assert "Authorization" not in self.headers
+                assert request["model"] == "fixture-local-model"
+            else:
+                name = "workbench-test" if prompt == "cancel" else "workbench-test-openrouter"
+                assert self.headers["Authorization"] == f"Bearer {name}-key"
+                assert request["model"] == f"{name}-model"
             assert request["stream"] is True and request["store"] is False
             assert request["max_output_tokens"] == 3072
             assert "OpenUI Lang" in request["instructions"]
@@ -40,6 +45,9 @@ class ResponsesHandler(http.server.BaseHTTPRequestHandler):
                 self.delta('root = Stack([finishedField, heading])\nfinishedField = Input("name", "Ready", "text")\n')
                 self.delta('heading = InlineHeader("Café ready")\n')
                 self.event("response.output_text.done")
+                self.event("response.completed")
+            elif prompt == "local":
+                self.delta('root = Stack([localField])\nlocalField = Input("name", "From a local model", "text")\n')
                 self.event("response.completed")
             elif prompt == "truncated":
                 self.delta('root = Stack([unfinished])\nunfinished = Input("name", "Incomplete", "text")\n')
@@ -75,6 +83,14 @@ def main(executable):
             assert server.requests == ["cancel", 'complete: "café"', "truncated", "switch"]
             for prompt, disconnected in server.disconnected.items():
                 assert disconnected.wait(2), f"{prompt} did not close the live HTTP connection"
+            assert not server.errors, server.errors
+            # The local provider is configured only through the environment, as a user would.
+            environment = {key: value for key, value in os.environ.items()
+                           if key not in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "OPENUIWX_LOCAL_API_KEY")}
+            environment["OPENUIWX_LOCAL_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1/"
+            environment["OPENUIWX_LOCAL_MODEL"] = "fixture-local-model"
+            subprocess.run([executable, "--verify-local-provider"], check=True, timeout=20, env=environment)
+            assert server.requests[-1] == "local", server.requests
             assert not server.errors, server.errors
         except subprocess.SubprocessError:
             print(f"Fixture requests: {server.requests!r}; errors: {server.errors!r}", file=sys.stderr)

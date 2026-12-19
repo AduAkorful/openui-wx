@@ -68,6 +68,7 @@ void finish_workbench_verification(wxFrame& frame, int code) {
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
 void verify_live_workbench(wxFrame& frame);
 void verify_openrouter_workbench(wxFrame& frame);
+void verify_local_provider_workbench(wxFrame& frame);
 #endif
 
 namespace {
@@ -131,17 +132,37 @@ struct ProviderSettings {
     const char* key_variable;
     const char* model_variable;
     const char* default_model;
+    const char* url_variable = nullptr;
+    const char* default_url = nullptr;
 };
 
+// A local server has no standard model, so Local needs OPENUIWX_LOCAL_MODEL; its key is optional.
 constexpr std::array provider_settings{
     ProviderSettings{ResponsesService::openai, "OpenAI", "OPENAI_API_KEY", "OPENAI_MODEL", "gpt-5.4-mini"},
     ProviderSettings{ResponsesService::openrouter, "OpenRouter", "OPENROUTER_API_KEY", "OPENROUTER_MODEL",
                      "openai/gpt-5.4-mini"},
+    ProviderSettings{ResponsesService::local, "Local", "OPENUIWX_LOCAL_API_KEY", "OPENUIWX_LOCAL_MODEL", "",
+                     "OPENUIWX_LOCAL_BASE_URL", "http://localhost:11434/v1"},
 };
 
 std::string provider_model(const ProviderSettings& provider) {
     const auto* model = std::getenv(provider.model_variable);
-    return model && *model ? model : provider.default_model;
+    if (!model || !*model) return provider.default_model;
+    std::string result(model);
+    if (result.size() > 256 || !std::all_of(result.begin(), result.end(), [](unsigned char byte) {
+            return byte > 32 && byte < 127;
+        })) return {};
+    return result;
+}
+
+std::string provider_base_url(const ProviderSettings& provider) {
+    const auto* url = provider.url_variable ? std::getenv(provider.url_variable) : nullptr;
+    return url && *url ? url : provider.default_url ? provider.default_url : "";
+}
+
+std::string provider_endpoint(const ProviderSettings& provider) {
+    if (provider.service != ResponsesService::local) return {};
+    return openui::workbench::local_responses_endpoint(provider_base_url(provider)).value_or(std::string{});
 }
 
 std::string provider_key(const ProviderSettings& provider) {
@@ -152,6 +173,24 @@ std::string provider_key(const ProviderSettings& provider) {
             return byte > 32 && byte < 127;
         })) return {};
     return result;
+}
+
+// Empty when the provider can generate; otherwise what to set before launching.
+wxString provider_problem(const ProviderSettings& provider) {
+    if (provider.service == ResponsesService::local) {
+        if (provider_model(provider).empty()) {
+            return wxString::Format("Set %s to a model your local server provides (for Ollama, a name from "
+                                    "\"ollama list\") before launching.", provider.model_variable);
+        }
+        if (provider_endpoint(provider).empty()) {
+            return wxString::Format("%s must be an https URL, or http on localhost.", provider.url_variable);
+        }
+        return {};
+    }
+    if (provider_key(provider).empty()) {
+        return wxString::Format("Set %s before launching to enable live generation.", provider.key_variable);
+    }
+    return {};
 }
 
 wxString result_message(ProviderResult result) {
@@ -1064,8 +1103,15 @@ private:
         provider_choice_ = new wxChoice(&surface, wxID_ANY);
         provider_choice_->SetName("live-provider");
         for (const auto& provider : provider_settings) provider_choice_->Append(display(provider.name));
-        provider_choice_->SetSelection(!test_port_ && provider_key(provider_settings[0]).empty()
-                                      && !provider_key(provider_settings[1]).empty() ? 1 : 0);
+        // Open on the first configured provider, so a set key or local model is ready to use.
+        int selection = 0;
+        for (std::size_t index = 0; !test_port_ && index < provider_settings.size(); ++index) {
+            if (provider_problem(provider_settings[index]).empty()) {
+                selection = static_cast<int>(index);
+                break;
+            }
+        }
+        provider_choice_->SetSelection(selection);
         row->Add(provider_choice_, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         row->Add(prompt_, 1, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         row->Add(generate_, 0, wxRIGHT, FromDIP(6));
@@ -1082,9 +1128,11 @@ private:
 
     void update_generation_controls() {
         const auto& settings = selected_provider();
-        const bool available = test_port_ || !provider_key(settings).empty();
-        provider_hint_->SetLabel(available ? "Model: " + display(provider_model(settings))
-                                          : "Set " + display(settings.key_variable) + " before launching to enable live generation.");
+        const auto problem = test_port_ ? wxString{} : provider_problem(settings);
+        const bool available = problem.empty();
+        auto hint = "Model: " + display(provider_model(settings));
+        if (settings.service == ResponsesService::local) hint += display(" · ") + display(provider_base_url(settings));
+        provider_hint_->SetLabel(available ? hint : problem);
         provider_choice_->Enable(!provider_.busy());
         generate_->Enable(available && !provider_.busy());
         cancel_->Enable(live_session_ != 0);
@@ -1102,10 +1150,10 @@ private:
     void start_generation() {
         if (provider_.busy()) return;
         const auto& settings = selected_provider();
+        if (!test_port_ && !provider_problem(settings).empty()) return;
         const bool openrouter = settings.service == ResponsesService::openrouter;
         auto key = test_port_ ? std::string(openrouter ? "workbench-test-openrouter-key" : "workbench-test-key")
                               : provider_key(settings);
-        if (key.empty()) return;
         auto model = test_port_ ? std::string(openrouter ? "workbench-test-openrouter-model" : "workbench-test-model")
                                 : provider_model(settings);
         auto typed = prompt_->GetValue();
@@ -1115,7 +1163,8 @@ private:
             SetStatusText("Enter a prompt of up to 16 KiB.");
             return;
         }
-        if (!provider_.start(settings.service, std::move(key), std::move(model), prompt, test_port_)) {
+        if (!provider_.start(settings.service, std::move(key), std::move(model), prompt, test_port_,
+                             provider_endpoint(settings))) {
             SetStatusText("Could not start the " + display(settings.name) + " connection.");
             return;
         }
@@ -2105,15 +2154,17 @@ public:
 #endif
         unsigned port = 0;
         bool verify_openrouter = false;
+        bool verify_local_provider = false;
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
         verify_openrouter = argc == 2 && wxString(argv[1]) == "--verify-openrouter";
+        verify_local_provider = argc == 2 && wxString(argv[1]) == "--verify-local-provider";
         if (argc == 3 && wxString(argv[1]) == "--verify-live") {
             unsigned long parsed = 0;
             if (!wxString(argv[2]).ToULong(&parsed) || parsed == 0 || parsed > 65535) return false;
             port = static_cast<unsigned>(parsed);
         }
 #endif
-        if (verify || verify_local || verify_trace || port || verify_openrouter || check_trace ||
+        if (verify || verify_local || verify_trace || port || verify_openrouter || verify_local_provider || check_trace ||
             verify_form_capture || verify_form_trace || verify_difference) verification_result = 1;
         const auto trace_path = (argc == 3 || (verify_difference && argc == 4)) ? wxString(argv[2]) : wxString{};
         [[maybe_unused]] const auto prefix_path = verify_difference && argc == 4 ? wxString(argv[3]) : wxString{};
@@ -2134,7 +2185,8 @@ public:
                 return;
             }
 #endif
-            frame->restart_replay(!verify && !verify_local && !verify_trace && !port && !verify_openrouter);
+            frame->restart_replay(!verify && !verify_local && !verify_trace && !port && !verify_openrouter
+                                  && !verify_local_provider);
 #ifdef OPENUIWX_WORKBENCH_VERIFY
             if (verify) verify_workbench(*frame);
             if (verify_local) verify_local_workbench(*frame);
@@ -2143,6 +2195,7 @@ public:
 #if defined(OPENUIWX_WORKBENCH_VERIFY) && defined(OPENUIWX_WORKBENCH_RESPONSES)
             if (port) verify_live_workbench(*frame);
             if (verify_openrouter) verify_openrouter_workbench(*frame);
+            if (verify_local_provider) verify_local_provider_workbench(*frame);
 #endif
         });
         return true;
