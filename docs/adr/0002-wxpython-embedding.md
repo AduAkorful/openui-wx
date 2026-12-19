@@ -1,13 +1,25 @@
-# 0002 Embed the installed renderer in wxPython on Linux
+# ADR 0002: Embed the installed C++ renderer in wxPython
 
-**Status** — Verified as an M6 embedding proof on Ubuntu 26.04.1 x86-64 with CPython 3.14.4, Phoenix 4.2.4, wxGTK 3.2.9, and Clang 21. The test used Xvfb with the X11 backend.
+**Status:** Accepted for Linux
 
-Build the optional extension against the installed OpenUI WX CMake package and the wxPython development headers from the same distribution. Use Phoenix's `wxPyConvertWrappedPtr` to obtain the host panel from a live wxPython wrapper. Mount the existing SDK `RendererPanel` as a C++ child. The Python object the host adds to its sizer is an ordinary `wx.Panel`. The bridge avoids constructing a SIP wrapper for the renderer itself. The host creates the one `wx.App`, owns the event loop, and destroys the preview through wxWidgets parent ownership. [Phoenix extension API](https://github.com/wxWidgets/Phoenix/blob/master/wx/include/wxPython/wxpy_api.h) · [wx.App documentation](https://docs.wxpython.org/wx.App.html)
+## Context
 
-An import check compares the wxWidgets version and requires wxPython, the bridge, and the installed renderer to resolve the same wxGTK core and wxBase symbols through their respective ELF dependency trees. This depends on the Linux C++ ABI and the matched shared distro build. Use the distribution packages or a deliberately matched source build. A bundled wxPython wheel may load a second wxWidgets copy. The application rejects incompatible imports before exchanging widget pointers.
+Python hosts should be able to use the renderer without a second implementation. wxPython (Phoenix) wraps wxWidgets with SIP. Generating SIP bindings for `RendererPanel` would tie the binding to SIP's build and to wxPython's internal headers, and every renderer type would need a Python wrapper.
 
-A child-owned lifetime guard invalidates the native handle independently of destroy-event propagation. Releasing the Python capsule only drops its reference to that handle. All renderer operations require the wx GUI thread, and the bridge uses synchronous calls for this bounded offline stream. The action readout gives Python the last unconsumed event and does not store Python callbacks in the C++ renderer.
+## Decision
 
-The independent host uses the Workbench's quarterly report source. Verification sends native keystrokes, inserts the banner during the stream, confirms widget identity, focus, caret, and edits, submits the form, and checks session isolation, cancellation, stale session IDs, worker-thread rejection, and teardown with a consumed destroy event. Both hosts render through the same native widget layer and Rust runtime.
+Build a small CPython extension against the installed OpenUI WX CMake package and the distribution's wxPython development headers.
 
-Read-only Python providers now run in a bounded worker pool. The GUI thread delivers results through the same tool broker as C++ hosts. Python mutations use the same worker pool and require native confirmation before dispatch. Python factories use the C++ native component registry. The private native mount retains the exact Python control wrapper through child destruction, and registry callbacks hold a weak reference to the Python panel. Closing the wxPython host releases the mounted controls through parent ownership. The Linux CPython 3.14 wheel includes the identical renderer library from the packaged SDK, a relative loader path, and the offline examples. The wxGTK and Phoenix builds remain distro dependencies. [Python wheel guide](../PYTHON_PACKAGE.md) macOS, Windows, and other Python and wxWidgets combinations require their own ABI and lifecycle verification.
+- Use Phoenix's `wxPyConvertWrappedPtr` to get the C++ `wxPanel` behind a live wxPython panel, and mount the SDK's `RendererPanel` inside it as a C++ child. The object the host puts in its sizer is an ordinary `wx.Panel`; no SIP wrapper is created for the renderer.
+- The host creates the single `wx.App` and owns the event loop. wxWidgets parent ownership destroys the renderer.
+- A child-owned lifetime guard invalidates the native handle when the window is destroyed, independently of destroy-event propagation. Releasing the Python capsule only drops its reference.
+- On import, check that wxPython reports the same wxWidgets version as the SDK, and that wxPython, the binding and the renderer all resolve the same wxGTK core and base libraries. Refuse to load otherwise, before any widget pointer is exchanged.
+- Run query and mutation providers in a bounded Python worker pool and deliver results on the GUI thread through the same C++ tool broker. Mutations require native confirmation first.
+- Implement Python custom components on the C++ native component registry. The mount keeps the exact Python control wrapper alive until the child is destroyed, and registry callbacks hold only a weak reference to the Python panel.
+
+## Consequences
+
+- One renderer serves both C++ and Python hosts, with the same behavior and tests.
+- The binding depends on the Linux C++ ABI and a matched, shared distribution build of wxGTK and wxPython. A wxPython wheel from PyPI, which bundles its own wxWidgets, is rejected by the import check.
+- Each distribution needs its own wheel. Wheels are built and verified for Ubuntu 26.04 (CPython 3.14), Debian 13 (3.13) and Ubuntu 24.04 (3.12).
+- macOS, Windows and other Python and wxWidgets combinations need their own ABI and lifecycle verification.

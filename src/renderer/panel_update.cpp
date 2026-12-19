@@ -1,0 +1,333 @@
+// Applying a node's latest projection to its existing native widget.
+
+#include "renderer_panel_impl.hpp"
+
+namespace openui::wx {
+
+bool RendererPanel::Impl::update_native(Widget& widget) {
+    if (!widget.native || widget.native_failed) return false;
+    const auto child_is_attached = [&] {
+        return widget.native_child && !widget.native_child->IsBeingDeleted()
+            && widget.native_child->GetParent() == widget.window;
+    };
+    if (!child_is_attached()) {
+        widget.native_failed = true;
+        widget.window->Disable();
+        return true;
+    }
+
+    std::vector<NativeValue> values;
+    values.reserve(widget.native->properties.size());
+    for (std::size_t i = 0; i < widget.native->properties.size(); ++i) {
+        const auto value = detail::ouwx_runtime_native_value(runtime_.get(), widget.index, i);
+        switch (static_cast<NativePropertyType>(value.kind)) {
+        case NativePropertyType::string: values.emplace_back(detail::copy(value.text)); break;
+        case NativePropertyType::number: values.emplace_back(value.number); break;
+        case NativePropertyType::boolean: values.emplace_back(value.boolean); break;
+        default: values.emplace_back(std::monostate{}); break;
+        }
+    }
+    if (widget.native_values == values) return false;
+    try {
+        widget.native->update(*widget.native_child, values);
+        if (child_is_attached()) {
+            widget.window->Layout();
+            widget.native_values = std::move(values);
+            return true;
+        }
+    } catch (...) {
+        // Host callback failed. Keep diagnostics local to this widget.
+    }
+    widget.native_failed = true;
+    widget.window->Disable();
+    return true;
+}
+
+bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRows data) {
+    const auto text = display_text(node.text);
+    const auto hint = display_text(node.hint);
+    bool changed = false;
+    switch (node.kind) {
+    case NodeKind::column:
+    case NodeKind::row: {
+        const auto orientation = node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL;
+        auto* children = static_cast<wxBoxSizer*>(widget.children);
+        if (children->GetOrientation() != orientation) {
+            children->SetOrientation(orientation);
+            changed = true;
+        }
+        if (widget.heading->GetLabelText() != text) {
+            widget.heading->SetLabelText(text);
+            changed = true;
+        }
+        changed |= widget.heading->Show(!text.empty());
+        if (widget.footer->GetLabelText() != hint) {
+            widget.footer->SetLabelText(hint);
+            changed = true;
+        }
+        changed |= widget.footer->Show(!hint.empty());
+        const auto spec = detail::FlexSpec::from(node.extent);
+        if (auto* flex = dynamic_cast<detail::FlexBoxSizer*>(children)) changed |= flex->set_justify(spec.justify);
+        changed |= static_cast<detail::FlexPanel*>(widget.window)->set_variant(spec.variant);
+        // Upstream sunk cards pad all sides by space-l; clear cards pad only the sides.
+        const int padding = spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) : 0;
+        const int sides = spec.variant == 2 ? wxALL : spec.variant == 3 ? wxLEFT | wxRIGHT : 0;
+        if (auto* item = widget.window->GetSizer()->GetItem(widget.children)) {
+            if (item->GetBorder() != padding || (item->GetFlag() & wxALL) != sides) {
+                item->SetBorder(padding);
+                item->SetFlag((item->GetFlag() & ~wxALL) | sides);
+                changed = true;
+            }
+        }
+        break;
+    }
+    case NodeKind::label: {
+        auto* label = static_cast<wxStaticText*>(widget.window);
+        const auto weight = node.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL;
+        if (node.flags & detail::markdown_label) {
+            changed = static_cast<detail::MarkdownLabel*>(widget.window)->update(detail::copy(node.text), hint, node.bold);
+            break;
+        }
+        if (label->GetLabelText() != text) {
+            label->SetLabelText(text);
+            changed = true;
+        }
+        auto font = label->GetFont();
+        if (font.GetWeight() != weight) {
+            font.SetWeight(weight);
+            label->SetFont(font);
+            changed = true;
+        }
+        break;
+    }
+    case NodeKind::button: {
+        auto* button = static_cast<wxButton*>(widget.window);
+        if (button->GetLabelText() != text) {
+            button->SetLabelText(text);
+            changed = true;
+        }
+        if (node.flags & detail::icon_button) {
+            if (widget.data != data) {
+                const auto& icon = data.front();
+                const auto bundle = detail::resolve_icon(icon[0].text, icon[1].text,
+                                                          static_cast<int>(*icon[2].number));
+                button->SetBitmap(bundle);
+                widget.media_error = bundle.IsOk() ? nullptr : "icon-unavailable";
+                widget.data = std::move(data);
+                changed = true;
+            }
+            const bool enabled = !replay_ && stream_->status() == StreamStatus::finished;
+            if (button->IsThisEnabled() != enabled) {
+                button->Enable(enabled);
+                changed = true;
+            }
+        }
+        break;
+    }
+    case NodeKind::input: {
+        auto* input = static_cast<wxTextCtrl*>(widget.window);
+        if (input->GetHint() != hint) {
+            input->SetHint(hint);
+            changed = true;
+        }
+        if (node.flags & detail::multiline) {
+            const wxSize minimum(wxDefaultCoord, node.aux * input->GetCharHeight() + input->FromDIP(12));
+            if (input->GetMinSize() != minimum) {
+                input->SetMinSize(minimum);
+                changed = true;
+            }
+        }
+        if (input->GetValue() != text) {
+            long from = 0;
+            long to = 0;
+            input->GetSelection(&from, &to);
+            const auto caret = input->GetInsertionPoint();
+            input->ChangeValue(text);
+            changed = true;
+            const auto last = input->GetLastPosition();
+            if (from == to) {
+                input->SetInsertionPoint(std::min(caret, last));
+            } else {
+                input->SetSelection(std::min(from, last), std::min(to, last));
+            }
+        }
+        break;
+    }
+    case NodeKind::choice: {
+        auto* choice = static_cast<wxChoice*>(widget.window);
+        if (widget.data != data || widget.placeholder != hint || choice->GetCount() == 0) {
+            choice->Set(choices(data, hint));
+            changed = true;
+            widget.data = std::move(data);
+            widget.placeholder = hint;
+        }
+        if (choice->GetSelection() != node.aux + 1) {
+            choice->SetSelection(node.aux + 1);
+            changed = true;
+        }
+        break;
+    }
+    case NodeKind::radio: {
+        auto* radio = static_cast<wxRadioBox*>(widget.window);
+        if (radio->GetSelection() != node.aux + 1) {
+            radio->SetSelection(node.aux + 1);
+            changed = true;
+        }
+        break;
+    }
+    case NodeKind::check: {
+        auto* checkbox = static_cast<wxCheckBox*>(widget.window);
+        if (checkbox->GetLabelText() != text) {
+            checkbox->SetLabelText(text);
+            changed = true;
+        }
+        if (checkbox->GetValue() != (node.aux != 0)) {
+            checkbox->SetValue(node.aux != 0);
+            changed = true;
+        }
+        if (checkbox->GetToolTipText() != hint) {
+            checkbox->SetToolTip(hint);
+            changed = true;
+        }
+        const bool enabled = !replay_ && !(node.flags & detail::disabled);
+        if (checkbox->IsThisEnabled() != enabled) {
+            checkbox->Enable(enabled);
+            changed = true;
+        }
+        break;
+    }
+    case NodeKind::table:
+        changed = detail::update_table(*static_cast<wxDataViewListCtrl*>(widget.window), widget.data, data);
+        if (changed) widget.data = std::move(data);
+        break;
+    case NodeKind::chart:
+        changed = static_cast<detail::Chart*>(widget.window)->update(std::move(data), text, hint, node.aux,
+                                                                     node.flags);
+        break;
+    case NodeKind::slider: {
+        auto* slider = static_cast<wxSlider*>(widget.window);
+        if (slider->GetMax() != node.extent) {
+            slider->SetRange(0, node.extent);
+            changed = true;
+        }
+        if (slider->GetValue() != node.aux) {
+            slider->SetValue(node.aux);
+            changed = true;
+        }
+        const auto help = text + ": " + hint;
+        if (slider->GetToolTipText() != help) {
+            slider->SetToolTip(help);
+            changed = true;
+        }
+        break;
+    }
+    case NodeKind::date: {
+        auto* picker = static_cast<wxDatePickerCtrl*>(widget.window);
+        wxDateTime desired;
+        if (!text.empty() && !desired.ParseISODate(text)) desired = wxInvalidDateTime;
+        const auto current = picker->GetValue();
+        if (current.IsValid() != desired.IsValid() || (desired.IsValid() && current != desired)) {
+            picker->SetValue(desired);
+            changed = true;
+        }
+        break;
+    }
+    case NodeKind::accordion_page:
+        if (widget.window->GetLabel() != text) {
+            widget.window->SetLabel(text);
+            changed = true;
+        }
+        break;
+    case NodeKind::card_block:
+        changed = static_cast<detail::CardBlockControl*>(widget.window)->update(
+            (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux,
+            (node.flags & detail::carousel_paged) != 0);
+        break;
+    case NodeKind::editable_table:
+        changed = static_cast<detail::EditableTableControl*>(widget.window)->update(data, !replay_);
+        break;
+    case NodeKind::modal:
+        changed = static_cast<detail::ModalControl*>(widget.window)->update(
+            text, node.aux, (node.flags & detail::modal_open) != 0);
+        break;
+    case NodeKind::card_item:
+        changed = static_cast<detail::CardItemControl*>(widget.window)->update(
+            text, (node.flags & detail::card_action) != 0, !replay_ && stream_->status() == StreamStatus::finished,
+            (node.flags & detail::card_tint) != 0);
+        break;
+    case NodeKind::entity_list:
+        changed = static_cast<detail::EntityListControl*>(widget.window)->update(data, node.flags & detail::list_small);
+        break;
+    case NodeKind::list_item: {
+        detail::ListItemSpec spec;
+        spec.title = text;
+        spec.subtitle = hint;
+        spec.ordinal = node.aux;
+        spec.image = node.flags & detail::list_image;
+        spec.small = node.flags & detail::list_small;
+        spec.action = node.flags & detail::list_action;
+        spec.enabled = !replay_;
+        const auto& row = data.front();
+        spec.source = row[0].text.utf8_string();
+        spec.alt = row[1].text;
+        spec.action_label = row[2].text;
+        auto* item = static_cast<detail::ListItemControl*>(widget.window);
+        changed = item->update(spec, images_);
+        widget.media_error = item->unavailable() ? "list-image-unavailable" : nullptr;
+        break;
+    }
+    case NodeKind::metric:
+        changed = static_cast<detail::MetricControl*>(widget.window)->update(text, hint, data);
+        break;
+    case NodeKind::media: {
+        detail::MediaSpec spec;
+        spec.source = detail::copy(node.text);
+        spec.alt = hint;
+        spec.icon = node.flags & detail::media_icon;
+        spec.horizontal = node.flags & detail::media_horizontal;
+        spec.bold = node.bold;
+        spec.width = node.aux;
+        spec.height = node.extent;
+        if (!data.empty()) {
+            spec.title = data[0][0].text;
+            spec.subtitle = data[0][1].text;
+        }
+        auto* media = static_cast<detail::MediaControl*>(widget.window);
+        changed = media->update(spec, images_);
+        widget.media_error = media->unavailable()
+            ? (spec.icon ? "icon-unavailable" : "image-unavailable") : nullptr;
+        break;
+    }
+    case NodeKind::gallery: {
+        auto* gallery = static_cast<detail::GalleryControl*>(widget.window);
+        changed = gallery->update(data, images_);
+        widget.media_error = gallery->unavailable() ? "gallery-image-unavailable" : nullptr;
+        break;
+    }
+    case NodeKind::markdown:
+        changed = static_cast<detail::MarkdownControl*>(widget.window)->update(detail::copy(node.text), hint);
+        break;
+    case NodeKind::code: {
+        auto* code = static_cast<wxTextCtrl*>(widget.window);
+        if (code->GetValue() != text) {
+            code->ChangeValue(text);
+            changed = true;
+        }
+        if (code->GetToolTipText() != hint) {
+            code->SetToolTip(hint);
+            changed = true;
+        }
+        break;
+    }
+    case NodeKind::native:
+        changed = update_native(widget);
+        break;
+    case NodeKind::separator:
+    case NodeKind::notebook:
+    case NodeKind::page:
+        break;
+    }
+    return changed;
+}
+
+} // namespace openui::wx

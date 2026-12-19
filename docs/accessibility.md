@@ -1,0 +1,48 @@
+# Accessibility
+
+Generated UI is made of native wxWidgets controls, so it inherits the platform's keyboard handling and accessibility support. This page describes what is verified, what the renderer adds, and what is still open.
+
+## Keyboard
+
+Every interactive component is a native, focusable control. Tab order follows the component tree. While source is streaming, new components can appear above the focused control without moving focus or the caret: the renderer keeps the same native window for a control as long as its identity is stable (see [Architecture](architecture.md#widget-identity-and-reconciliation)).
+
+Components with their own keyboard behavior:
+
+- **Carousel**: Previous and Next buttons page one slide at a time and are disabled at either end. Paging to an end moves focus to the other button.
+- **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. Escape closes it.
+- **Tabs** and **Accordion**: the selected page survives reordering when its item still exists.
+
+## Accessible names
+
+On Linux, the renderer names a text field after the visible label of the `FormControl` that wraps it, falling back to the field's placeholder. Shared card actions use the card title as context for their **Select** button. Custom controls should be named by the host: the Python binding provides `set_accessible_name(widget, name)`, which uses the widget's GTK accessible object.
+
+## Verified on Linux
+
+The offline report was checked in both the C++ Workbench and an independent wxPython host on Ubuntu 26.04.1 x86-64 with wxGTK 3.2.9 under Xvfb.
+
+| Check | Result |
+| --- | --- |
+| Keyboard navigation | The wxPython host tabs from **Next chunk** through **Restart** to **Name**. Both hosts tab from **Name** to **Submit report** and activate it with Space. |
+| Streaming while editing | Stepping the stream with F6 while **Name** has focus keeps the same native field, its edit and its caret, and the edited value is submitted. |
+| AT-SPI form controls | Both hosts expose a showing, editable, focusable text field named **Name**, and a showing, enabled, focusable button named **Submit report**. An AT-SPI client focuses the field and focus survives the banner's insertion. |
+| AT-SPI progress | The wxPython gauge has the progress-bar role and the name **Report data**, and reports 25%, 75% and 100% through its value interface. |
+
+The keyboard checks run in the regular test suite as `native.workbench` and `installed_sdk.wxpython_embedding`.
+
+## Reproducing the checks
+
+The AT-SPI probe uses the system Python with PyGObject, the AT-SPI introspection data and the AT-SPI service (`python3-gi`, `gir1.2-atspi-2.0` and `at-spi2-core` on Ubuntu). Build the Workbench and the Python binding first, then run on a private D-Bus session and display:
+
+```sh
+env -u NO_AT_BRIDGE GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a \
+  python3 -B examples/wxpython/verify_accessibility.py \
+  --binding-dir build/wxpython \
+  --workbench build/dev/apps/workbench/openuiwx_workbench
+```
+
+## Not yet verified
+
+- Announcements with a real screen reader
+- High-contrast themes and high-DPI scaling
+- Accessible names for every component in the catalog
+- Windows and macOS accessibility APIs

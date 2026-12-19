@@ -45,6 +45,7 @@ if(CMAKE_HOST_WIN32)
     set(ENV{PATH} "${sdk_prefix}/bin;$ENV{PATH}")
 endif()
 build_and_test(host "${project_source}/examples/minimal" "${installed_package}")
+build_and_test(catalog "${project_source}/tests/installed_sdk" "${installed_package}")
 build_and_test(workbench "${project_source}/apps/workbench" "${installed_package}"
     -DOPENUIWX_WORKBENCH_OPENAI=OFF)
 

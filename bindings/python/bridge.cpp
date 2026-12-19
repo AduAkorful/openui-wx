@@ -2,7 +2,7 @@
 #include <Python.h>
 
 #include "openui/wx/renderer_panel.hpp"
-#include "../../src/render/gtk_accessibility.hpp"
+#include "../../src/renderer/platform/gtk_accessibility.hpp"
 
 #ifndef __WXGTK__
 #error The wxPython embedding proof requires wxGTK.

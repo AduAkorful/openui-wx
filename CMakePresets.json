@@ -1,0 +1,105 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 27, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/build/${presetName}-sdk",
+      "cacheVariables": {
+        "BUILD_TESTING": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Development",
+      "description": "Debug SDK, Workbench and tests with warnings as errors",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "OPENUIWX_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "dev-live",
+      "displayName": "Development with live generation",
+      "description": "Like dev, and fails to configure unless libcurl and json-c are found for the Workbench live client",
+      "inherits": "dev",
+      "cacheVariables": {
+        "OPENUIWX_WORKBENCH_OPENAI": "ON"
+      }
+    },
+    {
+      "name": "sdk-only",
+      "displayName": "SDK only",
+      "description": "Renderer, core library and their tests, without the Workbench",
+      "inherits": "dev",
+      "cacheVariables": {
+        "OPENUIWX_BUILD_WORKBENCH": "OFF"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release",
+      "description": "Optimized SDK and Workbench, installed to build/release-sdk",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "linux-package",
+      "displayName": "Linux SDK archive",
+      "description": "Relocatable Linux SDK and offline Workbench archive built with CPack",
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "OPENUIWX_PACKAGE_LINUX": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev" },
+    { "name": "dev-live", "configurePreset": "dev-live" },
+    { "name": "sdk-only", "configurePreset": "sdk-only" },
+    { "name": "release", "configurePreset": "release", "configuration": "Release" },
+    { "name": "linux-package", "configurePreset": "linux-package", "configuration": "Release" }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    { "name": "dev", "inherits": "base", "configurePreset": "dev" },
+    { "name": "dev-live", "inherits": "base", "configurePreset": "dev-live" },
+    { "name": "sdk-only", "inherits": "base", "configurePreset": "sdk-only" },
+    { "name": "release", "inherits": "base", "configurePreset": "release", "configuration": "Release" }
+  ],
+  "packagePresets": [
+    { "name": "linux-package", "configurePreset": "linux-package", "generators": ["TGZ"] }
+  ],
+  "workflowPresets": [
+    {
+      "name": "dev",
+      "steps": [
+        { "type": "configure", "name": "dev" },
+        { "type": "build", "name": "dev" },
+        { "type": "test", "name": "dev" }
+      ]
+    },
+    {
+      "name": "linux-package",
+      "steps": [
+        { "type": "configure", "name": "linux-package" },
+        { "type": "build", "name": "linux-package" },
+        { "type": "package", "name": "linux-package" }
+      ]
+    }
+  ]
+}

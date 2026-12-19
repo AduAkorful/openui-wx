@@ -9,14 +9,27 @@ endif()
 set(quarterly_report "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/quarterly-report.openui")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${quarterly_report}")
 file(READ "${quarterly_report}" QUARTERLY_REPORT)
-configure_file(report_fixture.hpp.in report_fixture.hpp @ONLY)
+configure_file(src/report_fixture.hpp.in report_fixture.hpp @ONLY)
 
-add_executable(openuiwx_workbench WIN32 MACOSX_BUNDLE main.cpp source_trace.cpp)
+add_executable(openuiwx_workbench WIN32 MACOSX_BUNDLE
+    src/app.cpp
+    src/inspectors.cpp
+    src/replay.cpp
+    src/source_trace.cpp
+    src/trace_files.cpp
+    src/trace_page.cpp
+    src/trace_report.cpp
+    src/trace_verification.cpp
+    src/ui_text.cpp
+    src/workbench_frame.cpp)
 if(MSVC)
     target_compile_options(openuiwx_workbench PRIVATE /utf-8)
 endif()
-target_include_directories(openuiwx_workbench PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(openuiwx_workbench PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(openuiwx_workbench PRIVATE OpenUIWX::Renderer OpenUIWX::Core)
+if(COMMAND openuiwx_enable_warnings)
+    openuiwx_enable_warnings(openuiwx_workbench)
+endif()
 
 if(OPENUIWX_PACKAGE_LINUX)
     file(RELATIVE_PATH workbench_libdir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
@@ -52,14 +65,14 @@ if(workbench_live)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${system_prompt}")
     file(READ "${system_prompt}" system_prompt_hex HEX)
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "'\\\\x\\1'," SYSTEM_PROMPT_BYTES "${system_prompt_hex}")
-    configure_file(system_prompt.hpp.in system_prompt.hpp @ONLY)
-    target_sources(openuiwx_workbench PRIVATE responses_provider.cpp)
+    configure_file(src/system_prompt.hpp.in system_prompt.hpp @ONLY)
+    target_sources(openuiwx_workbench PRIVATE src/live_generation.cpp src/providers.cpp src/responses_provider.cpp)
     target_compile_definitions(openuiwx_workbench PRIVATE OPENUIWX_WORKBENCH_RESPONSES)
     target_link_libraries(openuiwx_workbench PRIVATE CURL::libcurl json-c::json-c Threads::Threads)
 endif()
 
 if(BUILD_TESTING)
-    target_sources(openuiwx_workbench PRIVATE verify.cpp)
+    target_sources(openuiwx_workbench PRIVATE tests/verify.cpp)
     target_compile_definitions(openuiwx_workbench PRIVATE OPENUIWX_WORKBENCH_VERIFY)
     add_test(NAME native.workbench COMMAND openuiwx_workbench --verify)
     add_test(NAME native.workbench_local COMMAND openuiwx_workbench --verify-local)
@@ -67,14 +80,14 @@ if(BUILD_TESTING)
     set_tests_properties(native.workbench native.workbench_local native.workbench_trace PROPERTIES TIMEOUT 25 LABELS native)
     add_test(NAME native.workbench_trace_file
         COMMAND "${CMAKE_COMMAND}" "-DWORKBENCH=$<TARGET_FILE:openuiwx_workbench>"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/verify_trace_file.cmake")
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify_trace_file.cmake")
     set_tests_properties(native.workbench_trace_file PROPERTIES TIMEOUT 50 LABELS native)
     if(workbench_live)
         set_tests_properties(native.workbench native.workbench_local native.workbench_trace native.workbench_trace_file
             PROPERTIES ENVIRONMENT "OPENAI_API_KEY=;OPENROUTER_API_KEY=;OPENUIWX_LOCAL_MODEL=")
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME native.workbench_live_transport
-            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/test_openai.py" $<TARGET_FILE:openuiwx_workbench>)
+            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_openai.py" $<TARGET_FILE:openuiwx_workbench>)
         set_tests_properties(native.workbench_live_transport PROPERTIES TIMEOUT 30 LABELS native)
     endif()
 endif()

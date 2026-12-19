@@ -36,7 +36,7 @@ print("- **Native**: the component renders as native controls with its content, 
 print("- **Partial**: an upstream mode, prop value or interaction is missing. "
       f"This applies to {', '.join(partial)}.")
 print("- **Data mapping**: the element carries data that its parent component consumes; it draws nothing itself.\n")
-print("The signatures preserve upstream positional argument order. Bounds and control lifetimes are described in [Streaming and the native panel](STREAMING.md).\n")
+print("The signatures preserve upstream positional argument order. Size bounds are listed in [Limits](reference/limits.md), and control identity across updates is described in [Architecture](architecture.md#widget-identity-and-reconciliation).\n")
 print("| Component and positional arguments | Status | Native behavior | Known gaps | Evidence |")
 print("| --- | --- | --- | --- | --- |")
 for name, component in components.items():
