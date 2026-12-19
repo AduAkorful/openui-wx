@@ -54,6 +54,7 @@ constexpr std::uint32_t card_snippet = 8388608;
 constexpr std::uint32_t card_carousel = 16777216;
 constexpr std::uint32_t card_fixed = 33554432;
 constexpr std::uint32_t card_action = 67108864;
+constexpr std::uint32_t card_tint = 134217728;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {

@@ -440,6 +440,7 @@ impl Snapshot {
         };
         let mut slots: &[&str] = &[];
         let mut form_name = form;
+        let mut card_item = false;
         match element.name.as_str() {
             "Stack" | "Card" => {
                 node.kind = layout(false);
@@ -520,18 +521,31 @@ impl Snapshot {
                 self.list_item(element, &mut node, parent);
             }
             "MetricIndicatorInline" | "MetricIndicatorWithStrikethrough" => self.metric(element, &mut node),
-            "SnippetCardBlock" | "OverviewCardBlock" => {
+            "SnippetCardBlock" | "OverviewCardBlock" | "ContextCardBlock" | "CompositeCardBlock" | "VisualCardBlock" => {
                 self.card_block(element, &mut node);
                 slots = &["items"];
             }
-            "SnippetCardItem" | "OverviewCardItem" if parent != NO_PARENT && self.nodes[parent].kind == CARD_BLOCK => {
+            "SnippetCardItem" | "OverviewCardItem" | "ContextCardItem" | "CompositeCardItem" | "VisualCardItem"
+                if parent != NO_PARENT && self.nodes[parent].kind == CARD_BLOCK =>
+            {
                 node.kind = CARD_ITEM;
-                if element.name == "SnippetCardItem" {
-                    node.flags |= CARD_SNIPPET;
-                    slots = &["lhs", "rhs"];
-                } else {
-                    slots = &["top", "bottom"];
-                }
+                slots = match element.name.as_str() {
+                    "SnippetCardItem" => {
+                        node.flags |= CARD_SNIPPET;
+                        &["lhs", "rhs"]
+                    }
+                    "OverviewCardItem" => &["top", "bottom"],
+                    "ContextCardItem" => {
+                        // A background image replaces the tint upstream.
+                        if prop(element, "bgColor") == "gray" && prop(element, "bgImageSrc").is_empty() {
+                            node.flags |= CARD_TINT;
+                        }
+                        &["title"]
+                    }
+                    "CompositeCardItem" => &["header", "body"],
+                    _ => &["tag", "body"],
+                };
+                card_item = true;
             }
             "MarkDownRenderer" => {
                 node.kind = MARKDOWN;
@@ -620,6 +634,9 @@ impl Snapshot {
             }
         }
         self.nodes.push(node);
+        if card_item {
+            self.card_item_prefix(element, index)?;
+        }
         for &slot in slots {
             match element.props.get(slot) {
                 Some(Value::Element(child)) if self.nodes[index].kind != NOTEBOOK => {
@@ -636,9 +653,8 @@ impl Snapshot {
                         if (list && position >= MAX_LIST_ITEMS) || (cards && position >= MAX_CARD_ITEMS) { break; }
                         let Value::Element(child) = child else { continue };
                         if list && child.name != "ListItem" { continue; }
-                        if cards {
-                            let expected = if element.name == "SnippetCardBlock" { "SnippetCardItem" } else { "OverviewCardItem" };
-                            if child.name != expected { continue; }
+                        if cards && child.name.strip_suffix("Item") != element.name.strip_suffix("Block") {
+                            continue;
                         }
                         if self.nodes[index].kind == NOTEBOOK && child.name != "TabItem" {
                             continue;
@@ -680,6 +696,9 @@ impl Snapshot {
                 }
                 _ => {}
             }
+        }
+        if card_item {
+            self.card_item_suffix(element, index, form_name, runtime)?;
         }
         Ok(())
     }

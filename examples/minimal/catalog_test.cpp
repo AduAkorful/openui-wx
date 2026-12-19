@@ -266,7 +266,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
-            || !verify_lists_and_metrics() || !verify_cards()) return;
+            || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -908,6 +908,127 @@ a = Text("text", "A")
         auto* replay_title = named<wxStaticText>(*panel_, "a");
         return require(replay_title && action(*replay_title->GetParent())
                        && !action(*replay_title->GetParent())->IsEnabled(), "card actions enabled in replay");
+    }
+
+    bool verify_rich_cards() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([field, contexts, products, places])
+field = Input("name", "Name")
+contexts = ContextCardBlock([plan, risk], "carousel", true, @ToAssistant("Pick context"), 8)
+plan = ContextCardItem("plan", "Plan", "**Ready** now", "gray")
+risk = ContextCardItem("risk", Tag("Risk"), "Low", "gray", "asset:wide", "Wide sky")
+products = CompositeCardBlock([lamp, chair], "grid", false, @ToAssistant("Pick product", "Shop"))
+lamp = CompositeCardItem("lamp", ImageText("asset:tall", "Desk lamp", "Lamp", "Brass"), [Text("text", "Warm light"), TagBlock(["New", "Sale"])], {price: MetricIndicatorWithStrikethrough("$40", null, "$55"), button: buy})
+buy = Button("Buy", @ToAssistant("Buy lamp"))
+chair = CompositeCardItem("chair", Text("text", "Chair"), [], {price: BoldText("number", "$90")})
+places = VisualCardBlock([lisbon, coast], "grid", true, @ToAssistant("Pick place"))
+lisbon = VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:wide", Tag("City"), "Tram")
+)OPENUI";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "rich card streaming fixture failed")) return false;
+        wxTheApp->Yield(true);
+        const auto select = [](wxWindow& card) {
+            return wxDynamicCast(find_child(card, [](wxWindow& child) {
+                auto* button = wxDynamicCast(&child, wxButton);
+                return button && button->GetLabelText() == "Select";
+            }), wxButton);
+        };
+        const auto has_text = [](wxWindow& card, const wxString& text) {
+            return find_child(card, [&text](wxWindow& child) {
+                auto* label = wxDynamicCast(&child, wxStaticText);
+                return label && label->IsShown() && label->GetLabelText().Contains(text);
+            }) != nullptr;
+        };
+        const auto has_image = [](wxWindow& card) {
+            return find_child(card, [](wxWindow& child) { return wxDynamicCast(&child, wxStaticBitmap) != nullptr; }) != nullptr;
+        };
+        const auto grid = [](wxWindow& block) {
+            auto* track = wxDynamicCast(find_child(block, [](wxWindow& child) {
+                return wxDynamicCast(&child, wxScrolledWindow) != nullptr;
+            }), wxScrolledWindow);
+            return track ? wxDynamicCast(track->GetSizer(), wxGridSizer) : nullptr;
+        };
+        auto* field = named<wxTextCtrl>(*panel_, "field");
+        auto* contexts = named<wxPanel>(*panel_, "contexts");
+        auto* products = named<wxPanel>(*panel_, "products");
+        auto* places = named<wxPanel>(*panel_, "places");
+        auto* plan = named<wxPanel>(*panel_, "plan");
+        auto* risk = named<wxPanel>(*panel_, "risk");
+        auto* lamp = named<wxPanel>(*panel_, "lamp");
+        auto* chair = named<wxPanel>(*panel_, "chair");
+        auto* lisbon = named<wxPanel>(*panel_, "lisbon");
+        auto* buy = named<wxButton>(*panel_, "buy");
+        if (!require(field && contexts && products && places && plan && risk && lamp && chair && lisbon && buy
+                     && buy->GetParent() != lamp && lamp->IsDescendant(buy),
+                     "context, composite or visual cards did not project")) return false;
+        auto* plan_action = select(*plan);
+        auto* lamp_action = select(*lamp);
+        auto* lisbon_action = select(*lisbon);
+        auto* context_grid = grid(*contexts);
+        auto* product_grid = grid(*products);
+        auto* place_grid = grid(*places);
+        if (!require(plan_action && lamp_action && lisbon_action && !plan_action->IsEnabled() && !lamp_action->IsEnabled()
+                     && context_grid && context_grid->GetCols() == 2 && context_grid->GetHGap() == contexts->FromDIP(8)
+                     && product_grid && product_grid->GetCols() == 2 && place_grid && place_grid->GetItemCount() == 1,
+                     "rich card layout or streaming action state is incorrect")) return false;
+        if (!require(plan->UseBgCol() && !risk->UseBgCol() && has_text(*plan, "Plan") && has_text(*plan, "Ready")
+                     && !has_text(*plan, "**") && has_image(*risk) && has_text(*risk, "Risk") && has_text(*risk, "Low"),
+                     "context card tint, title, Markdown body or background image is incorrect")) return false;
+        if (!require(has_image(*lamp) && has_text(*lamp, "Lamp") && has_text(*lamp, "Warm light") && has_text(*lamp, "New")
+                     && has_text(*lamp, "$40") && has_text(*lamp, "$55") && has_text(*chair, "$90")
+                     && has_image(*lisbon) && has_text(*lisbon, "City") && has_text(*lisbon, "Lisbon"),
+                     "composite or visual card parts are missing")) return false;
+        const auto before = actions_;
+        command(*plan_action, wxEVT_BUTTON);
+        if (!require(actions_ == before, "streaming rich card dispatched an action")) return false;
+        field->SetValue("Edited rich cards");
+        field->SetFocus();
+        field->SetInsertionPoint(4);
+        if (!require(panel_->append_chunk(session, R"(coast = VisualCardItem(BoldText("number", "Seaside"), "coast", null, Tag("Coast"))
+)") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "plan") == plan && named<wxPanel>(*panel_, "lamp") == lamp
+                     && named<wxPanel>(*panel_, "lisbon") == lisbon && named<wxButton>(*panel_, "buy") == buy
+                     && place_grid->GetItemCount() == 2 && select(*plan) == plan_action
+                     && plan_action->IsEnabled() && lamp_action->IsEnabled() && buy->IsEnabled()
+                     && field->GetValue() == "Edited rich cards" && field->GetInsertionPoint() == 4
+                     && wxWindow::FindFocus() == field,
+                     "late rich card lost card identity, focus or field edit")) return false;
+        command(*lamp_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 1 && action_ && action_->message == "Pick product" && action_->context_json ==
+                     R"CTX("Shop\nSelected item: {\"itemIndex\":0,\"itemId\":\"lamp\",\"itemHeaderTitle\":\"Lamp\",\"itemHeaderSubtitle\":\"Brass\",\"itemHeaderAlt\":\"Desk lamp\",\"itemBodyCount\":2,\"itemFooterPrice\":\"$40\",\"itemFooterButtonLabel\":\"Buy\"}")CTX",
+                     "composite card action did not attach the upstream item context")) return false;
+        command(*buy, wxEVT_BUTTON);
+        if (!require(actions_ == before + 2 && action_->message == "Buy lamp", "composite footer button lost its own action")) return false;
+        auto* coast = named<wxPanel>(*panel_, "coast");
+        if (!require(coast && select(*coast) && has_text(*coast, "Seaside") && !has_image(*coast),
+                     "late visual card did not project")) return false;
+        command(*select(*coast), wxEVT_BUTTON);
+        if (!require(actions_ == before + 3 && action_->message == "Pick place" && action_->context_json ==
+                     R"CTX("Selected item: {\"itemIndex\":1,\"itemId\":\"coast\",\"itemTag\":\"Coast\",\"itemBody\":\"Seaside\"}")CTX",
+                     "visual card action did not attach the upstream item context")) return false;
+        plan_action->SetFocus();
+        if (!require(panel_->apply_edit(session, R"(contexts = ContextCardBlock([risk, plan], "grid", true, @ToAssistant("Pick context"), 8)
+plan = ContextCardItem("plan", "Plan", "Updated", null)
+)") == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "plan") == plan && select(*plan) == plan_action
+                     && context_grid->GetItem(1)->GetWindow() == plan && wxWindow::FindFocus() == plan_action
+                     && !plan->UseBgCol() && has_text(*plan, "Updated") && !has_text(*plan, "Ready"),
+                     "context card reorder or tint removal replaced the card or lost focus")) return false;
+        command(*plan_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 4 && action_->message == "Pick context" && action_->context_json ==
+                     R"CTX("Selected item: {\"itemIndex\":1,\"itemId\":\"plan\",\"itemTitle\":\"Plan\",\"itemBody\":\"Updated\"}")CTX",
+                     "edited context card used stale item context")) return false;
+        const auto replay = panel_->begin_replay_stream();
+        if (!require(replay && panel_->replace_document(replay, R"(root = CompositeCardBlock([a, CompositeCardItem("b", Text("text", "B"))], "grid", true, @ToAssistant("Blocked"))
+a = CompositeCardItem("a", Text("text", "A"), [], {button: Button("Replay buy", @ToAssistant("Blocked buy"))})
+)") == UpdateResult::applied, "rich card replay fixture failed")) return false;
+        auto* replay_card = named<wxPanel>(*panel_, "a");
+        auto* replay_buy = replay_card ? wxDynamicCast(find_child(*replay_card, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Replay buy";
+        }), wxButton) : nullptr;
+        return require(replay_card && select(*replay_card) && !select(*replay_card)->IsEnabled()
+                       && replay_buy && !replay_buy->IsEnabled(), "rich card actions enabled in replay");
     }
 
     RendererPanel* panel_ = nullptr;

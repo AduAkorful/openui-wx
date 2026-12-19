@@ -2,6 +2,7 @@
 #include "gtk_accessibility.hpp"
 
 #include <wx/button.h>
+#include <wx/colour.h>
 #include <wx/scrolwin.h>
 #include <wx/settings.h>
 #include <wx/sizer.h>
@@ -76,8 +77,23 @@ CardItemControl::CardItemControl(wxWindow* parent, bool snippet)
     action_->Hide();
 }
 
-bool CardItemControl::update(const wxString& title, bool action, bool enabled) {
-    if (initialized_ && title_ == title && has_action_ == action && enabled_ == enabled) return false;
+bool CardItemControl::update(const wxString& title, bool action, bool enabled, bool tinted) {
+    if (initialized_ && title_ == title && has_action_ == action && enabled_ == enabled && tinted_ == tinted) return false;
+    if (!initialized_ || tinted_ != tinted) {
+        if (tinted) {
+            // Mix toward the text colour so the tint stays visible in light and dark themes.
+            const auto base = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+            const auto text = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+            const auto mix = [](unsigned char from, unsigned char to) {
+                return static_cast<unsigned char>((from * 92 + to * 8) / 100);
+            };
+            SetBackgroundColour(wxColour(mix(base.Red(), text.Red()), mix(base.Green(), text.Green()),
+                                         mix(base.Blue(), text.Blue())));
+        } else {
+            SetBackgroundColour(wxNullColour);
+        }
+        Refresh();
+    }
     const auto accessible = title.empty() ? wxString("Select card") : "Select " + title;
     action_->SetToolTip(accessible);
 #if defined(__linux__) && defined(__WXGTK3__)
@@ -88,6 +104,7 @@ bool CardItemControl::update(const wxString& title, bool action, bool enabled) {
     title_ = title;
     has_action_ = action;
     enabled_ = enabled;
+    tinted_ = tinted;
     initialized_ = true;
     InvalidateBestSize();
     Layout();

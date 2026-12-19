@@ -970,7 +970,8 @@ private:
             break;
         case NodeKind::card_item:
             changed = static_cast<detail::CardItemControl*>(widget.window)->update(
-                text, (node.flags & detail::card_action) != 0, !replay_ && stream_->status() == StreamStatus::finished);
+                text, (node.flags & detail::card_action) != 0, !replay_ && stream_->status() == StreamStatus::finished,
+                (node.flags & detail::card_tint) != 0);
             break;
         case NodeKind::entity_list:
             changed = static_cast<detail::EntityListControl*>(widget.window)->update(data, node.flags & detail::list_small);

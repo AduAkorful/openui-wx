@@ -29,7 +29,7 @@ private:
 class CardItemControl final : public wxPanel {
 public:
     CardItemControl(wxWindow* parent, bool snippet);
-    bool update(const wxString& title, bool action, bool enabled);
+    bool update(const wxString& title, bool action, bool enabled, bool tinted);
     wxBoxSizer* contents() const { return contents_; }
     wxButton* action_button() const { return action_; }
 
@@ -39,6 +39,7 @@ private:
     wxString title_;
     bool has_action_ = false;
     bool enabled_ = false;
+    bool tinted_ = false;
     bool initialized_ = false;
 };
 

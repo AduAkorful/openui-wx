@@ -42,6 +42,7 @@ pub(super) const CARD_SNIPPET: u32 = 8388608;
 pub(super) const CARD_CAROUSEL: u32 = 16777216;
 pub(super) const CARD_FIXED: u32 = 33554432;
 pub(super) const CARD_ACTION: u32 = 67108864;
+pub(super) const CARD_TINT: u32 = 134217728;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -440,7 +441,7 @@ impl Snapshot {
 
     pub(super) fn card_block(&mut self, element: &Element, node: &mut Node) {
         node.kind = CARD_BLOCK;
-        if element.name == "OverviewCardBlock" && prop(element, "layout") == "carousel" {
+        if element.name != "SnippetCardBlock" && prop(element, "layout") == "carousel" {
             node.flags |= CARD_CAROUSEL;
         }
         if matches!(element.props.get("responsive"), Some(Value::Bool(false))) {
@@ -474,38 +475,95 @@ impl Snapshot {
         node.interaction = Interaction::CardBlock { plan, unsupported };
     }
 
+    fn nonempty(value: Option<&str>) -> Option<&str> {
+        value.filter(|text| !text.is_empty())
+    }
+
     pub(super) fn card_item_action(&mut self, element: &Element, index: usize, parent: usize,
                                    position: usize, form: Option<&str>) {
-        let snippet = element.name == "SnippetCardItem";
-        let string = |slot: &str, name: &str| {
-            let Some(Value::Element(component)) = element.props.get(slot) else { return None };
-            component.props.get(name).and_then(Value::as_str)
+        let child = |slot: &str| match element.props.get(slot) {
+            Some(Value::Element(component)) => Some(component.as_ref()),
+            _ => None,
         };
-        let id = element.props.get("id").and_then(Value::as_str);
-        let title = if snippet { string("lhs", "title") }
-                    else { string("top", "title").or_else(|| string("top", "value")) };
-        let subtitle = if snippet { string("lhs", "subtitle") }
-                       else { string("top", "subtitle").or_else(|| string("top", "subtext")) };
-        let label = title.or(id).map(str::to_owned).unwrap_or_else(|| {
-            format!("{} card {}", if snippet { "Snippet" } else { "Overview" }, position + 1)
-        });
+        let string = |slot: &str, name: &str| child(slot).and_then(|component| component.props.get(name)).and_then(Value::as_str);
+        let own = |name: &str| element.props.get(name).and_then(Value::as_str);
+        let id = own("id");
+        let text = |value: Option<&str>| value.map(serde_json::Value::from);
+        // Each card type mirrors its upstream renderer: the action label and the
+        // item context fields, in their upstream insertion order.
+        let (label, kind, fields): (Option<&str>, &str, Vec<(&str, Option<serde_json::Value>)>) = match element.name.as_str() {
+            "SnippetCardItem" => {
+                let title = string("lhs", "title");
+                (title.or(id), "Snippet", vec![
+                    ("itemTitle", text(title)),
+                    ("itemSubtitle", text(string("lhs", "subtitle"))),
+                    ("itemValue", text(string("rhs", "value"))),
+                ])
+            }
+            "OverviewCardItem" => {
+                let title = string("top", "title").or_else(|| string("top", "value"));
+                (title.or(id), "Overview", vec![
+                    ("itemTitle", text(title)),
+                    ("itemSubtitle", text(string("top", "subtitle").or_else(|| string("top", "subtext")))),
+                    ("itemMetricValue", text(string("bottom", "value"))),
+                ])
+            }
+            "ContextCardItem" => {
+                let title = match element.props.get("title") {
+                    Some(Value::Str(title)) => title.as_str(),
+                    Some(Value::Element(tag)) => prop(tag, "text"),
+                    _ => "",
+                };
+                (Self::nonempty(Some(title)).or(Self::nonempty(id)), "Context", vec![
+                    ("itemTitle", text(Some(title))),
+                    ("itemBody", text(own("body"))),
+                    ("itemBgColor", text(own("bgColor"))),
+                    ("itemBgImageSrc", text(own("bgImageSrc"))),
+                    ("itemBgImageAlt", text(own("bgImageAlt"))),
+                ])
+            }
+            "CompositeCardItem" => {
+                let title = string("header", "title").or_else(|| string("header", "value"));
+                let alt = string("header", "alt");
+                let footer = match element.props.get("footer") {
+                    Some(Value::Map(footer)) => Some(footer),
+                    _ => None,
+                };
+                let footer_prop = |slot: &str, name: &str| match footer.and_then(|footer| footer.get(slot)) {
+                    Some(Value::Element(component)) => component.props.get(name).map(Value::to_json),
+                    _ => None,
+                };
+                (Self::nonempty(title).or(Self::nonempty(alt)).or(Self::nonempty(id)), "Composite", vec![
+                    ("itemHeaderTitle", text(title)),
+                    ("itemHeaderSubtitle", text(string("header", "subtitle").or_else(|| string("header", "subtext")))),
+                    ("itemHeaderAlt", text(alt)),
+                    ("itemBodyCount", Some(items(element, "body").len().into())),
+                    ("itemFooterPrice", footer_prop("price", "value")),
+                    ("itemFooterButtonLabel", footer_prop("button", "label")),
+                ])
+            }
+            _ => {
+                let body = string("body", "value");
+                let tag = string("tag", "text");
+                (Self::nonempty(body).or(Self::nonempty(tag)).or(Self::nonempty(id)), "Visual", vec![
+                    ("itemTag", text(tag)),
+                    ("itemBody", text(body)),
+                    ("itemBodySubtext", text(string("body", "subtext"))),
+                    ("itemBgImageSrc", text(own("bgImageSrc"))),
+                    ("itemBgImageAlt", text(own("bgImageAlt"))),
+                ])
+            }
+        };
+        let label = label.map(str::to_owned).unwrap_or_else(|| format!("{kind} card {}", position + 1));
         let Interaction::CardBlock { plan, unsupported } = &self.nodes[parent].interaction else { return };
         let mut plan = plan.clone();
         let unsupported = *unsupported;
         if let Some(plan) = &mut plan {
-            let mut fields = vec![format!(r#""itemIndex":{position}"#)];
-            let mut append = |name: &str, value: Option<&str>| {
-                if let Some(value) = value {
-                    // The upstream context is JSON in property insertion order.
-                    fields.push(format!(r#""{name}":{}"#, serde_json::Value::from(value)));
-                }
-            };
-            append("itemId", id);
-            append("itemTitle", title);
-            append("itemSubtitle", subtitle);
-            if snippet { append("itemValue", string("rhs", "value")); }
-            else { append("itemMetricValue", string("bottom", "value")); }
-            let suffix = format!("Selected item: {{{}}}", fields.join(","));
+            // The upstream context is JSON in property insertion order without undefined fields.
+            let mut context = vec![format!(r#""itemIndex":{position}"#)];
+            if let Some(id) = id { context.push(format!(r#""itemId":{}"#, serde_json::Value::from(id))); }
+            context.extend(fields.into_iter().filter_map(|(name, value)| value.map(|value| format!(r#""{name}":{value}"#))));
+            let suffix = format!("Selected item: {{{}}}", context.join(","));
             for step in &mut plan.steps {
                 if let Step::ToAssistant { context, .. } = step {
                     let text = match context.take() {
@@ -525,6 +583,85 @@ impl Snapshot {
                 form: form.map(str::to_owned), plan, unsupported,
             };
         }
+    }
+
+    fn push_card_part(&mut self, parent: usize, slot: &str, mut node: Node) -> Result<(), ()> {
+        if self.nodes.len() == MAX_NODES {
+            return Err(());
+        }
+        // Parts carry no statement of their own, so host lookups by name still find the card.
+        // An image keeps the card's statement for its resolution diagnostics.
+        let owner = &self.nodes[parent];
+        node.key = format!("{}/{slot}:{}:inline", owner.key, node.component);
+        if node.kind == MEDIA { node.statement = owner.statement.clone(); }
+        node.parent = parent;
+        self.nodes.push(node);
+        Ok(())
+    }
+
+    /// Projects the card's own image and plain-string title ahead of its element slots.
+    pub(super) fn card_item_prefix(&mut self, element: &Element, index: usize) -> Result<(), ()> {
+        if matches!(element.name.as_str(), "ContextCardItem" | "VisualCardItem") {
+            let source = prop(element, "bgImageSrc");
+            if !source.is_empty() {
+                let statement = self.nodes[index].statement.clone();
+                let node = Node {
+                    kind: MEDIA,
+                    component: "Image".to_owned(),
+                    text: self.media_source(source, &statement),
+                    hint: prop(element, "bgImageAlt").to_owned(),
+                    aux: 320,
+                    extent: 180,
+                    ..Node::default()
+                };
+                self.push_card_part(index, "bgImage", node)?;
+            }
+        }
+        if element.name == "ContextCardItem" {
+            let title = prop(element, "title");
+            if !title.is_empty() {
+                let node = Node { kind: LABEL, component: "Text".to_owned(), text: title.to_owned(), ..Node::default() };
+                self.push_card_part(index, "title", node)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Projects the context body and the composite footer after the card's element slots.
+    pub(super) fn card_item_suffix(&mut self, element: &Element, index: usize, form: Option<&str>,
+                                   runtime: &Runtime) -> Result<(), ()> {
+        if element.name == "ContextCardItem" {
+            let body = prop(element, "body");
+            if !body.is_empty() {
+                let statement = self.nodes[index].statement.clone();
+                let node = Node {
+                    kind: LABEL,
+                    component: "Markdown".to_owned(),
+                    text: self.bounded_markdown(body, &statement),
+                    bold: true,
+                    flags: MARKDOWN_LABEL,
+                    ..Node::default()
+                };
+                self.push_card_part(index, "body", node)?;
+            }
+        }
+        if element.name == "CompositeCardItem" {
+            let Some(Value::Map(footer)) = element.props.get("footer") else { return Ok(()) };
+            let parts: Vec<_> = ["price", "button"].into_iter().filter_map(|slot| match footer.get(slot) {
+                Some(Value::Element(child)) => Some((slot, child.as_ref())),
+                _ => None,
+            }).collect();
+            if parts.is_empty() {
+                return Ok(());
+            }
+            let row = self.nodes.len();
+            self.push_card_part(index, "footer", Node { kind: ROW, component: "Footer".to_owned(), ..Node::default() })?;
+            for (slot, child) in parts {
+                let occurrence = child.statement.as_deref().unwrap_or("inline");
+                self.push(child, row, slot, occurrence, form, runtime)?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn entity_list(&mut self, element: &Element, node: &mut Node) {
@@ -917,6 +1054,84 @@ Selected item: {"itemIndex":0,"itemId":"north","itemTitle":"North","itemSubtitle
         bounded.ingest(&source, 2).unwrap();
         assert_eq!(bounded.snapshot.nodes.iter().filter(|node| node.kind == CARD_ITEM).count(), MAX_CARD_ITEMS);
         assert!(bounded.snapshot.diagnostics.contains(&("card-size-limit", "root".to_owned())));
+    }
+
+    #[test]
+    fn context_composite_and_visual_cards_project_parts_and_upstream_context() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([contexts, composites, visuals])
+contexts = ContextCardBlock([ContextCardItem("plan", "Plan", "**Ready** now", "gray"), ContextCardItem("risk", Tag("Risk"), "Low", "gray", "asset:sky", "Sky"), ContextCardItem(null, "", "Body only")], "carousel", true, @ToAssistant("Pick context"))
+composites = CompositeCardBlock([CompositeCardItem("lamp", ImageText("asset:lamp", "Desk lamp", "Lamp", "Brass"), [Text("text", "Warm light"), TagBlock(["New", "Sale"])], {price: MetricIndicatorWithStrikethrough("$40", null, "$55"), button: Button("Buy", @ToAssistant("Buy lamp"))}), CompositeCardItem("chair", null, [], {price: BoldText("number", "$90")})], "grid", false, @ToAssistant("Pick product", "Shop"), 10)
+visuals = VisualCardBlock([VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:lisbon", Tag("City"), "Tram"), VisualCardItem(BoldText("number", ""), null, null, Tag("Coast"))], "grid", true, @ToAssistant("Pick place"))
+"#, 2).unwrap();
+        fn find(page: &Session, suffix: &str) -> usize {
+            page.snapshot.nodes.iter().position(|node| node.key.ends_with(suffix)).unwrap()
+        }
+        macro_rules! nodes { () => { page.snapshot.nodes } }
+
+        let contexts = &nodes!()[find(&page, "/children:ContextCardBlock:named:contexts:0")];
+        assert_eq!((contexts.kind, contexts.flags), (CARD_BLOCK, CARD_CAROUSEL));
+        let plan = find(&page, "card:4:plan");
+        assert_eq!(nodes!()[plan].flags, CARD_TINT | CARD_ACTION);
+        assert_eq!(nodes!()[find(&page, "card:4:plan/title:Text:inline")].text, "Plan");
+        let body = &nodes!()[find(&page, "card:4:plan/body:Markdown:inline")];
+        assert_eq!((body.kind, body.flags, body.bold, body.text.as_str()), (LABEL, MARKDOWN_LABEL, true, "**Ready** now"));
+        // A background image replaces the tint and comes before the tag title.
+        let risk = find(&page, "card:4:risk");
+        assert_eq!(nodes!()[risk].flags, CARD_ACTION);
+        let image = &nodes!()[risk + 1];
+        assert_eq!((image.kind, image.text.as_str(), image.hint.as_str()), (MEDIA, "asset:sky", "Sky"));
+        assert!(nodes!()[risk + 2].key.ends_with("/title:Tag:inline") && nodes!()[risk + 2].text == "Risk");
+        assert_eq!(nodes!().iter().filter(|node| node.kind == CARD_ITEM && node.text == "Context card 3").count(), 1);
+
+        let lamp = find(&page, "card:4:lamp");
+        assert_eq!(nodes!()[lamp].text, "Lamp");
+        let footer = find(&page, "card:4:lamp/footer:Footer:inline");
+        assert_eq!(nodes!()[footer].kind, ROW);
+        let buy = nodes!().iter().position(|node| node.parent == footer && node.kind == BUTTON).unwrap();
+        assert!(nodes!().iter().any(|node| node.parent == footer && node.kind == METRIC));
+        assert_eq!(nodes!()[find(&page, "/children:CompositeCardBlock:named:composites:0")].aux, 10);
+        assert_eq!(nodes!()[find(&page, "/children:CompositeCardBlock:named:composites:0")].flags, CARD_FIXED);
+
+        page.click(plan).unwrap();
+        assert_eq!((page.events[0].message.as_str(), nodes!()[plan].text.as_str()), ("Pick context", "Plan"));
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Selected item: {"itemIndex":0,"itemId":"plan","itemTitle":"Plan","itemBody":"**Ready** now","itemBgColor":"gray"}"#);
+        page.click(risk).unwrap();
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Selected item: {"itemIndex":1,"itemId":"risk","itemTitle":"Risk","itemBody":"Low","itemBgColor":"gray","itemBgImageSrc":"asset:sky","itemBgImageAlt":"Sky"}"#);
+
+        page.click(lamp).unwrap();
+        assert_eq!(page.events[0].message, "Pick product");
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Shop
+Selected item: {"itemIndex":0,"itemId":"lamp","itemHeaderTitle":"Lamp","itemHeaderSubtitle":"Brass","itemHeaderAlt":"Desk lamp","itemBodyCount":2,"itemFooterPrice":"$40","itemFooterButtonLabel":"Buy"}"#);
+        page.click(find(&page, "card:5:chair")).unwrap();
+        assert_eq!(nodes!()[find(&page, "card:5:chair")].text, "chair");
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Shop
+Selected item: {"itemIndex":1,"itemId":"chair","itemBodyCount":0,"itemFooterPrice":"$90"}"#);
+        // The footer button keeps its own action.
+        page.click(buy).unwrap();
+        assert_eq!(page.events[0].message, "Buy lamp");
+
+        let lisbon = find(&page, "card:2:pt");
+        assert_eq!(nodes!()[lisbon + 1].kind, MEDIA);
+        assert!(nodes!()[lisbon + 2].key.ends_with("/tag:Tag:inline") && nodes!()[lisbon + 3].key.ends_with("/body:BoldText:inline"));
+        page.click(lisbon).unwrap();
+        assert_eq!((page.events[0].message.as_str(), nodes!()[lisbon].text.as_str()), ("Pick place", "Lisbon"));
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Selected item: {"itemIndex":0,"itemId":"pt","itemTag":"City","itemBody":"Lisbon","itemBodySubtext":"Portugal","itemBgImageSrc":"asset:lisbon","itemBgImageAlt":"Tram"}"#);
+        let coast = page.snapshot.nodes.iter().position(|node| node.kind == CARD_ITEM && node.text == "Coast").unwrap();
+        page.click(coast).unwrap();
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Selected item: {"itemIndex":1,"itemTag":"Coast","itemBody":""}"#);
+
+        // Mismatched items are skipped, and snippet blocks stay grid-only.
+        let mut mixed = Session::new().unwrap();
+        mixed.ingest(r#"root = Stack([ContextCardBlock([VisualCardItem(BoldText("number", "X")), ContextCardItem("a", "A")]), SnippetCardBlock([SnippetCardItem("s", Text("text", "S"))], "carousel")])"#, 2).unwrap();
+        assert_eq!(mixed.snapshot.nodes.iter().filter(|node| node.kind == CARD_ITEM).count(), 2);
+        assert!(mixed.snapshot.nodes.iter().all(|node| node.flags & CARD_CAROUSEL == 0));
     }
 
     #[test]

@@ -359,13 +359,42 @@
       "Partial",
       "Native bordered column card with rendered media/text heading and optional metric, stable explicit ID and current shared-action context. Tooltip and surface activation remain open.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
+    ],
+    "ContextCardBlock": [
+      "Partial",
+      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height; exact carousel and grid styling remain open.",
+      "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
+    ],
+    "ContextCardItem": [
+      "Partial",
+      "Native bordered card with plain or Tag title, bold inline Markdown body, theme-aware gray tint and stable explicit ID. A host-approved background image renders as a bounded banner above the text and replaces the tint. Full-bleed image overlay, tag pill styling and surface activation remain open.",
+      "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
+    ],
+    "CompositeCardBlock": [
+      "Partial",
+      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height; exact carousel and grid styling remain open.",
+      "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
+    ],
+    "CompositeCardItem": [
+      "Partial",
+      "Native bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context. Compact body sizing and surface activation remain open.",
+      "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
+    ],
+    "VisualCardBlock": [
+      "Partial",
+      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height; exact carousel and grid styling remain open.",
+      "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
+    ],
+    "VisualCardItem": [
+      "Partial",
+      "Native bordered card with a host-approved background image as a bounded banner, Tag and BoldText body, stable explicit ID and shared-action context. Full-bleed photo overlay, tag pill styling and surface activation remain open.",
+      "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ]
   },
   "gaps": {
     "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
     "Carousel": "Native paging, current-page state and input navigation are pending.",
     "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
-    "Slice": "This chart type or its data projection is pending.",
-    "ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending."
+    "Slice": "This chart type or its data projection is pending."
   }
 }
