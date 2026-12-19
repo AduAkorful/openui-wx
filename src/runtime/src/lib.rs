@@ -35,6 +35,8 @@ const LIST_ITEM: u32 = 23;
 const METRIC: u32 = 24;
 const CARD_BLOCK: u32 = 25;
 const CARD_ITEM: u32 = 26;
+const MODAL: u32 = 27;
+const EDITABLE_TABLE: u32 = 28;
 
 #[repr(C)]
 #[derive(Default)]
@@ -246,6 +248,19 @@ impl Session {
     fn input(&mut self, index: usize, value: &str) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
         let Interaction::Field(field) = &node.interaction else { return Err(()) };
+        if node.kind == EDITABLE_TABLE {
+            // A save writes the whole edited table as one form field, then asks the assistant,
+            // as upstream's Save Changes does.
+            let json = serde_json::from_str::<serde_json::Value>(value).map_err(|_| ())?;
+            let rows = Value::from_json(&json);
+            let Value::List(list) = &rows else { return Err(()) };
+            if list.len() > catalog::MAX_TABLE_ROWS { return Err(()); }
+            let origin = Origin { component: node.key.clone(), statement: node.statement.clone() };
+            let mut effects = field.write(&mut self.runtime, rows);
+            effects.extend(self.runtime.act("Save Changes", Some(&field.name), None));
+            let events = self.tools.reduce(&mut self.runtime, effects, origin)?;
+            return self.project(events);
+        }
         let value = if node.kind == DATE && !is_iso_date(value) { Value::Null } else { Value::Str(value.to_owned()) };
         let effects = field.write(&mut self.runtime, value);
         self.refresh(effects)
@@ -254,6 +269,7 @@ impl Session {
     fn select(&mut self, index: usize, selection: usize) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
         let effects = match &node.interaction {
+            Interaction::Field(field) if node.kind == MODAL => field.write(&mut self.runtime, Value::Bool(selection != 0)),
             Interaction::Field(field) => {
                 if field.disabled_options.contains(&selection) { return Ok(()); }
                 let value = if let Some(range) = &field.range {
@@ -441,6 +457,7 @@ impl Snapshot {
         let mut slots: &[&str] = &[];
         let mut form_name = form;
         let mut card_item = false;
+        let mut carousel = false;
         match element.name.as_str() {
             "Stack" | "Card" => {
                 node.kind = layout(false);
@@ -585,6 +602,22 @@ impl Snapshot {
             "Table" => self.table(element, &mut node),
             "BarChart" | "HorizontalBarChart" | "LineChart" | "AreaChart" | "RadarChart" => self.chart(element, &mut node),
             "PieChart" | "RadialChart" | "SingleStackedBarChart" => self.polar_chart(element, &mut node),
+            "Modal" => {
+                // Upstream unmounts closed modal content, so only an open modal projects children.
+                if self.modal(element, &mut node, form, runtime) {
+                    slots = &["children"];
+                }
+            }
+            "EditableTable" => self.editable_table(element, &mut node, runtime),
+            "Carousel" => {
+                self.carousel(element, &mut node);
+                carousel = true;
+            }
+            "Slice" => {
+                // Slices are chart data, as upstream renders nothing for one placed alone.
+                self.diagnostics.push(("slice-outside-chart", node.statement));
+                return Ok(());
+            }
             "ScatterChart" => self.scatter_chart(element, &mut node),
             "Tabs" => {
                 node.kind = NOTEBOOK;
@@ -699,6 +732,9 @@ impl Snapshot {
         }
         if card_item {
             self.card_item_suffix(element, index, form_name, runtime)?;
+        }
+        if carousel {
+            self.carousel_slides(element, index, form_name, runtime)?;
         }
         Ok(())
     }

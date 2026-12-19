@@ -7,6 +7,8 @@
 #include "media_controls.hpp"
 #include "list_controls.hpp"
 #include "card_controls.hpp"
+#include "modal_control.hpp"
+#include "editable_table_control.hpp"
 #include "gtk_accessibility.hpp"
 
 #include <wx/button.h>
@@ -435,6 +437,15 @@ private:
         return status;
     }
 
+    // An open modal blocks the generated content behind it, as upstream's backdrop does.
+    void update_backdrop() {
+        const bool blocked = std::any_of(widgets_.begin(), widgets_.end(), [](const auto& entry) {
+            return entry.second.kind == NodeKind::modal
+                && static_cast<detail::ModalControl*>(entry.second.window)->showing();
+        });
+        if (viewport_->IsThisEnabled() == blocked) viewport_->Enable(!blocked);
+    }
+
     void deactivate() {
         runtime_.reset();
         active_ = false;
@@ -655,8 +666,33 @@ private:
             widget.children = block->items();
             break;
         }
+        case NodeKind::editable_table: {
+            auto* table = new detail::EditableTableControl(parent);
+            table->set_on_save([this, key, table, lifetime](const std::string& json) {
+                if (!lifetime.expired() && is_current(key, table)) save_table(key, json);
+            });
+            widget.window = table;
+            break;
+        }
+        case NodeKind::modal: {
+            auto* modal = new detail::ModalControl(parent);
+            widget.window = modal;
+            widget.child_parent = modal->content();
+            widget.children = modal->children();
+            modal->set_on_close([this, key, modal, lifetime] {
+                if (lifetime.expired()) return;
+                // Replay and inactive sessions close locally without writing state.
+                if (is_current(key, modal)) {
+                    select(key, 0);
+                } else {
+                    update_backdrop();
+                }
+            });
+            break;
+        }
         case NodeKind::card_item: {
-            auto* card = new detail::CardItemControl(parent, node.flags & detail::card_snippet);
+            auto* card = new detail::CardItemControl(parent, node.flags & detail::card_snippet,
+                                                     node.flags & detail::carousel_slide);
             widget.window = card;
             widget.children = card->contents();
             auto* button = card->action_button();
@@ -966,7 +1002,15 @@ private:
             break;
         case NodeKind::card_block:
             changed = static_cast<detail::CardBlockControl*>(widget.window)->update(
-                (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux);
+                (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux,
+                (node.flags & detail::carousel_paged) != 0);
+            break;
+        case NodeKind::editable_table:
+            changed = static_cast<detail::EditableTableControl*>(widget.window)->update(data, !replay_);
+            break;
+        case NodeKind::modal:
+            changed = static_cast<detail::ModalControl*>(widget.window)->update(
+                text, node.aux, (node.flags & detail::modal_open) != 0);
             break;
         case NodeKind::card_item:
             changed = static_cast<detail::CardItemControl*>(widget.window)->update(
@@ -1185,7 +1229,9 @@ private:
                 if (widget.child_parent) widget.child_parent->Layout();
                 widget.window->Layout();
             }
+            if (widget.kind == NodeKind::modal) static_cast<detail::ModalControl*>(widget.window)->fit();
         }
+        update_backdrop();
 
         if (profile) profile->reconciliation_ns = elapsed_ns(start);
 
@@ -1227,6 +1273,10 @@ private:
         }
         refresh();
         return UpdateResult::applied;
+    }
+
+    void save_table(const std::string& key, const std::string& json) {
+        if (edit(key, json) == UpdateResult::applied) dispatch_events();
     }
 
     void select(const std::string& key, std::size_t selection) {

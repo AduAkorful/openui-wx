@@ -7,6 +7,7 @@
 #include <wx/collpane.h>
 #include <wx/dataview.h>
 #include <wx/datectrl.h>
+#include <wx/dialog.h>
 #include <wx/dateevt.h>
 #include <wx/evtloop.h>
 #include <wx/frame.h>
@@ -26,6 +27,7 @@
 #include <wx/weakref.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -266,7 +268,8 @@ more = AccordionItem("details", "Renamed section", [code])
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
-            || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()) return;
+            || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
+            || !verify_carousel() || !verify_modal() || !verify_editable_table()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -1029,6 +1032,263 @@ a = CompositeCardItem("a", Text("text", "A"), [], {button: Button("Replay buy", 
         }), wxButton) : nullptr;
         return require(replay_card && select(*replay_card) && !select(*replay_card)->IsEnabled()
                        && replay_buy && !replay_buy->IsEnabled(), "rich card actions enabled in replay");
+    }
+
+    bool verify_carousel() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([field, gallery])
+field = Input("name", "Name")
+gallery = Carousel([[one, open], [two], [three], [four]], "sunk")
+one = TextContent("One")
+open = Button("Open", @ToAssistant("Open one"))
+two = TextContent("Two")
+three = TextContent("Three")
+four = TextContent("Four")
+)OPENUI";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "carousel streaming fixture failed")) return false;
+        wxTheApp->Yield(true);
+        const auto paging = [](wxWindow& block, const char* label) {
+            return wxDynamicCast(find_child(block, [label](wxWindow& child) {
+                auto* button = wxDynamicCast(&child, wxButton);
+                return button && button->IsShown() && button->GetLabelText() == wxString::FromUTF8(label);
+            }), wxButton);
+        };
+        auto* gallery = named<wxPanel>(*panel_, "gallery");
+        auto* field = named<wxTextCtrl>(*panel_, "field");
+        auto* open = named<wxButton>(*panel_, "open");
+        auto* one = named<wxWindow>(*panel_, "one");
+        auto* four = named<wxWindow>(*panel_, "four");
+        auto* track = gallery ? wxDynamicCast(find_child(*gallery, [](wxWindow& child) {
+            return wxDynamicCast(&child, wxScrolledWindow) != nullptr;
+        }), wxScrolledWindow) : nullptr;
+        auto* slides = track ? wxDynamicCast(track->GetSizer(), wxGridSizer) : nullptr;
+        auto* previous = gallery ? paging(*gallery, "\u2039") : nullptr;
+        auto* next = gallery ? paging(*gallery, "\u203a") : nullptr;
+        if (!require(gallery && field && open && one && four && track && slides && previous && next
+                     && slides->GetItemCount() == 4 && slides->GetCols() == 4 && one->GetParent() == open->GetParent()
+                     && one->GetParent()->GetParent() == track && four->GetParent()->GetParent() == track,
+                     "carousel slides or paging buttons did not project")) return false;
+        auto* first = one->GetParent();
+        auto* last = four->GetParent();
+        if (!require(first->UseBgCol() && last->UseBgCol() && first->GetSize().x >= gallery->FromDIP(280)
+                     && !find_child(*first, [](wxWindow& child) {
+                            auto* button = wxDynamicCast(&child, wxButton);
+                            return button && button->IsShown() && button->GetLabelText() == "Select";
+                        })
+                     && previous->GetToolTipText() == "Previous slide"
+                     && next->GetToolTipText() == "Next slide" && !previous->IsEnabled() && next->IsEnabled(),
+                     "carousel slide styling, width or initial paging state is incorrect")) return false;
+        const auto left = [track](wxWindow& slide) { return track->CalcUnscrolledPosition(slide.GetPosition()).x; };
+        const auto view = [track] {
+            int unit = 0;
+            int unused = 0;
+            track->GetScrollPixelsPerUnit(&unit, &unused);
+            return track->GetViewStart().x * unit;
+        };
+        command(*next, wxEVT_BUTTON);
+        auto* second = named<wxWindow>(*panel_, "two")->GetParent();
+        if (!require(previous->IsEnabled() && std::abs(view() - left(*second)) <= track->FromDIP(8),
+                     "next did not page to the second slide")) return false;
+        next->SetFocus();
+        for (int step = 0; step < 4 && next->IsEnabled(); ++step) command(*next, wxEVT_BUTTON);
+        if (!require(!next->IsEnabled() && previous->IsEnabled() && wxWindow::FindFocus() == previous
+                     && view() + track->GetClientSize().x >= track->GetVirtualSize().x,
+                     "paging to the end left next enabled or lost keyboard focus")) return false;
+        const auto end = view();
+        command(*previous, wxEVT_BUTTON);
+        if (!require(view() < end && next->IsEnabled(), "previous did not page back")) return false;
+        const auto paged = view();
+        field->SetValue("Edited carousel");
+        field->SetFocus();
+        field->SetInsertionPoint(3);
+        if (!require(panel_->append_chunk(session, R"(gallery = Carousel([[one, open], [two], [three], [four], [five]], "card")
+five = TextContent("Five")
+)") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "late carousel slide failed to stream")) return false;
+        wxTheApp->Yield(true);
+        if (!require(named<wxPanel>(*panel_, "gallery") == gallery && slides->GetItemCount() == 5
+                     && named<wxWindow>(*panel_, "one")->GetParent() == first && slides->GetItem(std::size_t{0})->GetWindow() == first
+                     && !first->UseBgCol() && view() == paged && open->IsEnabled()
+                     && field->GetValue() == "Edited carousel" && field->GetInsertionPoint() == 3
+                     && wxWindow::FindFocus() == field,
+                     "late slide replaced slides, lost the page, focus or field edit")) return false;
+        const auto before = actions_;
+        command(*open, wxEVT_BUTTON);
+        if (!require(actions_ == before + 1 && action_ && action_->message == "Open one",
+                     "carousel slide content lost its own action")) return false;
+        const auto replay = panel_->begin_replay_stream();
+        if (!require(replay && panel_->replace_document(replay, R"(root = Carousel([[Button("Replay", @ToAssistant("Blocked"))]])
+)") == UpdateResult::applied, "carousel replay fixture failed")) return false;
+        auto* replay_button = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Replay";
+        }), wxButton);
+        return require(replay_button && !replay_button->IsEnabled(), "carousel slide action enabled in replay");
+    }
+
+    bool verify_editable_table() {
+        const auto session = panel_->begin_stream();
+        const std::string columns = R"(sheet = EditableTable("people", [{type: "text", key: "name", header: "Name", width: 160}, {type: "number", key: "age", header: "Age"}, {type: "select", key: "role", header: "Role", options: [{value: "dev", label: "Developer"}, {value: "pm", label: "Manager"}]}, {type: "date-single", key: "start", header: "Start"}, {type: "url", key: "site", header: "Site"}], [{id: "a", values: ["Ada", 36, "dev", "2026-01-05", "https://example.com"]}, {id: "b", values: ["Lin", 41.5, "pm", "", ""]})";
+        if (!require(session && panel_->append_chunk(session, "root = Stack([sheet])\n" + columns + "])\n")
+                         == UpdateResult::applied, "editable table failed to stream")) return false;
+        wxTheApp->Yield(true);
+        auto* sheet = named<wxPanel>(*panel_, "sheet");
+        auto* grid = sheet ? wxDynamicCast(find_child(*sheet, [](wxWindow& child) {
+            return wxDynamicCast(&child, wxDataViewListCtrl) != nullptr;
+        }), wxDataViewListCtrl) : nullptr;
+        const auto button = [&sheet](const wxString& label) {
+            return wxDynamicCast(find_child(*sheet, [&label](wxWindow& child) {
+                auto* button = wxDynamicCast(&child, wxButton);
+                return button && button->GetLabelText() == label;
+            }), wxButton);
+        };
+        auto* save = sheet ? button("Save Changes") : nullptr;
+        auto* reset = sheet ? button("Reset") : nullptr;
+        if (!require(grid && save && reset && grid->GetColumnCount() == 5 && grid->GetItemCount() == 2
+                     && grid->GetColumn(0)->GetTitle() == "Name" && grid->GetColumn(0)->GetWidth() == grid->FromDIP(160)
+                     && wxDynamicCast(grid->GetColumn(2)->GetRenderer(), wxDataViewChoiceRenderer)
+                     && grid->GetColumn(1)->GetRenderer()->GetMode() == wxDATAVIEW_CELL_EDITABLE
+                     && grid->GetTextValue(0, 2) == "Developer" && grid->GetTextValue(1, 1) == "41.5"
+                     && !save->IsShownOnScreen(), "editable table columns, editors or values are wrong")) return false;
+        const auto edit_cell = [&grid](int row, int column, const wxString& text) {
+            // A cell editor stores its text, then the control reports the change.
+            grid->SetTextValue(text, row, column);
+            wxDataViewEvent event(wxEVT_DATAVIEW_ITEM_VALUE_CHANGED, grid, grid->GetColumn(column), grid->RowToItem(row));
+            grid->ProcessWindowEvent(event);
+            wxTheApp->Yield(true);
+        };
+        edit_cell(0, 0, "Ada L");
+        edit_cell(0, 1, "37 years");
+        edit_cell(0, 2, "Manager");
+        edit_cell(0, 3, "next week");
+        auto* count = wxDynamicCast(find_child(*sheet, [](wxWindow& child) {
+            return wxDynamicCast(&child, wxStaticText) && child.GetLabel().EndsWith("made");
+        }), wxStaticText);
+        if (!require(save->IsShownOnScreen() && save->IsEnabled() && count && count->GetLabel() == "3 changes made"
+                     && grid->GetTextValue(0, 1) == "37" && grid->GetTextValue(0, 2) == "Manager"
+                     && grid->GetTextValue(0, 3) == "2026-01-05",
+                     "cell edits were not normalized, counted or shown")) return false;
+        edit_cell(1, 1, "41.5");
+        if (!require(count->GetLabel() == "3 changes made" && panel_->append_chunk(session, R"(
+sheet = EditableTable("people", [{type: "text", key: "name", header: "Name", width: 160}, {type: "number", key: "age", header: "Age"}, {type: "select", key: "role", header: "Role", options: [{value: "dev", label: "Developer"}, {value: "pm", label: "Manager"}]}, {type: "date-single", key: "start", header: "Start"}, {type: "url", key: "site", header: "Site"}], [{id: "a", values: ["Ada", 36, "dev", "2026-01-05", "https://example.com"]}, {id: "b", values: ["Lin", 41.5, "pm", "", ""]}, {id: "c", values: ["Kai", 29, "dev", "2026-03-01", ""]}])
+)") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "unchanged edit counted or late row failed")) return false;
+        wxTheApp->Yield(true);
+        if (!require(named<wxPanel>(*panel_, "sheet") == sheet && grid->GetItemCount() == 3
+                     && grid->GetTextValue(0, 0) == "Ada L" && grid->GetTextValue(2, 0) == "Kai"
+                     && count->GetLabel() == "3 changes made", "streamed row dropped local edits")) return false;
+        const auto before = actions_;
+        command(*save, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        if (!require(actions_ == before + 1 && action_ && action_->message == "Save Changes"
+                     && action_->form_name == "people" && action_->form_json.find("\"Ada L\",37,\"pm\"") != std::string::npos
+                     && action_->form_json.find("\"Kai\",29") != std::string::npos,
+                     "save did not send the edited table")) return false;
+        if (!require(!save->IsShownOnScreen() && grid->GetTextValue(0, 0) == "Ada L" && grid->GetTextValue(0, 2) == "Manager",
+                     "saved values were not kept or the bar stayed")) return false;
+        edit_cell(2, 0, "Kai T");
+        command(*reset, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        if (!require(!save->IsShownOnScreen() && grid->GetTextValue(2, 0) == "Kai" && grid->GetTextValue(0, 0) == "Ada L",
+                     "reset did not restore the saved values")) return false;
+        const auto replay = panel_->begin_replay_stream();
+        if (!require(replay && panel_->replace_document(replay, "root = Stack([sheet])\n" + columns + "])\n")
+                         == UpdateResult::applied, "editable table replay failed")) return false;
+        wxTheApp->Yield(true);
+        sheet = named<wxPanel>(*panel_, "sheet");
+        grid = sheet ? wxDynamicCast(find_child(*sheet, [](wxWindow& child) {
+            return wxDynamicCast(&child, wxDataViewListCtrl) != nullptr;
+        }), wxDataViewListCtrl) : nullptr;
+        if (!require(grid, "replayed editable table missing")) return false;
+        edit_cell(0, 0, "Replay");
+        save = button("Save Changes");
+        const auto replay_actions = actions_;
+        if (save) command(*save, wxEVT_BUTTON);
+        return require(save && !save->IsEnabled() && actions_ == replay_actions, "editable table saved during replay");
+    }
+
+    static wxDialog* dialog_titled(const wxString& title) {
+        for (auto* window : wxTopLevelWindows) {
+            auto* dialog = wxDynamicCast(window, wxDialog);
+            if (dialog && !dialog->IsBeingDeleted() && dialog->GetTitle() == title) return dialog;
+        }
+        return nullptr;
+    }
+
+    bool verify_modal() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Stack([field, edit, dialog])
+$show = false
+field = Input("name", "Name")
+edit = Button("Edit", Action([@Set($show, true)]))
+dialog = Modal("Edit profile", $show, [note, nick], "sm")
+note = TextContent("Inside")
+nick = Input("nick", "Nickname")
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "modal streaming fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* field = named<wxTextCtrl>(*panel_, "field");
+        auto* edit = named<wxButton>(*panel_, "edit");
+        auto* dialog = dialog_titled("Edit profile");
+        if (!require(field && edit && dialog && !dialog->IsShown() && !named<wxTextCtrl>(*panel_, "nick")
+                     && field->IsEnabled(), "closed modal projected content or blocked the page")) return false;
+        const auto nick_in = [](wxDialog& owner) {
+            return wxDynamicCast(find_child(owner, [](wxWindow& child) {
+                return child.GetName() == "openui:nick" && wxDynamicCast(&child, wxTextCtrl);
+            }), wxTextCtrl);
+        };
+        const auto close_button = [](wxDialog& owner) {
+            return wxDynamicCast(find_child(owner, [](wxWindow& child) {
+                return child.GetId() == wxID_CLOSE && wxDynamicCast(&child, wxButton);
+            }), wxButton);
+        };
+        edit->SetFocus();
+        command(*edit, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        auto* nick = nick_in(*dialog);
+        if (!require(dialog->IsShown() && dialog_titled("Edit profile") == dialog && nick && close_button(*dialog)
+                     && dialog->GetSize().x == dialog->FromDIP(400) && !field->IsEnabled() && !edit->IsEnabled()
+                     && nick->IsEnabled(), "binding did not open a sized native dialog that blocks the page")) return false;
+        nick->SetValue("Ada");
+        if (!require(panel_->apply_edit(session, R"(dialog = Modal("Edit details", $show, [note, nick], "lg"))")
+                         == UpdateResult::applied
+                     && dialog_titled("Edit details") == dialog && dialog->IsShown() && nick_in(*dialog) == nick
+                     && dialog->GetSize().x == dialog->FromDIP(720) && nick->GetValue() == "Ada",
+                     "editing an open modal replaced it or lost its content")) return false;
+        command(*close_button(*dialog), wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        if (!require(!dialog->IsShown() && field->IsEnabled() && edit->IsEnabled() && wxWindow::FindFocus() == edit,
+                     "closing did not hide the dialog, unblock the page or return focus")) return false;
+        command(*edit, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        nick = nick_in(*dialog);
+        if (!require(dialog->IsShown() && nick && nick->GetValue() == "Ada",
+                     "closing did not write the binding back or lost the field value")) return false;
+        dialog->Close();
+        wxTheApp->Yield(true);
+        if (!require(!dialog->IsShown() && dialog_titled("Edit details") == dialog && field->IsEnabled(),
+                     "window close did not dismiss the modal")) return false;
+        command(*edit, wxEVT_BUTTON);
+        const wxWeakRef<wxDialog> removed(dialog);
+        if (!require(dialog->IsShown() && panel_->apply_edit(session, "root = Stack([field, edit])") == UpdateResult::applied
+                     && !dialog->IsShown() && field->IsEnabled(), "removing an open modal left it shown")) return false;
+        wxTheApp->Yield(true);
+        if (!require(!removed, "removed modal dialog was not destroyed")) return false;
+        const auto replay = panel_->begin_replay_stream();
+        if (!require(replay && panel_->replace_document(replay, R"(root = Stack([Button("Behind"), Modal("Replay notice", true, [TextContent("Shown")])])
+)") == UpdateResult::applied, "modal replay fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* notice = dialog_titled("Replay notice");
+        if (!require(notice && notice->IsShown(), "replayed open modal did not show")) return false;
+        command(*close_button(*notice), wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        auto* behind = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Behind";
+        }), wxButton);
+        return require(!notice->IsShown() && behind && behind->GetParent()->IsEnabled(),
+                       "replayed modal could not be dismissed locally");
     }
 
     RendererPanel* panel_ = nullptr;

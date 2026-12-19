@@ -237,12 +237,12 @@
     ],
     "PieChart": [
       "Partial",
-      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Negative samples remain in the grid with a diagnostic; interaction and legacy Slice input remain open.",
+      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Negative samples remain in the grid with a diagnostic; interaction remains open. Legacy Slice labels fail pinned validation, as upstream.",
       "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
     ],
     "RadialChart": [
       "Partial",
-      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Negative samples remain in the grid with a diagnostic; interaction and legacy Slice input remain open.",
+      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Negative samples remain in the grid with a diagnostic; interaction remains open. Legacy Slice labels fail pinned validation, as upstream.",
       "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
     ],
     "ScatterChart": [
@@ -267,7 +267,7 @@
     ],
     "SingleStackedBarChart": [
       "Partial",
-      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Negative values are diagnosed and retained in the grid; interaction and legacy Slice input remain open.",
+      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Negative values are diagnosed and retained in the grid; interaction remains open. Legacy Slice labels fail pinned validation, as upstream.",
       "scatter_radar_and_single_stack_projection, core.polar_layout, installed_sdk.native_catalog"
     ],
     "MarkDownRenderer": [
@@ -389,12 +389,27 @@
       "Partial",
       "Native bordered card with a host-approved background image as a bounded banner, Tag and BoldText body, stable explicit ID and shared-action context. Full-bleed photo overlay, tag pill styling and surface activation remain open.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
+    ],
+    "Slice": [
+      "Data mapping",
+      "Renders nothing, matching the upstream null component, and records a diagnostic. The pinned validator rejects Slice elements as PieChart, RadialChart or SingleStackedBarChart labels, so the legacy slice fallback receives no slices.",
+      "slices_render_nothing_and_validation_rejects_them_as_chart_labels"
+    ],
+    "Carousel": [
+      "Partial",
+      "Native horizontally scrollable track of 280-pixel bordered slides, one per inner children list, keyed by position like upstream, with nested native content. The sunk variant tints slides. Previous and Next buttons page one slide at a time from the first slide in view, are disabled at either end, keep keyboard focus on a usable button and leave the scroll position in place as slides stream in. Edge fade masks, overlay button placement, scroll snapping and hidden scrollbar styling remain open.",
+      "carousel_projects_positional_slides_with_nested_content, installed_sdk.native_catalog"
+    ],
+    "Modal": [
+      "Partial",
+      "Native modeless dialog owned by a hidden placeholder, shown while the open value (a $binding, the form's open field, or the literal) is true, at the upstream sm, md or lg width capped at 90% of the display. Content is projected only while open, as upstream unmounts it. Close, Escape and the window close button write false back through the binding or the open field, the page behind the dialog is disabled while it is shown, focus moves into the dialog and returns to the control that opened it. Editing an open modal keeps its dialog and content. Upstream backdrop styling, the header X button and click-outside dismissal are not reproduced.",
+      "modal_follows_its_binding_and_closing_writes_false, installed_sdk.native_catalog"
+    ],
+    "EditableTable": [
+      "Partial",
+      "Native editable data view with typed cell editors: text, url and number text editors (numbers parse like parseFloat, or 0), ISO date entry that reverts invalid dates, and a choice editor showing select labels while storing values. Headers, widths and positional row values follow upstream; the saved form field replaces streamed data. Edits stay local, survive streamed rows and are counted in a changes bar with Reset and Save Changes; saving writes the whole table as the named form field and sends Save Changes with that form, as upstream. Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent ISO timestamp, there is no calendar popup, and keyboard cell navigation follows the native data view.",
+      "editable_table_projects_typed_columns_and_saves_the_whole_table, installed_sdk.native_catalog"
     ]
   },
-  "gaps": {
-    "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
-    "Carousel": "Native paging, current-page state and input navigation are pending.",
-    "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
-    "Slice": "This chart type or its data projection is pending."
-  }
+  "gaps": {}
 }

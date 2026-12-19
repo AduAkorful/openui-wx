@@ -43,10 +43,13 @@ pub(super) const CARD_CAROUSEL: u32 = 16777216;
 pub(super) const CARD_FIXED: u32 = 33554432;
 pub(super) const CARD_ACTION: u32 = 67108864;
 pub(super) const CARD_TINT: u32 = 134217728;
+pub(super) const CAROUSEL_PAGED: u32 = 268435456;
+pub(super) const CAROUSEL_SLIDE: u32 = 536870912;
+pub(super) const MODAL_OPEN: u32 = 1073741824;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
-const MAX_TABLE_ROWS: usize = 1024;
+pub(super) const MAX_TABLE_ROWS: usize = 1024;
 const MAX_CATEGORIES: usize = 128;
 const MAX_SERIES: usize = 12;
 const MAX_GALLERY_IMAGES: usize = 16;
@@ -167,6 +170,11 @@ fn label_value(value: &Value) -> String {
         Value::Num(_) | Value::Bool(_) => value.to_json().to_string(),
         _ => String::new(),
     }
+}
+
+/// Formats a number as JavaScript's `String(number)` does for the values tables carry.
+fn js_number(number: f64) -> String {
+    if number.fract() == 0.0 && number.abs() < 1e15 { format!("{}", number as i64) } else { format!("{number}") }
 }
 
 fn option_elements(element: &Element) -> impl Iterator<Item = &Element> {
@@ -659,6 +667,129 @@ impl Snapshot {
             for (slot, child) in parts {
                 let occurrence = child.statement.as_deref().unwrap_or("inline");
                 self.push(child, row, slot, occurrence, form, runtime)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolves `open` like upstream useStateField: a binding reads the store, otherwise the
+    /// form field named "open" overrides the literal. Returns whether the modal is open.
+    pub(super) fn modal(&mut self, element: &Element, node: &mut Node, form: Option<&str>, runtime: &Runtime) -> bool {
+        node.kind = MODAL;
+        node.text = prop(element, "title").to_owned();
+        node.aux = match prop(element, "size") {
+            "sm" => 400,
+            "lg" => 720,
+            _ => 560,
+        };
+        let binding = match element.props.get("open") {
+            Some(Value::Bind(target)) => Some(target.clone()),
+            _ => None,
+        };
+        let value = match binding.as_deref() {
+            Some(binding) => runtime.store().get(binding).cloned().unwrap_or(Value::Null),
+            None => match runtime.field(form, "open") {
+                Value::Null => element.props.get("open").cloned().unwrap_or(Value::Null),
+                value => value,
+            },
+        };
+        let open = matches!(value, Value::Bool(true)) || value.as_str() == Some("true");
+        if open {
+            node.flags |= MODAL_OPEN;
+        }
+        node.interaction = Interaction::Field(Field {
+            form: form.map(str::to_owned), name: "open".to_owned(), binding, rules: Vec::new(), component: "Modal",
+            value, default: Value::Null, options: Vec::new(), disabled_options: HashSet::new(), range: None,
+        });
+        open
+    }
+
+    /// Projects an editable table as three metadata rows (headers with widths, cell types, and
+    /// select options as unit-separated value/label pairs) followed by `[id, values...]` rows.
+    /// The saved form field replaces the streamed data, as upstream's `existingValue || data`.
+    pub(super) fn editable_table(&mut self, element: &Element, node: &mut Node, runtime: &Runtime) {
+        node.kind = EDITABLE_TABLE;
+        let name = prop(element, "name").to_owned();
+        let columns: Vec<&Map> = items(element, "columns").iter()
+            .filter_map(|column| match column { Value::Map(column) => Some(column), _ => None })
+            .take(MAX_COLUMNS)
+            .collect();
+        let text = |map: &Map, key: &str| match map.get(key) { Some(Value::Str(text)) => text.clone(), _ => String::new() };
+        node.data.push(columns.iter().map(|column| Cell {
+            text: text(column, "header"),
+            number: match column.get("width") { Some(Value::Num(width)) if *width > 0.0 => Some(*width), _ => None },
+        }).collect());
+        node.data.push(columns.iter().map(|column| Cell::label(text(column, "type"))).collect());
+        node.data.push(columns.iter().map(|column| {
+            let options = match column.get("options") { Some(Value::List(options)) => options.as_slice(), _ => &[] };
+            Cell::label(options.iter().take(MAX_OPTIONS).filter_map(|option| match option {
+                Value::Map(option) => Some(format!("{}\u{1f}{}", text(option, "value"), text(option, "label"))),
+                _ => None,
+            }).collect::<Vec<_>>().join("\u{1e}"))
+        }).collect());
+        let saved = runtime.field(Some(&name), &name);
+        let rows = match &saved { Value::List(rows) => rows.as_slice(), _ => items(element, "data") };
+        if items(element, "columns").len() > MAX_COLUMNS || rows.len() > MAX_TABLE_ROWS {
+            self.diagnostics.push(("table-size-limit", node.statement.clone()));
+        }
+        for row in rows.iter().take(MAX_TABLE_ROWS) {
+            let Value::Map(row) = row else { continue };
+            let values = match row.get("values") { Some(Value::List(values)) => values.as_slice(), _ => &[] };
+            let mut cells = vec![Cell::label(label_value(row.get("id").unwrap_or(&Value::Null)))];
+            cells.extend((0..columns.len()).map(|index| match values.get(index) {
+                Some(Value::Num(number)) => Cell { text: js_number(*number), number: Some(*number) },
+                Some(value) => Cell::label(label_value(value)),
+                None => Cell::label(""),
+            }));
+            node.data.push(cells);
+        }
+        node.text = name.clone();
+        node.interaction = Interaction::Field(Field {
+            form: Some(name.clone()), name, binding: None, rules: Vec::new(), component: "EditableTable",
+            value: saved, default: Value::Null, options: Vec::new(), disabled_options: HashSet::new(), range: None,
+        });
+    }
+
+    pub(super) fn carousel(&mut self, element: &Element, node: &mut Node) {
+        node.kind = CARD_BLOCK;
+        node.flags = CARD_CAROUSEL | CAROUSEL_PAGED;
+        node.aux = 8;
+        if items(element, "children").len() > MAX_CARD_ITEMS {
+            self.diagnostics.push(("card-size-limit", node.statement.clone()));
+        }
+    }
+
+    /// Projects each inner children list as one positional slide, as upstream keys slides by index.
+    pub(super) fn carousel_slides(&mut self, element: &Element, index: usize, form: Option<&str>,
+                                  runtime: &Runtime) -> Result<(), ()> {
+        let flags = CAROUSEL_SLIDE | if prop(element, "variant") == "sunk" { CARD_TINT } else { 0 };
+        for (position, slide) in items(element, "children").iter().take(MAX_CARD_ITEMS).enumerate() {
+            let Value::List(children) = slide else { continue };
+            if self.nodes.len() == MAX_NODES {
+                return Err(());
+            }
+            let slide_index = self.nodes.len();
+            let key = format!("{}/children:CarouselItem:inline:{position}", self.nodes[index].key);
+            self.nodes.push(Node {
+                parent: index,
+                kind: CARD_ITEM,
+                key,
+                component: "CarouselItem".to_owned(),
+                flags,
+                ..Node::default()
+            });
+            let mut counts = HashMap::new();
+            for (child_position, child) in children.iter().enumerate() {
+                let Value::Element(child) = child else { continue };
+                let occurrence = if let Some(statement) = child.statement.as_deref() {
+                    let count = counts.entry(statement).or_insert(0);
+                    let occurrence = format!("named:{statement}:{count}");
+                    *count += 1;
+                    occurrence
+                } else {
+                    format!("inline:{child_position}")
+                };
+                self.push(child, slide_index, "children", &occurrence, form, runtime)?;
             }
         }
         Ok(())
@@ -1287,6 +1418,146 @@ stack = SingleStackedBarChart(["A", "B", "C"], [4, 0, null])
         bounded.ingest(&source, 2).unwrap();
         assert_eq!(bounded.snapshot.nodes[0].data.len(), MAX_CATEGORIES + 1);
         assert!(bounded.snapshot.diagnostics.contains(&("chart-size-limit", "root".to_owned())));
+    }
+
+    #[test]
+    fn modal_follows_its_binding_and_closing_writes_false() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([edit, dialog, fixed, closed])
+$show = false
+edit = Button("Edit", Action([@Set($show, true)]))
+dialog = Modal("Edit name", $show, [Input("name", "Name"), note], "sm")
+note = TextContent("Inside")
+fixed = Modal("Notice", true, [TextContent("Fixed")], "lg")
+closed = Modal("Hidden", false, [TextContent("Never")])
+"#, 2).unwrap();
+        let find = |page: &Session, name: &str| page.snapshot.nodes.iter().position(|node| node.statement == name).unwrap();
+        let dialog = find(&page, "dialog");
+        let node = &page.snapshot.nodes[dialog];
+        assert_eq!((node.kind, node.flags, node.aux, node.text.as_str()), (MODAL, 0, 400, "Edit name"));
+        assert!(!page.snapshot.nodes.iter().any(|node| node.parent == dialog));
+        let fixed = find(&page, "fixed");
+        assert_eq!((page.snapshot.nodes[fixed].flags, page.snapshot.nodes[fixed].aux), (MODAL_OPEN, 720));
+        assert!(page.snapshot.nodes.iter().any(|node| node.parent == fixed && node.text == "Fixed"));
+        let closed = find(&page, "closed");
+        assert_eq!(page.snapshot.nodes[closed].aux, 560);
+        assert!(!page.snapshot.nodes.iter().any(|node| node.text == "Never"));
+
+        page.click(find(&page, "edit")).unwrap();
+        let dialog = find(&page, "dialog");
+        assert_eq!(page.snapshot.nodes[dialog].flags, MODAL_OPEN);
+        let children: Vec<_> = page.snapshot.nodes.iter().filter(|node| node.parent == dialog).collect();
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0].kind, INPUT);
+
+        page.select(dialog, 0).unwrap();
+        assert_eq!(page.runtime.store().get("$show"), Some(&Value::Bool(false)));
+        let dialog = find(&page, "dialog");
+        assert_eq!(page.snapshot.nodes[dialog].flags, 0);
+        assert!(!page.snapshot.nodes.iter().any(|node| node.parent == dialog));
+
+        // Without a binding, closing writes the "open" field, which then overrides the literal.
+        let fixed = find(&page, "fixed");
+        page.select(fixed, 0).unwrap();
+        let fixed = find(&page, "fixed");
+        assert_eq!(page.snapshot.nodes[fixed].flags, 0);
+        assert!(!page.snapshot.nodes.iter().any(|node| node.text == "Fixed"));
+        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+    }
+
+    #[test]
+    fn editable_table_projects_typed_columns_and_saves_the_whole_table() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([sheet])
+sheet = EditableTable("people", [{type: "text", key: "name", header: "Name", width: 160}, {type: "number", key: "age", header: "Age"}, {type: "select", key: "role", header: "Role", options: [{value: "dev", label: "Developer"}, {value: "pm", label: "Manager"}]}, {type: "date-single", key: "start", header: "Start"}, {type: "url", key: "site", header: "Site"}], [{id: "a", values: ["Ada", 36, "dev", "2026-01-05", "https://example.com"]}, {id: "b", values: ["Lin", 41.5]}])
+"#, 2).unwrap();
+        let sheet = page.snapshot.nodes.iter().position(|node| node.statement == "sheet").unwrap();
+        let node = &page.snapshot.nodes[sheet];
+        assert_eq!((node.kind, node.text.as_str(), node.data.len()), (EDITABLE_TABLE, "people", 5));
+        let texts = |row: &[Cell]| row.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&node.data[0]), ["Name", "Age", "Role", "Start", "Site"]);
+        assert_eq!((node.data[0][0].number, node.data[0][1].number), (Some(160.0), None));
+        assert_eq!(texts(&node.data[1]), ["text", "number", "select", "date-single", "url"]);
+        assert_eq!(node.data[2][2].text, "dev\u{1f}Developer\u{1e}pm\u{1f}Manager");
+        assert_eq!(texts(&node.data[3]), ["a", "Ada", "36", "dev", "2026-01-05", "https://example.com"]);
+        assert_eq!((node.data[3][2].number, node.data[3][1].number), (Some(36.0), None));
+        assert_eq!(texts(&node.data[4]), ["b", "Lin", "41.5", "", "", ""]);
+        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+
+        assert!(page.input(sheet, "{}").is_err());
+        page.input(sheet, r#"[{"id":"a","values":["Ada L",37,"pm","2026-02-01","https://example.org"]}]"#).unwrap();
+        assert_eq!(page.events.len(), 1);
+        assert_eq!((page.events[0].action.as_str(), page.events[0].message.as_str(), page.events[0].form_name.as_str()),
+                   ("continue_conversation", "Save Changes", "people"));
+        let form: serde_json::Value = serde_json::from_str(&page.events[0].form_json).unwrap();
+        assert!(form.to_string().contains("Ada L"), "{form}");
+        let sheet = page.snapshot.nodes.iter().position(|node| node.statement == "sheet").unwrap();
+        let node = &page.snapshot.nodes[sheet];
+        assert_eq!(node.data.len(), 4);
+        assert_eq!(texts(&node.data[3]), ["a", "Ada L", "37", "pm", "2026-02-01", "https://example.org"]);
+    }
+
+    #[test]
+    fn carousel_projects_positional_slides_with_nested_content() {
+        let source = r#"root = Stack([gallery, Carousel([[TextContent("Solo")]], "sunk")])
+gallery = Carousel([[TextContent("One"), note, note], [chart], []], "card")
+note = TextContent("Note")
+chart = PieChart(["A"], [1])
+"#;
+        let mut page = Session::new().unwrap();
+        page.ingest(source, 2).unwrap();
+        let nodes = &page.snapshot.nodes;
+        let gallery = nodes.iter().position(|node| node.statement == "gallery").unwrap();
+        assert_eq!((nodes[gallery].kind, nodes[gallery].flags, nodes[gallery].aux),
+                   (CARD_BLOCK, CARD_CAROUSEL | CAROUSEL_PAGED, 8));
+        let slides: Vec<usize> = (0..nodes.len()).filter(|&index| nodes[index].parent == gallery).collect();
+        assert_eq!(slides.len(), 3);
+        for (position, &slide) in slides.iter().enumerate() {
+            assert_eq!((nodes[slide].kind, nodes[slide].flags), (CARD_ITEM, CAROUSEL_SLIDE));
+            assert_eq!(nodes[slide].component, "CarouselItem");
+            assert!(nodes[slide].key.ends_with(&format!("/children:CarouselItem:inline:{position}")));
+        }
+        let contents = |slide: usize| nodes.iter().filter(|node| node.parent == slide)
+            .map(|node| node.key.rsplit('/').next().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(contents(slides[0]), ["children:TextContent:inline:0", "children:TextContent:named:note:0",
+                                         "children:TextContent:named:note:1"]);
+        assert_eq!(contents(slides[1]), ["children:PieChart:named:chart:0"]);
+        assert!(contents(slides[2]).is_empty());
+        let sunk = nodes.iter().find(|node| node.component == "CarouselItem" && node.parent != gallery).unwrap();
+        assert_eq!(sunk.flags, CAROUSEL_SLIDE | CARD_TINT);
+        assert!(nodes.iter().any(|node| node.text == "Solo"));
+        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+
+        // A slide appended later leaves earlier slide keys unchanged.
+        let mut longer = Session::new().unwrap();
+        longer.ingest(&source.replace("[chart], []]", "[chart], [], [TextContent(\"Late\")]]"), 2).unwrap();
+        let keys = |session: &Session| session.snapshot.nodes.iter().filter(|node| node.component == "CarouselItem")
+            .map(|node| node.key.clone()).collect::<Vec<_>>();
+        assert_eq!(keys(&longer)[..3], keys(&page)[..3]);
+        assert_eq!(keys(&longer).len(), keys(&page).len() + 1);
+
+        let slides = vec![r#"[TextContent("x")]"#; MAX_CARD_ITEMS + 1].join(",");
+        let mut bounded = Session::new().unwrap();
+        bounded.ingest(&format!("root = Carousel([{slides}])"), 2).unwrap();
+        assert_eq!(bounded.snapshot.nodes.iter().filter(|node| node.component == "CarouselItem").count(), MAX_CARD_ITEMS);
+        assert!(bounded.snapshot.diagnostics.contains(&("card-size-limit", "root".to_owned())));
+    }
+
+    #[test]
+    fn slices_render_nothing_and_validation_rejects_them_as_chart_labels() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([Slice("Alone", 4), pie, Card([Slice("Nested", 1), TextContent("Kept")])])
+pie = PieChart([Slice("A", 2), Slice("B", 3)], [], "donut")
+"#, 2).unwrap();
+        // Upstream renders a placed Slice as nothing, and its validator drops Slice chart labels.
+        assert!(page.snapshot.nodes.iter().all(|node| node.component != "Slice"));
+        assert_eq!(page.snapshot.nodes.iter().filter(|node| node.parent == 0).count(), 2);
+        assert_eq!(page.snapshot.diagnostics.iter().filter(|(code, _)| *code == "slice-outside-chart").count(), 2);
+        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+        assert_eq!(page.snapshot.diagnostics.iter().filter(|diagnostic| *diagnostic == &("type-mismatch", "pie".to_owned())).count(), 2);
+        let pie = page.snapshot.nodes.iter().find(|node| node.statement == "pie").unwrap();
+        assert_eq!((pie.kind, pie.data[0].len()), (CHART, 0));
+        assert!(page.snapshot.nodes.iter().any(|node| node.text == "Kept"));
     }
 
     #[test]
