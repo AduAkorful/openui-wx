@@ -106,7 +106,7 @@ Run `GDK_BACKEND=x11 xvfb-run -a ctest --test-dir build/minimal --output-on-fail
 
 ## Run the wxPython embedding proof
 
-Install the verified Linux CPython 3.14 wheel and run its bundled report, station explorer, or confirmed-write example in a virtual environment. [Python wheel guide](docs/PYTHON_PACKAGE.md)
+Install the verified Linux wheel for Ubuntu 26.04 (Python 3.14), Debian 13 (Python 3.13) or Ubuntu 24.04 (Python 3.12) and run its bundled report, station explorer, or confirmed-write example in a virtual environment. [Python wheel guide](docs/PYTHON_PACKAGE.md)
 
 For a source build, build against the installed SDK from the previous section. Use a matching distro wxPython and wxGTK development build. The verified setup uses Ubuntu 26.04.1 x86-64, CPython 3.14.4, Phoenix 4.2.4, and wxGTK 3.2.9. On Ubuntu, the additional packages are `python3-dev` and `python3-wxgtk4.0`.
 

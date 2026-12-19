@@ -15,6 +15,7 @@
 #include <dlfcn.h>
 #include <memory>
 #include <new>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -120,6 +121,9 @@ bool python_runtime_available() {
     if (!Py_IsInitialized()) return false;
 #if PY_VERSION_HEX >= 0x030D0000
     if (Py_IsFinalizing()) return false;
+#else
+    // CPython 3.12 provides the same check under its earlier private name.
+    if (_Py_IsFinalizing()) return false;
 #endif
     return true;
 }
@@ -464,16 +468,19 @@ PyObject* take_action(PyObject*, PyObject* capsule) {
     return result;
 }
 
-using Library = std::unique_ptr<void, decltype(&dlclose)>;
+struct CloseLibrary {
+    void operator()(void* handle) const noexcept { dlclose(handle); }
+};
+using Library = std::unique_ptr<void, CloseLibrary>;
 
 Library loaded_library(const char* filename) {
-    return Library(dlopen(filename, RTLD_NOW | RTLD_NOLOAD), dlclose);
+    return Library(dlopen(filename, RTLD_NOW | RTLD_NOLOAD));
 }
 
 Library library_containing(const void* address) {
     Dl_info info{};
     if (address && dladdr(address, &info) != 0) return loaded_library(info.dli_fname);
-    return Library(nullptr, dlclose);
+    return Library();
 }
 
 bool same_symbol(const Library& phoenix, const Library& bridge, const Library& renderer, const char* symbol) {
@@ -486,9 +493,18 @@ int verify_wx_build(PyObject*) {
     if (!wx) return -1;
     PyRef version(PyObject_GetAttrString(wx.get(), "wxWidgets_version"), Py_DecRef);
     if (!version) return -1;
-    if (!PyUnicode_Check(version.get()) ||
-        PyUnicode_CompareWithASCIIString(version.get(), "wxWidgets " wxVERSION_NUM_DOT_STRING) != 0) {
-        PyErr_SetString(PyExc_ImportError, "wxPython must use the wxWidgets version used to build OpenUI.");
+    // Distros update wxGTK within a stable series without rebuilding wxPython, so its
+    // recorded patch release can trail the library. wxWidgets keeps the ABI within a
+    // stable series; the shared-library identity check below confirms one loaded build.
+    constexpr std::string_view series = "wxWidgets " wxSTRINGIZE(wxMAJOR_VERSION) "." wxSTRINGIZE(wxMINOR_VERSION) ".";
+    Py_ssize_t version_size = 0;
+    const char* version_text = PyUnicode_Check(version.get()) ?
+        PyUnicode_AsUTF8AndSize(version.get(), &version_size) : nullptr;
+    if (!version_text && PyErr_Occurred()) return -1;
+    if (!version_text || !std::string_view(version_text, static_cast<std::size_t>(version_size)).starts_with(series)) {
+        PyErr_SetString(PyExc_ImportError,
+            "wxPython must use a wxWidgets version from the " wxSTRINGIZE(wxMAJOR_VERSION) "."
+            wxSTRINGIZE(wxMINOR_VERSION) " series used to build OpenUI.");
         return -1;
     }
     PyRef core(PyImport_ImportModule("wx._core"), Py_DecRef);
@@ -501,7 +517,7 @@ int verify_wx_build(PyObject*) {
     const auto bridge = library_containing(reinterpret_cast<const void*>(&verify_wx_build));
     const auto renderer = bridge ?
         library_containing(dlsym(bridge.get(), "_ZN6openui2wx13RendererPanel12begin_streamEv")) :
-        Library(nullptr, dlclose);
+        Library();
     // Check a wxGTK core dependency symbol and the wxBase app singleton
     // against the three ELF dependency trees before converting a wx object.
     if (!phoenix || !bridge || !renderer ||
