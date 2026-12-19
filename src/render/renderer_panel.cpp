@@ -555,11 +555,14 @@ private:
             break;
         }
         case NodeKind::input: {
-            const auto style = node.flags & detail::multiline ? wxTE_MULTILINE : 0;
+            auto style = node.flags & detail::multiline ? wxTE_MULTILINE : 0;
+            // Password text is masked natively and excluded from text_input(), so the
+            // edit observer, focus lookup and replay never see it.
+            if (node.flags & detail::password) style |= wxTE_PASSWORD;
             auto* input = new wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize, style);
             // GTK implements a native single-line length property. Other
             // controls are also bounded by the event adapter.
-            if (!style) input->SetMaxLength(max_input_length);
+            if (!(style & wxTE_MULTILINE)) input->SetMaxLength(max_input_length);
             if (replay_) input->SetEditable(false);
             input->Bind(wxEVT_TEXT, [this, key, input, lifetime](wxCommandEvent&) {
                 if (lifetime.expired() || !is_current(key, input)) return;

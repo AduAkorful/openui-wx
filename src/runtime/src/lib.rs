@@ -581,7 +581,7 @@ impl Snapshot {
                 node.text = text_pair(prop(element, primary), prop(element, "subtext"));
                 node.bold = element.name == "BoldText";
             }
-            "Input" if matches!(prop(element, "type"), "" | "text" | "email" | "url" | "number") => {
+            "Input" if matches!(prop(element, "type"), "" | "text" | "email" | "url" | "number" | "password") => {
                 self.text_field(element, form, runtime, &mut node);
             }
             "TextArea" => self.text_field(element, form, runtime, &mut node),
@@ -1081,7 +1081,7 @@ mod tests {
         let mut session = Session::new().unwrap();
         session.ingest(concat!(
             "root = Stack([field, actions])\n",
-            "field = Input(\"password\", \"Password\", \"password\", {required: true})\n",
+            "field = DatePicker(\"when\", \"range\", {required: true})\n",
             "actions = Buttons([Button(\"Send\")])\n",
         ), 2).unwrap();
         let button = session.snapshot.nodes.iter().position(|node| node.kind == BUTTON).unwrap();

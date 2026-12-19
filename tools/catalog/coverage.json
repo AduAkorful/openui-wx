@@ -92,8 +92,8 @@
     ],
     "Input": [
       "Partial",
-      "Editable single-line text with hint and rules. Email, URL and numeric entry add format rules. Password handling remains unsupported.",
-      "installed_sdk.offline_stream"
+      "Editable single-line text with hint and rules. Email, URL and numeric entry add format rules. Password entry uses a natively masked control; as upstream, its value joins form state on submit, while the text-edit observer, focused-input lookup, text_input() and replay exclude it. Changing the type replaces the control.",
+      "password_inputs_are_masked_validated_and_submitted_as_upstream, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "TextArea": [
       "Partial",

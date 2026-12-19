@@ -58,6 +58,7 @@ constexpr std::uint32_t card_tint = 134217728;
 constexpr std::uint32_t carousel_paged = 268435456;
 constexpr std::uint32_t carousel_slide = 536870912;
 constexpr std::uint32_t modal_open = 1073741824;
+constexpr std::uint32_t password = 2147483648u;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {

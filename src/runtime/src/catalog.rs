@@ -46,6 +46,7 @@ pub(super) const CARD_TINT: u32 = 134217728;
 pub(super) const CAROUSEL_PAGED: u32 = 268435456;
 pub(super) const CAROUSEL_SLIDE: u32 = 536870912;
 pub(super) const MODAL_OPEN: u32 = 1073741824;
+pub(super) const PASSWORD: u32 = 2147483648;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -209,6 +210,12 @@ impl Snapshot {
         }
         node.kind = INPUT;
         node.key.push_str(":editable");
+        if input_type == "password" {
+            // Native password masking is fixed when the control is created, so a type change
+            // replaces the control.
+            node.flags |= PASSWORD;
+            node.key.push_str(":password");
+        }
         node.text = field.value.as_str().unwrap_or("").to_owned();
         node.hint = prop(element, "placeholder").to_owned();
         if multiline {
@@ -1463,6 +1470,33 @@ closed = Modal("Hidden", false, [TextContent("Never")])
         assert_eq!(page.snapshot.nodes[fixed].flags, 0);
         assert!(!page.snapshot.nodes.iter().any(|node| node.text == "Fixed"));
         assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+    }
+
+    #[test]
+    fn password_inputs_are_masked_validated_and_submitted_as_upstream() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Form("login", Buttons([Button("Sign in")]), [FormControl("Password", secret)])
+secret = Input("secret", "Password", "password", {required: true, minLength: 8})
+"#, 1).unwrap();
+        let find = |page: &Session, kind: u32| page.snapshot.nodes.iter().position(|node| node.kind == kind).unwrap();
+        let secret = find(&page, INPUT);
+        let key = page.snapshot.nodes[secret].key.clone();
+        assert_eq!(page.snapshot.nodes[secret].flags & PASSWORD, PASSWORD);
+        assert!(key.ends_with(":editable:password"), "{key}");
+        page.input(secret, "short").unwrap();
+        page.click(find(&page, BUTTON)).unwrap();
+        assert!(page.events.is_empty());
+        assert!(page.snapshot.diagnostics.iter().any(|(code, _)| *code == "invalid-form-field"));
+        page.input(find(&page, INPUT), "long enough").unwrap();
+        page.click(find(&page, BUTTON)).unwrap();
+        assert_eq!(page.events.len(), 1);
+        assert!(page.events[0].form_json.contains("long enough"));
+
+        assert!(matches!(page.apply_edit(r#"secret = Input("secret", "Password", "text")"#, 1 << 20), Ok(EditOutcome::Applied)));
+        let text = find(&page, INPUT);
+        assert_eq!(page.snapshot.nodes[text].flags & PASSWORD, 0);
+        assert_ne!(page.snapshot.nodes[text].key, key);
+        assert_eq!(page.snapshot.nodes[text].text, "long enough");
     }
 
     #[test]

@@ -269,7 +269,8 @@ more = AccordionItem("details", "Renamed section", [code])
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
-            || !verify_carousel() || !verify_modal() || !verify_editable_table()) return;
+            || !verify_carousel() || !verify_modal() || !verify_editable_table()
+            || !verify_password()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -1206,6 +1207,45 @@ sheet = EditableTable("people", [{type: "text", key: "name", header: "Name", wid
         const auto replay_actions = actions_;
         if (save) command(*save, wxEVT_BUTTON);
         return require(save && !save->IsEnabled() && actions_ == replay_actions, "editable table saved during replay");
+    }
+
+    bool verify_password() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Form("login", Buttons([Button("Sign in")]), [FormControl("Password", secret)])
+secret = Input("secret", "Password", "password", {required: true})
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "password fixture failed")) return false;
+        wxTheApp->Yield(true);
+        std::size_t observed = 0;
+        panel_->set_text_edit_handler([&observed](std::string_view, std::string_view) { ++observed; });
+        auto* secret = named<wxTextCtrl>(*panel_, "secret");
+        auto* sign_in = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Sign in";
+        }), wxButton);
+        if (!require(secret && sign_in && secret->HasFlag(wxTE_PASSWORD) && secret->GetHint() == "Password",
+                     "password input is not a masked native control")) return false;
+        secret->SetFocus();
+        secret->SetValue("hunter22");
+        wxTheApp->Yield(true);
+        const auto hidden = panel_->focused_text_input_key().empty() && observed == 0;
+        const auto before = actions_;
+        command(*sign_in, wxEVT_BUTTON);
+        if (!require(hidden && actions_ == before + 1 && action_ && action_->form_name == "login"
+                     && action_->form_json.find("hunter22") != std::string::npos,
+                     "password leaked to the edit observer or was not submitted")) {
+            panel_->set_text_edit_handler({});
+            return false;
+        }
+        const auto edited = panel_->apply_edit(session, R"(secret = Input("secret", "Password", "text"))");
+        wxTheApp->Yield(true);
+        auto* plain = named<wxTextCtrl>(*panel_, "secret");
+        if (plain) plain->SetFocus();
+        const auto key = panel_->focused_text_input_key();
+        panel_->set_text_edit_handler({});
+        return require(edited == UpdateResult::applied && plain && plain != secret && !plain->HasFlag(wxTE_PASSWORD)
+                       && plain->GetValue() == "hunter22" && !key.empty() && panel_->text_input(key) == plain,
+                       "changing the input type did not replace the masked control");
     }
 
     static wxDialog* dialog_titled(const wxString& title) {
