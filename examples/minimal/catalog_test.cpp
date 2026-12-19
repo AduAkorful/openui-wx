@@ -25,6 +25,7 @@
 #include <wx/timer.h>
 #include <wx/uiaction.h>
 #include <wx/weakref.h>
+#include <wx/wrapsizer.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -270,7 +271,7 @@ more = AccordionItem("details", "Renamed section", [code])
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
-            || !verify_password()) return;
+            || !verify_password() || !verify_flex_layout()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -1246,6 +1247,79 @@ secret = Input("secret", "Password", "password", {required: true})
         return require(edited == UpdateResult::applied && plain && plain != secret && !plain->HasFlag(wxTE_PASSWORD)
                        && plain->GetValue() == "hunter22" && !key.empty() && panel_->text_input(key) == plain,
                        "changing the input type did not replace the masked control");
+    }
+
+    bool verify_flex_layout() {
+        const auto session = panel_->begin_stream();
+        std::string source = R"OPENUI(root = Stack([ends, spaced, gapped, centred, cards, wrapped])
+ends = Stack([a, b], "row", "none", "center", "end")
+a = Button("Alpha")
+b = Button("Beta")
+spaced = Stack([c, d], "row", "none", "stretch", "between")
+c = Button("Gamma")
+d = Button("Delta")
+gapped = Stack([e, f], "row", "xl")
+e = Button("Epsilon")
+f = Button("Zeta")
+centred = Stack([narrow], "column", "m", "center")
+narrow = Button("Narrow")
+cards = Stack([sunk, clear], "row", "none")
+sunk = Card([one], "sunk")
+one = TextContent("Sunk card")
+clear = Card([two], "clear")
+two = TextContent("Clear card")
+wrapped = Stack([)OPENUI";
+        for (int index = 0; index < 14; ++index) source += (index ? ", " : "") + std::string("Button(\"Wrapping button ") + std::to_string(index) + "\")";
+        source += "], \"row\", \"s\", \"start\", \"start\", true)\n";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied, "flex fixture failed")) return false;
+        wxTheApp->Yield(true);
+        const auto window = [this](const char* name) { return named<wxWindow>(*panel_, name); };
+        auto* ends = window("ends");
+        auto* a = window("a");
+        auto* b = window("b");
+        auto* spaced = window("spaced");
+        auto* c = window("c");
+        auto* d = window("d");
+        if (!require(ends && a && b && spaced && c && d, "flex fixture controls missing")) return false;
+        const auto right = [](wxWindow* item) { return item->GetPosition().x + item->GetSize().x; };
+        const int slack = panel_->FromDIP(2);
+        if (!require(std::abs(right(b) - ends->GetClientSize().x) <= slack && a->GetPosition().x > slack
+                     && std::abs(right(a) - b->GetPosition().x) <= slack,
+                     "justify end did not pack the row at its end")) return false;
+        if (!require(c->GetPosition().x <= slack && std::abs(right(d) - spaced->GetClientSize().x) <= slack,
+                     "justify between did not push the row apart")) return false;
+        auto* e = window("e");
+        auto* f = window("f");
+        if (!require(e && f && f->GetPosition().x - right(e) == 2 * (panel_->FromDIP(24) / 2),
+                     "the xl gap is not 24 pixels")) return false;
+        auto* centred = window("centred");
+        auto* narrow = window("narrow");
+        if (!require(centred && narrow && narrow->GetSize().x < centred->GetClientSize().x / 2
+                     && std::abs(narrow->GetPosition().x + narrow->GetSize().x / 2 - centred->GetClientSize().x / 2) <= slack,
+                     "align center did not centre a narrow child")) return false;
+        auto* sunk = window("sunk");
+        auto* clear = window("clear");
+        auto* one = window("one");
+        auto* two = window("two");
+        const int padding = panel_->FromDIP(18);
+        if (!require(sunk && clear && one && two && std::abs(sunk->GetSize().x - clear->GetSize().x) <= slack
+                     && one->GetPosition().x >= padding && one->GetPosition().y >= padding
+                     && two->GetPosition().x >= padding && two->GetPosition().y < padding,
+                     "cards did not share the row or pad by variant")) return false;
+        auto* wrapped = window("wrapped");
+        auto* sizer = wrapped ? wxDynamicCast(wrapped->GetSizer()->GetItem(std::size_t{1})->GetSizer(), wxWrapSizer) : nullptr;
+        bool lines = false;
+        if (sizer) {
+            const auto first = sizer->GetItem(std::size_t{0})->GetWindow()->GetPosition().y;
+            for (auto* item : sizer->GetChildren()) lines |= item->GetWindow()->GetPosition().y > first;
+        }
+        if (!require(sizer && lines && right(sizer->GetItem(std::size_t{0})->GetWindow()) <= wrapped->GetClientSize().x,
+                     "wrapping row did not wrap onto another line")) return false;
+        const auto edited = panel_->apply_edit(session, R"(ends = Stack([a, b], "row", "none", "center", "start"))");
+        wxTheApp->Yield(true);
+        return require(edited == UpdateResult::applied && window("a") == a && a->GetPosition().x <= slack,
+                       "changing justify did not move children in place");
     }
 
     static wxDialog* dialog_titled(const wxString& title) {

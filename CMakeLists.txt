@@ -54,7 +54,7 @@ if(OPENUIWX_BUILD_RENDERER)
 
     add_library(openuiwx_renderer SHARED src/render/renderer_panel.cpp src/render/catalog_controls.cpp
         src/render/markdown.cpp src/render/markdown_control.cpp src/render/media_controls.cpp src/render/list_controls.cpp src/render/card_controls.cpp
-        src/render/modal_control.cpp src/render/editable_table_control.cpp)
+        src/render/modal_control.cpp src/render/editable_table_control.cpp src/render/flex_layout.cpp)
     add_library(OpenUIWX::Renderer ALIAS openuiwx_renderer)
     add_dependencies(openuiwx_renderer openuiwx_runtime_build)
     set_target_properties(openuiwx_renderer PROPERTIES

@@ -173,6 +173,34 @@ fn label_value(value: &Value) -> String {
     }
 }
 
+pub(super) const FLEX_LAYOUT: i32 = 1;
+
+/// Packs the upstream Stack and Card flex parameters into `extent`, with the gap in `aux`:
+/// bit 0 marks a flex container, bits 1-3 align, bits 4-6 justify, bits 7-8 the Card variant
+/// and bit 9 wrap. Gaps use the upstream spacing tokens; a wrapping container gets its own key
+/// because the native sizer type is chosen when it is created.
+pub(super) fn flex_layout(element: &Element, node: &mut Node) {
+    node.aux = match prop(element, "gap") {
+        "none" => 0, "xs" => 6, "s" => 8, "l" => 18, "xl" => 24, "2xl" => 36, _ => 12,
+    };
+    let align = match prop(element, "align") { "start" => 1, "center" => 2, "end" => 3, "baseline" => 4, _ => 0 };
+    let wrap = matches!(element.props.get("wrap"), Some(Value::Bool(true)));
+    let justify = match prop(element, "justify") {
+        "center" => 1, "end" => 2, "between" => 3, "around" => 4, "evenly" => 5, _ => 0,
+    };
+    // Upstream Stack falls back to start when a wrapping row asks for space-between.
+    let justify = if wrap && justify == 3 && element.name == "Stack" { 0 } else { justify };
+    let variant = if element.name == "Card" {
+        match prop(element, "variant") { "sunk" => 2, "clear" => 3, _ => 1 }
+    } else {
+        0
+    };
+    node.extent = FLEX_LAYOUT | align << 1 | justify << 4 | variant << 7 | i32::from(wrap) << 9;
+    if wrap {
+        node.key.push_str(":wrap");
+    }
+}
+
 /// Formats a number as JavaScript's `String(number)` does for the values tables carry.
 fn js_number(number: f64) -> String {
     if number.fract() == 0.0 && number.abs() < 1e15 { format!("{}", number as i64) } else { format!("{number}") }
@@ -1470,6 +1498,28 @@ closed = Modal("Hidden", false, [TextContent("Never")])
         assert_eq!(page.snapshot.nodes[fixed].flags, 0);
         assert!(!page.snapshot.nodes.iter().any(|node| node.text == "Fixed"));
         assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+    }
+
+    #[test]
+    fn stack_and_card_project_upstream_flex_parameters() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([plain, card, sunk, row, wrapped])
+plain = Stack([TextContent("A")])
+card = Card([TextContent("B")])
+sunk = Card([TextContent("C")], "sunk", "row", "xl", "center", "between")
+row = Stack([TextContent("D")], "row", "none", "end", "evenly")
+wrapped = Stack([TextContent("E")], "row", "2xl", "baseline", "between", true)
+"#, 1).unwrap();
+        let node = |name: &str| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
+        assert_eq!((node("plain").kind, node("plain").aux, node("plain").extent), (STACK, 12, FLEX_LAYOUT));
+        assert_eq!((node("card").aux, node("card").extent), (12, FLEX_LAYOUT | 1 << 7));
+        assert_eq!((node("sunk").kind, node("sunk").aux, node("sunk").extent),
+                   (ROW, 24, FLEX_LAYOUT | 2 << 1 | 3 << 4 | 2 << 7));
+        assert_eq!((node("row").kind, node("row").aux, node("row").extent), (ROW, 0, FLEX_LAYOUT | 3 << 1 | 5 << 4));
+        let wrapped = node("wrapped");
+        assert_eq!((wrapped.aux, wrapped.extent), (36, FLEX_LAYOUT | 4 << 1 | 1 << 9));
+        assert!(wrapped.key.ends_with(":wrap"));
+        assert!(!node("row").key.ends_with(":wrap"));
     }
 
     #[test]

@@ -2,13 +2,13 @@
   "implemented": {
     "Stack": [
       "Partial",
-      "wxBoxSizer row and column. Other flow, gap and alignment props remain open.",
-      "installed_sdk.native_catalog"
+      "Native flex row and column with upstream gap tokens, cross-axis align (stretch, start, center, end; baseline approximated by centring), justify start, center, end, between, around and evenly when no child stretches, and wrapping rows on a native wrap sizer. Justify does not apply to wrapping rows, and between falls back to start there as upstream.",
+      "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "Card": [
       "Partial",
-      "Native container with children and row/column direction. Card appearance, wrapping and alignment remain open.",
-      "installed_sdk.native_catalog"
+      "Native flex container sharing Stack's layout: direction, upstream gap tokens (none 0, xs 6, s 8, m 12, l 18, xl 24, 2xl 36 pixels), cross-axis align, justify start, center, end, between, around and evenly, and wrapping rows. The card variant is a plain container as upstream, sunk paints an inset rounded panel with a border and 18-pixel padding, and clear pads only the sides. Cards in a row share its width, as upstream's flex: 1. The sunk shadow and baseline alignment (approximated by centring) remain open.",
+      "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "CardHeader": [
       "Partial",

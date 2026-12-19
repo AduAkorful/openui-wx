@@ -462,6 +462,7 @@ impl Snapshot {
             "Stack" | "Card" => {
                 node.kind = layout(false);
                 slots = &["children"];
+                flex_layout(element, &mut node);
             }
             "Accordion" | "Steps" => {
                 node.kind = STACK;

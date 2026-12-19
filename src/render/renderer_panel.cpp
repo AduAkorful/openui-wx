@@ -8,6 +8,7 @@
 #include "list_controls.hpp"
 #include "card_controls.hpp"
 #include "modal_control.hpp"
+#include "flex_layout.hpp"
 #include "editable_table_control.hpp"
 #include "gtk_accessibility.hpp"
 
@@ -24,6 +25,7 @@
 #include <wx/slider.h>
 #include <wx/statline.h>
 #include <wx/sizer.h>
+#include <wx/wrapsizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/thread.h>
@@ -511,14 +513,20 @@ private:
         case NodeKind::column:
         case NodeKind::row:
         case NodeKind::page: {
-            auto* container = new wxPanel(parent);
+            auto* container = new detail::FlexPanel(parent);
             auto* outer = new wxBoxSizer(wxVERTICAL);
             if (node.kind != NodeKind::page) {
                 widget.heading = new wxStaticText(container, wxID_ANY, {});
                 outer->Add(widget.heading, 0, wxEXPAND);
                 widget.footer = new wxStaticText(container, wxID_ANY, {});
             }
-            widget.children = new wxBoxSizer(node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL);
+            const auto orientation = node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL;
+            // Wrapping is chosen at creation; the runtime gives a wrapping container its own key.
+            if (node.kind != NodeKind::page && detail::FlexSpec::from(node.extent).wrap) {
+                widget.children = new wxWrapSizer(orientation, wxREMOVE_LEADING_SPACES);
+            } else {
+                widget.children = new detail::FlexBoxSizer(orientation);
+            }
             outer->Add(widget.children, 1, wxEXPAND);
             if (widget.footer) outer->Add(widget.footer, 0, wxEXPAND);
             container->SetSizer(outer);
@@ -844,6 +852,19 @@ private:
                 changed = true;
             }
             changed |= widget.footer->Show(!hint.empty());
+            const auto spec = detail::FlexSpec::from(node.extent);
+            if (auto* flex = dynamic_cast<detail::FlexBoxSizer*>(children)) changed |= flex->set_justify(spec.justify);
+            changed |= static_cast<detail::FlexPanel*>(widget.window)->set_variant(spec.variant);
+            // Upstream sunk cards pad all sides by space-l; clear cards pad only the sides.
+            const int padding = spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) : 0;
+            const int sides = spec.variant == 2 ? wxALL : spec.variant == 3 ? wxLEFT | wxRIGHT : 0;
+            if (auto* item = widget.window->GetSizer()->GetItem(widget.children)) {
+                if (item->GetBorder() != padding || (item->GetFlag() & wxALL) != sides) {
+                    item->SetBorder(padding);
+                    item->SetFlag((item->GetFlag() & ~wxALL) | sides);
+                    changed = true;
+                }
+            }
             break;
         }
         case NodeKind::label: {
@@ -1188,16 +1209,35 @@ private:
                 }
             } else {
                 const auto position = positions[owner]++;
-                const auto* item = position < owner->GetItemCount() ? owner->GetItem(position) : nullptr;
+                auto* item = position < owner->GetItemCount() ? owner->GetItem(position) : nullptr;
+                const bool in_card_block = node.parent != no_parent && views[node.parent].kind == NodeKind::card_block;
+                const bool snippet_label = node.parent != no_parent && views[node.parent].kind == NodeKind::card_item
+                    && (views[node.parent].flags & detail::card_snippet) && position == 0;
+                int proportion = node.kind == NodeKind::notebook || snippet_label ? 1 : 0;
+                int flags = wxEXPAND | (in_card_block ? 0 : wxALL);
+                int border = in_card_block ? 0 : panel_.FromDIP(4);
+                if (node.parent != no_parent && (views[node.parent].kind == NodeKind::column
+                                                 || views[node.parent].kind == NodeKind::row)) {
+                    const auto spec = detail::FlexSpec::from(views[node.parent].extent);
+                    if (spec.flex) {
+                        const bool horizontal = views[node.parent].kind == NodeKind::row;
+                        // Gaps come from the upstream spacing tokens, split across both neighbours.
+                        flags = detail::flex_child_flags(spec, horizontal) | wxALL;
+                        border = panel_.FromDIP(views[node.parent].aux) / 2;
+                        // Upstream cards flex to share a row.
+                        if (horizontal && detail::copy(node.component) == "Card") proportion = 1;
+                    }
+                }
                 if (!item || item->GetWindow() != widget.window) {
                     owner->Detach(widget.window);
-                    const bool in_card_block = node.parent != no_parent && views[node.parent].kind == NodeKind::card_block;
-                    const bool snippet_label = node.parent != no_parent && views[node.parent].kind == NodeKind::card_item
-                        && (views[node.parent].flags & detail::card_snippet) && position == 0;
-                    const int proportion = node.kind == NodeKind::notebook || snippet_label ? 1 : 0;
-                    owner->Insert(position, widget.window, proportion, wxEXPAND | (in_card_block ? 0 : wxALL),
-                                  in_card_block ? 0 : panel_.FromDIP(4));
+                    owner->Insert(position, widget.window, proportion, flags, border);
                     moved = true;
+                } else if (item->GetProportion() != proportion || item->GetFlag() != flags
+                           || item->GetBorder() != border) {
+                    item->SetProportion(proportion);
+                    item->SetFlag(flags);
+                    item->SetBorder(border);
+                    changed = true;
                 }
             }
             if (!created && changed) record_change(profile, WidgetChangeKind::updated, widget);
