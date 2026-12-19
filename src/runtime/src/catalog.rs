@@ -38,6 +38,10 @@ pub(super) const LIST_IMAGE: u32 = 524288;
 pub(super) const LIST_SMALL: u32 = 1048576;
 pub(super) const LIST_ACTION: u32 = 2097152;
 pub(super) const METRIC_INLINE: u32 = 4194304;
+pub(super) const CARD_SNIPPET: u32 = 8388608;
+pub(super) const CARD_CAROUSEL: u32 = 16777216;
+pub(super) const CARD_FIXED: u32 = 33554432;
+pub(super) const CARD_ACTION: u32 = 67108864;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -46,6 +50,7 @@ const MAX_CATEGORIES: usize = 128;
 const MAX_SERIES: usize = 12;
 const MAX_GALLERY_IMAGES: usize = 16;
 pub(super) const MAX_LIST_ITEMS: usize = 128;
+pub(super) const MAX_CARD_ITEMS: usize = 32;
 
 #[derive(Default)]
 pub(super) struct Cell {
@@ -433,6 +438,95 @@ impl Snapshot {
         }
     }
 
+    pub(super) fn card_block(&mut self, element: &Element, node: &mut Node) {
+        node.kind = CARD_BLOCK;
+        if element.name == "OverviewCardBlock" && prop(element, "layout") == "carousel" {
+            node.flags |= CARD_CAROUSEL;
+        }
+        if matches!(element.props.get("responsive"), Some(Value::Bool(false))) {
+            node.flags |= CARD_FIXED;
+        }
+        node.aux = 8;
+        if let Some(gap) = element.props.get("gap").filter(|value| !value.is_null()) {
+            let pixels = match gap {
+                Value::Num(value) => Some(*value),
+                Value::Str(value) => match value.as_str() {
+                    "none" => Some(0.0), "xs" => Some(2.0), "s" => Some(4.0),
+                    "m" => Some(8.0), "l" => Some(12.0), "xl" => Some(16.0), "2xl" => Some(24.0),
+                    _ => value.strip_suffix("px").and_then(|number| number.trim().parse::<f64>().ok()),
+                },
+                _ => None,
+            };
+            if let Some(value) = pixels.filter(|value| value.is_finite()) {
+                node.aux = value.clamp(0.0, 32.0) as i32;
+            } else {
+                self.diagnostics.push(("unsupported-card-gap", node.statement.clone()));
+            }
+        }
+        if items(element, "items").len() > MAX_CARD_ITEMS {
+            self.diagnostics.push(("card-size-limit", node.statement.clone()));
+        }
+        let (plan, unsupported) = match element.props.get("action") {
+            Some(Value::Plan(plan)) => (Some(plan.clone()), false),
+            None | Some(Value::Null) => (None, false),
+            _ => (None, true),
+        };
+        node.interaction = Interaction::CardBlock { plan, unsupported };
+    }
+
+    pub(super) fn card_item_action(&mut self, element: &Element, index: usize, parent: usize,
+                                   position: usize, form: Option<&str>) {
+        let snippet = element.name == "SnippetCardItem";
+        let string = |slot: &str, name: &str| {
+            let Some(Value::Element(component)) = element.props.get(slot) else { return None };
+            component.props.get(name).and_then(Value::as_str)
+        };
+        let id = element.props.get("id").and_then(Value::as_str);
+        let title = if snippet { string("lhs", "title") }
+                    else { string("top", "title").or_else(|| string("top", "value")) };
+        let subtitle = if snippet { string("lhs", "subtitle") }
+                       else { string("top", "subtitle").or_else(|| string("top", "subtext")) };
+        let label = title.or(id).map(str::to_owned).unwrap_or_else(|| {
+            format!("{} card {}", if snippet { "Snippet" } else { "Overview" }, position + 1)
+        });
+        let Interaction::CardBlock { plan, unsupported } = &self.nodes[parent].interaction else { return };
+        let mut plan = plan.clone();
+        let unsupported = *unsupported;
+        if let Some(plan) = &mut plan {
+            let mut fields = vec![format!(r#""itemIndex":{position}"#)];
+            let mut append = |name: &str, value: Option<&str>| {
+                if let Some(value) = value {
+                    // The upstream context is JSON in property insertion order.
+                    fields.push(format!(r#""{name}":{}"#, serde_json::Value::from(value)));
+                }
+            };
+            append("itemId", id);
+            append("itemTitle", title);
+            append("itemSubtitle", subtitle);
+            if snippet { append("itemValue", string("rhs", "value")); }
+            else { append("itemMetricValue", string("bottom", "value")); }
+            let suffix = format!("Selected item: {{{}}}", fields.join(","));
+            for step in &mut plan.steps {
+                if let Step::ToAssistant { context, .. } = step {
+                    let text = match context.take() {
+                        None | Some(Value::Null) => suffix.clone(),
+                        Some(Value::Str(text)) => format!("{text}\n{suffix}"),
+                        Some(value) => format!("{}\n{suffix}", value.to_json()),
+                    };
+                    *context = Some(Value::Str(text));
+                }
+            }
+        }
+        let node = &mut self.nodes[index];
+        node.text = label;
+        if plan.is_some() || unsupported {
+            node.flags |= CARD_ACTION;
+            node.interaction = Interaction::Button {
+                form: form.map(str::to_owned), plan, unsupported,
+            };
+        }
+    }
+
     pub(super) fn entity_list(&mut self, element: &Element, node: &mut Node) {
         node.kind = ENTITY_LIST;
         let small = prop(element, "size") == "small";
@@ -775,6 +869,55 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_items_use_ids_and_current_item_action_context() {
+        let mut page = Session::new().unwrap();
+        page.ingest(r#"root = Stack([snippets, overviews])
+snippets = SnippetCardBlock([SnippetCardItem("north", IconText(Icon("check"), null, null, "North", "Region"), BoldText("number", "$12")), SnippetCardItem("south", ImageText("asset:wide", "South", "South"), Text("number", "$21"))], "grid", false, @ToAssistant("Show report", "Existing"), 12)
+overviews = OverviewCardBlock([OverviewCardItem("revenue", Text("text", "Revenue", "Current"), MetricIndicatorInline("$33")), OverviewCardItem("cost", Text("text", "Costs"))], "carousel", true, @ToAssistant("Open metric"), "6px")
+"#, 2).unwrap();
+        let snippet = page.snapshot.nodes.iter().find(|node| node.key.ends_with("card:5:north")).unwrap();
+        assert_eq!(snippet.kind, CARD_ITEM);
+        assert_eq!(snippet.flags, CARD_SNIPPET | CARD_ACTION);
+        let key = snippet.key.clone();
+        let block = page.snapshot.nodes.iter().find(|node| node.statement == "snippets").unwrap();
+        assert_eq!(block.kind, CARD_BLOCK);
+        assert_eq!(block.flags, CARD_FIXED);
+        assert_eq!(block.aux, 12);
+        let overview = page.snapshot.nodes.iter().find(|node| node.statement == "overviews").unwrap();
+        assert_eq!(overview.flags, CARD_CAROUSEL);
+        assert_eq!(overview.aux, 6);
+        let index = page.snapshot.nodes.iter().position(|node| node.key == key).unwrap();
+        page.click(index).unwrap();
+        assert_eq!(page.events[0].message, "Show report");
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Existing
+Selected item: {"itemIndex":0,"itemId":"north","itemTitle":"North","itemSubtitle":"Region","itemValue":"$12"}"#);
+
+        assert_eq!(page.apply_edit(r#"snippets = SnippetCardBlock([SnippetCardItem("south", ImageText("asset:wide", "South", "South"), Text("number", "$21")), SnippetCardItem("north", IconText(Icon("check"), null, null, "North"), BoldText("number", "$19"))], "grid", false, @ToAssistant("Show report"), 12)"#, 4096).unwrap(), EditOutcome::Applied);
+        let index = page.snapshot.nodes.iter().position(|node| node.key == key).unwrap();
+        page.click(index).unwrap();
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Selected item: {"itemIndex":1,"itemId":"north","itemTitle":"North","itemValue":"$19"}"#);
+        let overview_index = page.snapshot.nodes.iter().position(|node| node.key.ends_with("card:7:revenue")).unwrap();
+        page.click(overview_index).unwrap();
+        let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
+        assert_eq!(context, r#"Selected item: {"itemIndex":0,"itemId":"revenue","itemTitle":"Revenue","itemSubtitle":"Current","itemMetricValue":"$33"}"#);
+
+        let mut duplicate = Session::new().unwrap();
+        duplicate.ingest(r#"root = OverviewCardBlock([OverviewCardItem("same", Text("text", "First")), OverviewCardItem("same", Text("text", "Duplicate"))], "grid", true, null, "unsafe-css")"#, 2).unwrap();
+        assert_eq!(duplicate.snapshot.nodes.iter().filter(|node| node.kind == CARD_ITEM).count(), 1);
+        assert!(duplicate.snapshot.diagnostics.iter().any(|(code, _)| *code == "duplicate-card-id"));
+        assert!(duplicate.snapshot.diagnostics.contains(&("unsupported-card-gap", "root".to_owned())));
+
+        let items = (0..=MAX_CARD_ITEMS).map(|i| format!(r#"OverviewCardItem("{i}", Text("text", "Item"))"#)).collect::<Vec<_>>().join(",");
+        let source = format!("root = OverviewCardBlock([{items}])");
+        let mut bounded = Session::new().unwrap();
+        bounded.ingest(&source, 2).unwrap();
+        assert_eq!(bounded.snapshot.nodes.iter().filter(|node| node.kind == CARD_ITEM).count(), MAX_CARD_ITEMS);
+        assert!(bounded.snapshot.diagnostics.contains(&("card-size-limit", "root".to_owned())));
+    }
 
     #[test]
     fn list_and_metric_projection_preserves_identity_and_actions() {

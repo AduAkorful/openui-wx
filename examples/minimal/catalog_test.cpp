@@ -14,6 +14,7 @@
 #include <wx/notebook.h>
 #include <wx/radiobox.h>
 #include <wx/richtext/richtextctrl.h>
+#include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/statline.h>
@@ -265,7 +266,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
-            || !verify_lists_and_metrics()) return;
+            || !verify_lists_and_metrics() || !verify_cards()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -781,6 +782,132 @@ item = ListItem("Replay item", null, null, "Read", @ToAssistant("Blocked"))
         auto* replay_item = named<wxPanel>(*panel_, "item");
         return require(replay_item && action(*replay_item) && !action(*replay_item)->IsEnabled(),
                        "list action was enabled in replay");
+    }
+
+    bool verify_cards() {
+        timer_.Stop();
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([field, snippets, overview])
+field = Input("name", "Name")
+snippets = SnippetCardBlock([SnippetCardItem("north", north, northValue), SnippetCardItem("south", south, southValue), late], "grid", false, @ToAssistant("Show report", "Existing"), 12)
+north = IconText(Icon("check"), null, null, "North", "Region")
+northValue = BoldText("number", "$12")
+south = ImageText("asset:wide", "South preview", "South")
+southValue = Text("number", "$21")
+overview = OverviewCardBlock([OverviewCardItem("revenue", revenue, revenueMetric), OverviewCardItem("cost", cost), OverviewCardItem("orders", orders), OverviewCardItem("margin", margin)], "carousel", true, @ToAssistant("Open metric"), "6px")
+revenue = Text("text", "Revenue", "Current")
+revenueMetric = MetricIndicatorInline("$33", "Total", {direction: "up", value: 5})
+cost = Text("text", "Costs")
+orders = Text("text", "Orders")
+margin = Text("text", "Margin")
+)OPENUI";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+                     "card streaming fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* field = named<wxTextCtrl>(*panel_, "field");
+        auto* snippets = named<wxPanel>(*panel_, "snippets");
+        auto* overview = named<wxPanel>(*panel_, "overview");
+        auto* north = named<wxPanel>(*panel_, "north");
+        auto* south = named<wxPanel>(*panel_, "south");
+        auto* revenue = named<wxStaticText>(*panel_, "revenue");
+        auto* metric = named<wxPanel>(*panel_, "revenueMetric");
+        if (!require(field && snippets && overview && north && south && revenue && metric,
+                     "native card blocks or child components did not project")) return false;
+        auto* north_card = north->GetParent();
+        auto* south_card = south->GetParent();
+        auto* revenue_card = revenue->GetParent();
+        const auto action = [](wxWindow& parent) {
+            return wxDynamicCast(find_child(parent, [](wxWindow& child) {
+                return wxDynamicCast(&child, wxButton) != nullptr;
+            }), wxButton);
+        };
+        const auto track = [](wxWindow& parent) {
+            return wxDynamicCast(find_child(parent, [](wxWindow& child) {
+                return wxDynamicCast(&child, wxScrolledWindow) != nullptr;
+            }), wxScrolledWindow);
+        };
+        auto* north_action = action(*north_card);
+        auto* overview_action = action(*revenue_card);
+        auto* snippet_track = track(*snippets);
+        auto* overview_track = track(*overview);
+        const auto grid = [](wxScrolledWindow* track) {
+            return track ? wxDynamicCast(track->GetSizer(), wxGridSizer) : nullptr;
+        };
+        auto* snippet_grid = grid(snippet_track);
+        auto* overview_grid = grid(overview_track);
+        if (!require(north_action && overview_action && !north_action->IsEnabled() && !overview_action->IsEnabled()
+                     && snippet_grid && snippet_grid->GetCols() == 2 && snippet_grid->GetItemCount() == 2
+                     && snippet_grid->GetHGap() == snippets->FromDIP(12)
+                     && overview_grid && overview_grid->GetCols() == 4 && overview_grid->GetItemCount() == 4
+                     && overview_grid->GetHGap() == overview->FromDIP(6),
+                     "card grid, carousel, gaps or streaming action state is incorrect")) return false;
+        overview_track->Scroll(2, 0);
+        const auto carousel_offset = overview_track->GetViewStart().x;
+        if (!require(overview_track->GetVirtualSize().x > overview_track->GetClientSize().x && carousel_offset > 0,
+                     "overview carousel could not scroll horizontally")) return false;
+        const auto before = actions_;
+        command(*north_action, wxEVT_BUTTON);
+        if (!require(actions_ == before, "streaming card dispatched an action")) return false;
+        field->SetValue("Edited cards");
+        field->SetFocus();
+        field->SetInsertionPoint(3);
+        if (!require(panel_->append_chunk(session, R"(late = SnippetCardItem("east", IconText(Icon("info"), null, null, "East"), Text("number", "$7"))
+)") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "snippets") == snippets && named<wxPanel>(*panel_, "north") == north
+                     && north->GetParent() == north_card && south->GetParent() == south_card
+                     && snippet_grid->GetItemCount() == 3 && action(*north_card) == north_action
+                     && north_action->IsEnabled() && overview_action->IsEnabled()
+                     && overview_track->GetViewStart().x == carousel_offset
+                     && field->GetValue() == "Edited cards" && field->GetInsertionPoint() == 3
+                     && wxWindow::FindFocus() == field,
+                     "late card streaming lost grid, item identity, focus or field edit")) return false;
+        command(*north_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 1 && action_ && action_->message == "Show report"
+                     && action_->context_json == R"CTX("Existing\nSelected item: {\"itemIndex\":0,\"itemId\":\"north\",\"itemTitle\":\"North\",\"itemSubtitle\":\"Region\",\"itemValue\":\"$12\"}")CTX",
+                     "snippet action did not attach the current item context")) return false;
+        north_action->SetFocus();
+        constexpr std::string_view changed = R"OPENUI(snippets = SnippetCardBlock([SnippetCardItem("south", south, southValue), SnippetCardItem("north", north, northValue), late], "grid", true, @ToAssistant("Show report"), "4px")
+northValue = BoldText("number", "$19")
+overview = OverviewCardBlock([OverviewCardItem("revenue", revenue, revenueMetric), OverviewCardItem("cost", cost), OverviewCardItem("orders", orders), OverviewCardItem("margin", margin)], "grid", false, @ToAssistant("Open metric"), 6)
+revenueMetric = MetricIndicatorInline("$44", "Total", {direction: "up", value: 8})
+)OPENUI";
+        if (!require(panel_->apply_edit(session, changed) == UpdateResult::applied
+                     && named<wxPanel>(*panel_, "north") == north && north->GetParent() == north_card
+                     && named<wxPanel>(*panel_, "south") == south && south->GetParent() == south_card
+                     && snippet_grid->GetItem(1)->GetWindow() == north_card && action(*north_card) == north_action
+                     && wxWindow::FindFocus() == north_action && snippet_grid->GetHGap() == snippets->FromDIP(4)
+                     && named<wxPanel>(*panel_, "overview") == overview && revenue->GetParent() == revenue_card
+                     && named<wxPanel>(*panel_, "revenueMetric") == metric && overview_grid->GetCols() == 2
+                     && overview_track->GetViewStart().x == 0,
+                     "card ID reorder or carousel-to-grid edit replaced a native card or lost focus")) return false;
+        command(*north_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 2 && action_->context_json ==
+                     R"CTX("Selected item: {\"itemIndex\":1,\"itemId\":\"north\",\"itemTitle\":\"North\",\"itemSubtitle\":\"Region\",\"itemValue\":\"$19\"}")CTX",
+                     "reordered snippet action used stale item context")) return false;
+        command(*overview_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 3 && action_->message == "Open metric" && action_->context_json ==
+                     R"CTX("Selected item: {\"itemIndex\":0,\"itemId\":\"revenue\",\"itemTitle\":\"Revenue\",\"itemSubtitle\":\"Current\",\"itemMetricValue\":\"$44\"}")CTX",
+                     "overview action did not use the edited metric context")) return false;
+        SetClientSize({FromDIP(460), FromDIP(700)});
+        Layout();
+        wxTheApp->Yield(true);
+        panel_->Layout();
+        wxTheApp->Yield(true);
+        if (!require(snippet_grid->GetCols() == 1 && snippet_grid->GetItem(1)->GetWindow() == north_card,
+                     "responsive card grid failed to reflow without replacing cards")) return false;
+        if (!require(panel_->apply_edit(session, R"(overview = OverviewCardBlock([OverviewCardItem("revenue", revenue, revenueMetric), OverviewCardItem("cost", cost), OverviewCardItem("orders", orders), OverviewCardItem("margin", margin)], "grid", false, null, 6))") == UpdateResult::applied
+                     && revenue->GetParent() == revenue_card && action(*revenue_card) == overview_action
+                     && !overview_action->IsShown() && !overview_action->IsEnabled(),
+                     "removing a shared card action replaced or enabled its button")) return false;
+        command(*overview_action, wxEVT_BUTTON);
+        if (!require(actions_ == before + 3, "removed card action reached the host")) return false;
+        const auto replay = panel_->begin_replay_stream();
+        if (!require(replay && panel_->replace_document(replay, R"(root = OverviewCardBlock([OverviewCardItem("a", a), OverviewCardItem("b", Text("text", "B"))], "grid", true, @ToAssistant("Blocked"))
+a = Text("text", "A")
+)") == UpdateResult::applied, "card replay fixture failed")) return false;
+        auto* replay_title = named<wxStaticText>(*panel_, "a");
+        return require(replay_title && action(*replay_title->GetParent())
+                       && !action(*replay_title->GetParent())->IsEnabled(), "card actions enabled in replay");
     }
 
     RendererPanel* panel_ = nullptr;

@@ -24,7 +24,7 @@ inline std::string copy(Text text) {
 
 enum class NodeKind : std::uint32_t {
     column = 1, row, label, input, button, choice, radio, check, separator,
-    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown, media, gallery, entity_list, list_item, metric
+    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown, media, gallery, entity_list, list_item, metric, card_block, card_item
 };
 
 constexpr std::uint32_t multiline = 1;
@@ -50,6 +50,10 @@ constexpr std::uint32_t list_image = 524288;
 constexpr std::uint32_t list_small = 1048576;
 constexpr std::uint32_t list_action = 2097152;
 constexpr std::uint32_t metric_inline = 4194304;
+constexpr std::uint32_t card_snippet = 8388608;
+constexpr std::uint32_t card_carousel = 16777216;
+constexpr std::uint32_t card_fixed = 33554432;
+constexpr std::uint32_t card_action = 67108864;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {

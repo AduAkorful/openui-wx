@@ -339,13 +339,33 @@
       "Partial",
       "Native value, struck-through previous value, subtext and signed trend with arrow and theme-aware colour. Exact typography and assistive announcements remain open.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
+    ],
+    "SnippetCardBlock": [
+      "Partial",
+      "Native bounded responsive two-column grid with configurable gap, keyed cards and shared action. Exact responsive styling and surface activation remain open.",
+      "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
+    ],
+    "SnippetCardItem": [
+      "Partial",
+      "Native bordered row card with rendered IconText/ImageText and optional Text/BoldText, stable explicit ID, labelled action and typed item context. Tooltip and exact layout styling remain open.",
+      "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
+    ],
+    "OverviewCardBlock": [
+      "Partial",
+      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards. Exact carousel and grid styling remain open.",
+      "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
+    ],
+    "OverviewCardItem": [
+      "Partial",
+      "Native bordered column card with rendered media/text heading and optional metric, stable explicit ID and current shared-action context. Tooltip and surface activation remain open.",
+      "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ]
   },
   "gaps": {
     "EditableTable": "Native cell editors, edit validation and structured form updates are pending.",
     "Carousel": "Native paging, current-page state and input navigation are pending.",
-    "SnippetCardItem SnippetCardBlock OverviewCardItem OverviewCardBlock ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending.",
     "Modal": "Host-approved opening, dismissal, focus restoration and binding are pending.",
-    "Slice": "This chart type or its data projection is pending."
+    "Slice": "This chart type or its data projection is pending.",
+    "ContextCardItem ContextCardBlock CompositeCardItem CompositeCardBlock VisualCardItem VisualCardBlock": "Native card projection, assets and interactions are pending."
   }
 }

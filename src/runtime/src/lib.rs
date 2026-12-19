@@ -33,6 +33,8 @@ const GALLERY: u32 = 21;
 const ENTITY_LIST: u32 = 22;
 const LIST_ITEM: u32 = 23;
 const METRIC: u32 = 24;
+const CARD_BLOCK: u32 = 25;
+const CARD_ITEM: u32 = 26;
 
 #[repr(C)]
 #[derive(Default)]
@@ -106,6 +108,7 @@ enum Interaction {
         plan: Option<Plan>,
         unsupported: bool,
     },
+    CardBlock { plan: Option<Plan>, unsupported: bool },
 }
 
 #[derive(Default)]
@@ -298,7 +301,7 @@ impl Session {
 
     fn click(&mut self, index: usize) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
-        if node.flags & ICON_BUTTON != 0 && self.source.is_none() {
+        if node.flags & (ICON_BUTTON | CARD_ACTION) != 0 && self.source.is_none() {
             self.events.clear();
             return Ok(());
         }
@@ -517,6 +520,19 @@ impl Snapshot {
                 self.list_item(element, &mut node, parent);
             }
             "MetricIndicatorInline" | "MetricIndicatorWithStrikethrough" => self.metric(element, &mut node),
+            "SnippetCardBlock" | "OverviewCardBlock" => {
+                self.card_block(element, &mut node);
+                slots = &["items"];
+            }
+            "SnippetCardItem" | "OverviewCardItem" if parent != NO_PARENT && self.nodes[parent].kind == CARD_BLOCK => {
+                node.kind = CARD_ITEM;
+                if element.name == "SnippetCardItem" {
+                    node.flags |= CARD_SNIPPET;
+                    slots = &["lhs", "rhs"];
+                } else {
+                    slots = &["top", "bottom"];
+                }
+            }
             "MarkDownRenderer" => {
                 node.kind = MARKDOWN;
                 node.text = self.bounded_markdown(prop(element, "textMarkdown"), &node.statement);
@@ -613,15 +629,28 @@ impl Snapshot {
                 Some(Value::List(children)) => {
                     let mut counts = HashMap::new();
                     let list = self.nodes[index].flags & LIST_BLOCK != 0;
+                    let cards = self.nodes[index].kind == CARD_BLOCK;
+                    let mut card_ids = HashSet::new();
                     let mut list_position = 0;
                     for (position, child) in children.iter().enumerate() {
-                        if list && position >= MAX_LIST_ITEMS { break; }
+                        if (list && position >= MAX_LIST_ITEMS) || (cards && position >= MAX_CARD_ITEMS) { break; }
                         let Value::Element(child) = child else { continue };
                         if list && child.name != "ListItem" { continue; }
+                        if cards {
+                            let expected = if element.name == "SnippetCardBlock" { "SnippetCardItem" } else { "OverviewCardItem" };
+                            if child.name != expected { continue; }
+                        }
                         if self.nodes[index].kind == NOTEBOOK && child.name != "TabItem" {
                             continue;
                         }
-                        let occurrence = if self.nodes[index].kind == NOTEBOOK || element.name == "Accordion" {
+                        let occurrence = if cards && !prop(child, "id").is_empty() {
+                            let id = prop(child, "id");
+                            if !card_ids.insert(id) {
+                                self.diagnostics.push(("duplicate-card-id", child.statement.clone().unwrap_or_default()));
+                                continue;
+                            }
+                            format!("card:{}:{id}", id.len())
+                        } else if self.nodes[index].kind == NOTEBOOK || element.name == "Accordion" {
                             let name = prop(child, "value");
                             let count = counts.entry(name).or_insert(0);
                             if *count != 0 {
@@ -643,6 +672,9 @@ impl Snapshot {
                         if list && self.nodes.len() > child_index {
                             list_position += 1;
                             self.nodes[child_index].aux = list_position;
+                        }
+                        if cards && self.nodes.len() > child_index {
+                            self.card_item_action(child, child_index, index, position, form_name);
                         }
                     }
                 }

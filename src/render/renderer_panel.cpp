@@ -6,6 +6,7 @@
 #include "markdown_control.hpp"
 #include "media_controls.hpp"
 #include "list_controls.hpp"
+#include "card_controls.hpp"
 #include "gtk_accessibility.hpp"
 
 #include <wx/button.h>
@@ -60,8 +61,8 @@ wxString display_text(detail::Text text) {
 struct Widget {
     NodeKind kind = NodeKind::label;
     wxWindow* window = nullptr;
-    wxBoxSizer* owner = nullptr;
-    wxBoxSizer* children = nullptr;
+    wxSizer* owner = nullptr;
+    wxSizer* children = nullptr;
     wxStaticText* heading = nullptr;
     wxStaticText* footer = nullptr;
     wxNotebook* notebook = nullptr;
@@ -480,7 +481,7 @@ private:
         panel_.Layout();
     }
 
-    Widget create(wxWindow* parent, wxBoxSizer* owner, wxNotebook* book_owner,
+    Widget create(wxWindow* parent, wxSizer* owner, wxNotebook* book_owner,
                   NodeView node, const std::string& key, const detail::NativeRows& data) {
         Widget widget;
         widget.kind = node.kind;
@@ -647,6 +648,23 @@ private:
             widget.window = page;
             break;
         }
+        case NodeKind::card_block: {
+            auto* block = new detail::CardBlockControl(parent);
+            widget.window = block;
+            widget.child_parent = block->viewport();
+            widget.children = block->items();
+            break;
+        }
+        case NodeKind::card_item: {
+            auto* card = new detail::CardItemControl(parent, node.flags & detail::card_snippet);
+            widget.window = card;
+            widget.children = card->contents();
+            auto* button = card->action_button();
+            button->Bind(wxEVT_BUTTON, [this, key, card, button, lifetime](wxCommandEvent&) {
+                if (!lifetime.expired() && is_current(key, card) && button->IsShown() && button->IsEnabled()) click(key);
+            });
+            break;
+        }
         case NodeKind::entity_list:
             widget.window = new detail::EntityListControl(parent);
             break;
@@ -772,8 +790,9 @@ private:
         case NodeKind::column:
         case NodeKind::row: {
             const auto orientation = node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL;
-            if (widget.children->GetOrientation() != orientation) {
-                widget.children->SetOrientation(orientation);
+            auto* children = static_cast<wxBoxSizer*>(widget.children);
+            if (children->GetOrientation() != orientation) {
+                children->SetOrientation(orientation);
                 changed = true;
             }
             if (widget.heading->GetLabelText() != text) {
@@ -945,6 +964,14 @@ private:
                 changed = true;
             }
             break;
+        case NodeKind::card_block:
+            changed = static_cast<detail::CardBlockControl*>(widget.window)->update(
+                (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux);
+            break;
+        case NodeKind::card_item:
+            changed = static_cast<detail::CardItemControl*>(widget.window)->update(
+                text, (node.flags & detail::card_action) != 0, !replay_ && stream_->status() == StreamStatus::finished);
+            break;
         case NodeKind::entity_list:
             changed = static_cast<detail::EntityListControl*>(widget.window)->update(data, node.flags & detail::list_small);
             break;
@@ -1052,13 +1079,13 @@ private:
             }
         }
 
-        std::unordered_map<wxBoxSizer*, std::size_t> positions;
+        std::unordered_map<wxSizer*, std::size_t> positions;
         std::unordered_map<wxNotebook*, std::size_t> book_positions;
         for (std::size_t index = 0; index < views.size(); ++index) {
             const auto node = views[index];
             const auto& key = keys[index];
             wxWindow* parent = viewport_;
-            auto* owner = layout_;
+            wxSizer* owner = layout_;
             wxNotebook* book_owner = nullptr;
             if (node.parent != no_parent) {
                 const auto& parent_widget = widgets_.at(keys[node.parent]);
@@ -1116,8 +1143,12 @@ private:
                 const auto* item = position < owner->GetItemCount() ? owner->GetItem(position) : nullptr;
                 if (!item || item->GetWindow() != widget.window) {
                     owner->Detach(widget.window);
-                    const int proportion = node.kind == NodeKind::notebook ? 1 : 0;
-                    owner->Insert(position, widget.window, proportion, wxEXPAND | wxALL, panel_.FromDIP(4));
+                    const bool in_card_block = node.parent != no_parent && views[node.parent].kind == NodeKind::card_block;
+                    const bool snippet_label = node.parent != no_parent && views[node.parent].kind == NodeKind::card_item
+                        && (views[node.parent].flags & detail::card_snippet) && position == 0;
+                    const int proportion = node.kind == NodeKind::notebook || snippet_label ? 1 : 0;
+                    owner->Insert(position, widget.window, proportion, wxEXPAND | (in_card_block ? 0 : wxALL),
+                                  in_card_block ? 0 : panel_.FromDIP(4));
                     moved = true;
                 }
             }
@@ -1137,7 +1168,11 @@ private:
 
         order_ = std::move(keys);
         for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
-            widgets_.at(*it).window->InvalidateBestSize();
+            auto& widget = widgets_.at(*it);
+            if (widget.kind == NodeKind::card_block) {
+                static_cast<detail::CardBlockControl*>(widget.window)->reflow();
+            }
+            widget.window->InvalidateBestSize();
         }
         panel_.InvalidateBestSize();
         panel_.Layout();
