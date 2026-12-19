@@ -1,413 +1,495 @@
 {
   "implemented": {
     "Stack": [
-      "Partial",
-      "Native flex row and column with upstream gap tokens, cross-axis align (stretch, start, center, end; baseline approximated by centring), justify start, center, end, between, around and evenly when no child stretches, and wrapping rows on a native wrap sizer. Justify does not apply to wrapping rows, and between falls back to start there as upstream.",
+      "Native",
+      "Native flex row and column with upstream gap tokens (none 0, xs 6, s 8, m 12, l 18, xl 24, 2xl 36 pixels), cross-axis align, justify start, center, end, between, around and evenly when no child stretches, and wrapping rows on a native wrap sizer. Between falls back to start in wrapping rows, as upstream.",
+      "Baseline alignment is approximated by centring. Justify does not apply within wrapped lines.",
       "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "Card": [
-      "Partial",
-      "Native flex container sharing Stack's layout: direction, upstream gap tokens (none 0, xs 6, s 8, m 12, l 18, xl 24, 2xl 36 pixels), cross-axis align, justify start, center, end, between, around and evenly, and wrapping rows. The card variant is a plain container as upstream, sunk paints an inset rounded panel with a border and 18-pixel padding, and clear pads only the sides. Cards in a row share its width, as upstream's flex: 1. The sunk shadow and baseline alignment (approximated by centring) remain open.",
+      "Native",
+      "Native flex container sharing Stack's layout parameters. The card variant is a plain container as upstream, sunk paints an inset rounded panel with a border and 18-pixel padding, and clear pads only the sides. Cards in a row share its width, as upstream's flex: 1.",
+      "No drop shadow on sunk cards. Baseline alignment is approximated by centring.",
       "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "CardHeader": [
-      "Partial",
-      "Plain title and subtitle with native bold heading. Semantic heading accessibility needs verification.",
+      "Native",
+      "Title and subtitle with a native bold heading.",
+      "Semantic heading role is not verified with a screen reader.",
       "installed_sdk.native_catalog"
     ],
     "TextContent": [
       "Partial",
-      "Native static text with escaped Markdown markup where supported, literal fallback, relative body sizes and weight. Full Markdown and wrapping remain open.",
+      "Native static text with relative body sizes and weights for every size value. Markdown markup is escaped where supported, with a literal fallback.",
+      "Markdown is not rendered as formatting; MarkDownRenderer covers formatted Markdown.",
       "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "Text": [
-      "Partial",
-      "Plain value and subtext. Number styling, size and metric style remain open.",
+      "Native",
+      "Value and optional subtext as native text.",
+      "Number tabular styling, the size scale and green or red metric subtext are not applied.",
       "installed_sdk.native_catalog"
     ],
     "BoldText": [
-      "Partial",
-      "Bold native text with optional subtext. Size and metric style remain open.",
+      "Native",
+      "Bold native text with optional subtext.",
+      "The size scale and metric subtext styling are not applied.",
       "installed_sdk.native_catalog"
     ],
     "Label": [
       "Native",
       "The text prop maps to a native static label.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "InlineHeader": [
-      "Partial",
-      "Native heading and description rendered as text. Heading roles need verification.",
+      "Native",
+      "Native heading and description text.",
+      "Heading roles are not verified with a screen reader.",
       "installed_sdk.native_catalog"
     ],
     "Separator": [
-      "Partial",
-      "Native horizontal or vertical divider. Decorative accessibility behavior needs verification.",
+      "Native",
+      "Native horizontal or vertical divider.",
+      "Decorative accessibility behavior is not verified.",
       "installed_sdk.native_catalog"
     ],
     "TextCallout": [
-      "Partial",
-      "Plain title and description. Variant styling remains open.",
+      "Native",
+      "Title and description as native text.",
+      "Variant colours are not applied.",
       "installed_sdk.native_catalog"
     ],
     "Callout": [
-      "Partial",
-      "Plain title and description with optional visible binding. Variant styling and announcement roles remain open.",
+      "Native",
+      "Title and description with optional visible binding.",
+      "Variant colours are not applied. Announcement roles are not verified.",
       "installed_sdk.native_catalog"
     ],
     "CodeBlock": [
-      "Partial",
-      "Selectable, read-only monospaced literal text with the language as help. Syntax highlighting remains open.",
+      "Native",
+      "Selectable, read-only monospaced literal text with the language as help.",
+      "No syntax highlighting.",
       "installed_sdk.native_catalog"
     ],
     "Tag": [
-      "Partial",
-      "Plain tag text. Icon, size and variant styling remain open.",
+      "Native",
+      "Tag text rendered natively.",
+      "Icon, size and variant styling are not applied.",
       "installed_sdk.native_catalog"
     ],
     "TagBlock": [
-      "Partial",
-      "Native text rendering of the tag list. Individual pill styling and sizes remain open.",
+      "Native",
+      "Native text rendering of the tag list.",
+      "Tags are not drawn as individual pills; sizes are not applied.",
       "installed_sdk.native_catalog"
     ],
     "Form": [
       "Partial",
-      "Native field and button layout with scoped submission and supported field validation. Error navigation and wider field coverage remain open.",
+      "Native field and button layout with scoped submission and validation of supported fields. Unsupported fields prevent submission.",
+      "No navigation to the first invalid field. Fields that are themselves partial, such as range date pickers, block submission.",
       "installed_sdk.native_catalog"
     ],
     "FormControl": [
-      "Partial",
-      "Native text label, input and hint. Toolkit label associations and announcement behavior remain open.",
+      "Native",
+      "Native text label, input and hint.",
+      "Toolkit label association and announcements are not verified.",
       "installed_sdk.native_catalog"
     ],
     "Buttons": [
-      "Partial",
-      "Native button group in row or column direction. Group accessibility needs verification.",
+      "Native",
+      "Native button group in row or column direction.",
+      "Group accessibility is not verified.",
       "installed_sdk.native_catalog"
     ],
     "Button": [
-      "Partial",
-      "Native button dispatches the configured action. Variant, destructive styling and sizing remain open.",
+      "Native",
+      "Native button that dispatches the configured action, disabled while streaming and during replay.",
+      "Variant, destructive styling and sizes are not applied.",
       "installed_sdk.offline_stream, installed_sdk.native_catalog"
     ],
     "Input": [
-      "Partial",
+      "Native",
       "Editable single-line text with hint and rules. Email, URL and numeric entry add format rules. Password entry uses a natively masked control; as upstream, its value joins form state on submit, while the text-edit observer, focused-input lookup, text_input() and replay exclude it. Changing the type replaces the control.",
+      "",
       "password_inputs_are_masked_validated_and_submitted_as_upstream, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "TextArea": [
-      "Partial",
-      "Native multiline input, hint, bounded rows, rules and text state. IME and screen-reader behavior remain unverified.",
+      "Native",
+      "Native multiline input with hint, bounded rows, rules and text state.",
+      "IME and screen-reader behavior are not verified.",
       "installed_sdk.native_catalog"
     ],
     "Select": [
-      "Partial",
-      "Native wxChoice uses option values for identity, including when labels repeat or options reorder. Styling and other toolkits remain unverified.",
+      "Native",
+      "Native wxChoice using option values for identity, including when labels repeat or options reorder.",
+      "Styling is native only; toolkits other than wxGTK are not verified.",
       "choice_keys_and_values_survive_reordering, installed_sdk.native_catalog"
     ],
     "SelectItem": [
       "Data mapping",
-      "Select consumes the canonical value and label. Repeated values are diagnosed and the first is retained.",
+      "Select consumes the canonical value and label.",
+      "Repeated values are diagnosed and the first is kept.",
       "choice_keys_and_values_survive_reordering, installed_sdk.native_catalog"
     ],
     "RadioGroup": [
-      "Partial",
-      "Native wxRadioBox, defaults, rules, and string state. An option-set change recreates the radio group while retaining the valid value.",
+      "Native",
+      "Native wxRadioBox with defaults, rules and string state. An option-set change recreates the group while keeping a valid value.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "RadioItem": [
       "Data mapping",
       "RadioGroup consumes the value, label and description.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "CheckBoxGroup": [
-      "Partial",
-      "Native checkbox group, defaults and typed boolean-map state. Group accessibility needs verification.",
+      "Native",
+      "Native checkbox group with defaults and typed boolean-map state.",
+      "Group accessibility is not verified.",
       "installed_sdk.native_catalog"
     ],
     "CheckBoxItem": [
       "Data mapping",
-      "Checkbox identity and state use name and defaultChecked. Label is native, with the description as help.",
+      "Checkbox identity and state use name and defaultChecked. The label is native, with the description as help.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "SwitchGroup": [
-      "Partial",
-      "Native checkboxes expose switch state as a boolean map. Dedicated switch appearance and layout variants remain open.",
+      "Native",
+      "Native checkboxes exposing switch state as a boolean map.",
+      "Drawn as checkboxes rather than toggle switches; layout variants are not applied.",
       "installed_sdk.native_catalog"
     ],
     "SwitchItem": [
       "Data mapping",
-      "SwitchGroup consumes name, label, description and defaultChecked, using checkbox visuals.",
+      "SwitchGroup consumes name, label, description and defaultChecked.",
+      "Drawn with checkbox visuals.",
       "installed_sdk.native_catalog"
     ],
     "Chips": [
-      "Partial",
-      "Single selection uses a native radio group, multiple selection uses native checkboxes. Value, defaults, rules and disabled items are supported. Chip styling and icons remain open.",
+      "Native",
+      "Single selection uses a native radio group, multiple selection native checkboxes, with value, defaults, rules and disabled items.",
+      "Not drawn as chips; chip icons are not shown.",
       "installed_sdk.native_catalog"
     ],
     "ChipItem": [
       "Data mapping",
-      "Chips consumes value, label and disabled. Icon remains unsupported.",
+      "Chips consumes value, label and disabled.",
+      "The icon is not shown.",
       "installed_sdk.native_catalog"
     ],
     "OptionCards": [
-      "Partial",
-      "Native radio or checkbox controls expose single or multiple selection, defaults, rules and disabled items. Card appearance and leading media remain open.",
+      "Native",
+      "Native radio or checkbox controls with single or multiple selection, defaults, rules and disabled items.",
+      "Not drawn as cards; leading media is not shown.",
       "installed_sdk.native_catalog"
     ],
     "OptionCard": [
       "Data mapping",
-      "OptionCards consumes value, title, subtitle and disabled. Leading image or icon remains unsupported.",
+      "OptionCards consumes value, title, subtitle and disabled.",
+      "The leading image or icon is not shown.",
       "installed_sdk.native_catalog"
     ],
     "DatePicker": [
       "Partial",
-      "Native nullable single-date control uses YYYY-MM-DD values. Range mode and date-time values remain open.",
+      "Native nullable single-date control with YYYY-MM-DD values.",
+      "Range mode and date-time values are not supported.",
       "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog"
     ],
     "Slider": [
       "Partial",
-      "Native single-thumb control with finite bounds, increments and a one-item numeric list. Range mode and very large tick sets remain open.",
+      "Native single-thumb control with finite bounds, increments and a one-item numeric list.",
+      "Range mode (two thumbs) is not supported. Very large tick sets are not drawn.",
       "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog"
     ],
     "Tabs": [
-      "Partial",
-      "Native wxNotebook retains the selected page on compatible edits. Overflow and screen-reader behavior need verification.",
+      "Native",
+      "Native wxNotebook that keeps the selected page across compatible edits.",
+      "Overflow and screen-reader behavior are not verified.",
       "duplicate_tabs_and_wide_tables_have_bounded_projection, installed_sdk.native_catalog"
     ],
     "TabItem": [
       "Data mapping",
-      "Tabs uses value for page identity and trigger for label, with nested content on the page.",
+      "Tabs uses value for page identity and trigger for the label, with nested content on the page.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Accordion": [
-      "Partial",
-      "Native collapsible sections preserve expansion across compatible edits. Cross-platform keyboard and accessibility behavior remain unverified.",
+      "Native",
+      "Native collapsible sections that keep expansion across compatible edits.",
+      "Keyboard and accessibility behavior on other platforms are not verified.",
       "installed_sdk.native_catalog"
     ],
     "AccordionItem": [
       "Data mapping",
       "Accordion uses value for identity and trigger for pane text, with nested native content.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Steps": [
-      "Partial",
-      "Native vertical flow of step labels and details. Step styling remains open.",
+      "Native",
+      "Native vertical flow of step titles and details.",
+      "Step markers and styling are not drawn.",
       "installed_sdk.native_catalog"
     ],
     "StepsItem": [
       "Data mapping",
-      "Steps consumes title and details and renders text.",
+      "Steps consumes title and details as text.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Table": [
       "Partial",
-      "Native read-only data view with bounded rows and columns. Action cells, editing, virtualization and richer cell semantics remain open.",
+      "Native read-only data view with bounded rows and columns.",
+      "Action-typed columns are not supported. No virtualization or rich cell semantics.",
       "duplicate_tabs_and_wide_tables_have_bounded_projection, installed_sdk.native_catalog"
     ],
     "Col": [
       "Data mapping",
-      "Table consumes label and scalar data. Action-typed cells remain unsupported.",
+      "Table consumes the label and scalar data.",
+      "Action-typed cells are not supported.",
       "installed_sdk.native_catalog"
     ],
     "BarChart": [
-      "Partial",
-      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values. Chart interaction remains open.",
+      "Native",
+      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values.",
+      "No hover tooltips or chart interaction.",
       "bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog"
     ],
     "LineChart": [
-      "Partial",
-      "Native-drawn linear and step series with gaps, axes, legend and tabular values. Natural curves and chart interaction remain open.",
+      "Native",
+      "Native-drawn linear and step series with gaps, axes, legend and tabular values.",
+      "Natural curves are drawn as straight segments. No chart interaction.",
       "installed_sdk.native_catalog"
     ],
     "Series": [
       "Data mapping",
-      "BarChart, HorizontalBarChart, LineChart, AreaChart and RadarChart consume category and finite values, preserving missing samples.",
+      "BarChart, HorizontalBarChart, LineChart, AreaChart and RadarChart consume the category and finite values, keeping missing samples.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "AreaChart": [
-      "Partial",
-      "Native-drawn linear and step areas with a zero baseline, signed values, gaps, legend and tabular values. Natural curves and chart interaction remain open.",
+      "Native",
+      "Native-drawn linear and step areas with a zero baseline, signed values, gaps, legend and tabular values.",
+      "Natural curves are drawn as straight segments. No chart interaction.",
       "area_and_step_chart_projection_preserves_gaps, installed_sdk.native_catalog"
     ],
     "HorizontalBarChart": [
-      "Partial",
-      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Wide category lists and chart interaction remain open.",
+      "Native",
+      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values.",
+      "Very wide category lists are not abbreviated. No chart interaction.",
       "bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog"
     ],
     "PieChart": [
-      "Partial",
-      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Negative samples remain in the grid with a diagnostic; interaction remains open. Legacy Slice labels fail pinned validation, as upstream.",
+      "Native",
+      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream.",
+      "Negative samples stay in the grid with a diagnostic. No chart interaction.",
       "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
     ],
     "RadialChart": [
-      "Partial",
-      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Negative samples remain in the grid with a diagnostic; interaction remains open. Legacy Slice labels fail pinned validation, as upstream.",
+      "Native",
+      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Legacy Slice labels fail pinned validation, as upstream.",
+      "Negative samples stay in the grid with a diagnostic. No chart interaction.",
       "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
     ],
     "ScatterChart": [
-      "Partial",
-      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing, and raw coordinate grid. Interaction remains open.",
+      "Native",
+      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing and raw coordinate grid.",
+      "No chart interaction.",
       "scatter_radar_and_single_stack_projection, core.point_layout, installed_sdk.native_catalog"
     ],
     "ScatterSeries": [
       "Data mapping",
-      "ScatterChart consumes name and complete points, preserving dataset identity and limits.",
+      "ScatterChart consumes the name and complete points, keeping dataset identity and limits.",
+      "",
       "scatter_radar_and_single_stack_projection, core.point_layout, installed_sdk.native_catalog"
     ],
     "Point": [
       "Data mapping",
       "ScatterChart consumes finite X and Y and optional finite Z. Nonpositive or absent Z uses a base marker.",
+      "",
       "scatter_radar_and_single_stack_projection, core.point_layout, installed_sdk.native_catalog"
     ],
     "RadarChart": [
-      "Partial",
-      "Native radar outlines and dots with a shared signed scale, labelled axes, missing-value gaps and raw values grid. Filled areas and interaction remain open.",
+      "Native",
+      "Native radar outlines and dots with a shared signed scale, labelled axes, missing-value gaps and raw values grid.",
+      "Areas are outlined rather than filled. No chart interaction.",
       "scatter_radar_and_single_stack_projection, core.point_layout, installed_sdk.native_catalog"
     ],
     "SingleStackedBarChart": [
-      "Partial",
-      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Negative values are diagnosed and retained in the grid; interaction remains open. Legacy Slice labels fail pinned validation, as upstream.",
+      "Native",
+      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream.",
+      "Negative values are diagnosed and kept in the grid. No chart interaction.",
       "scatter_radar_and_single_stack_projection, core.polar_layout, installed_sdk.native_catalog"
     ],
     "MarkDownRenderer": [
       "Partial",
-      "Selectable read-only wxRichTextCtrl with headings, basic emphasis, inline and fenced code, bullets, quotes, inert links and literal HTML and image syntax. Bounded source and formatting; nested Markdown, tables and clickable links remain open.",
+      "Selectable read-only wxRichTextCtrl with headings, emphasis, inline and fenced code, bullets, quotes, inert links and literal HTML and image syntax, with bounded source and formatting.",
+      "Nested Markdown, tables and clickable links are not supported.",
       "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog"
     ],
     "Image": [
-      "Partial",
-      "Native bitmap from an exact host-approved source with aspect ratio, alt text and unavailable fallback. Network and file loading are host-controlled; sizing parity remains open.",
+      "Native",
+      "Native bitmap from an exact host-approved source with aspect ratio, alt text and an unavailable fallback. Network and file loading are host-controlled.",
+      "Sizing does not exactly match upstream.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageBlock": [
-      "Partial",
-      "Native bounded bitmap with visible alt text and unavailable fallback. Loading animation and sizing parity remain open.",
+      "Native",
+      "Native bounded bitmap with visible alt text and an unavailable fallback.",
+      "No loading animation; sizing does not exactly match upstream.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageGallery": [
       "Partial",
-      "Bounded two-column native bitmap and alt/detail layout with in-place slot updates and unavailable fallbacks. Modal preview and responsive layout remain open.",
+      "Bounded two-column native bitmap and alt/detail layout with in-place slot updates and unavailable fallbacks.",
+      "No modal preview on click. Columns do not reflow responsively.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "Icon": [
       "Partial",
-      "Curated native wxArtProvider name and topical category mapping with readable unknown-icon fallback. The full upstream icon set remains open.",
+      "Curated native wxArtProvider mapping by name and topical category, with a readable fallback for unknown icons.",
+      "Only a curated subset of the Lucide icon set maps to native art.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "IconButton": [
-      "Partial",
-      "Native labelled bitmap button, size mapping and typed action with streaming and replay disablement. Icon-only shape and variant styling remain open.",
+      "Native",
+      "Native labelled bitmap button with size mapping and a typed action, disabled while streaming and during replay.",
+      "Not drawn icon-only; variant styling is not applied.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "IconText": [
-      "Partial",
-      "Native icon with readable fallback, heading, subtitle, weight and horizontal or vertical layout. Badge variants and full icon catalog remain open.",
+      "Native",
+      "Native icon with readable fallback, heading, subtitle, weight and horizontal or vertical layout.",
+      "Badge variants are not drawn; icons are limited to Icon's curated set.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageText": [
-      "Partial",
-      "Native bounded thumbnail with title, subtitle, weight, layout and visible alt fallback. Avatar styling remains open.",
+      "Native",
+      "Native bounded thumbnail with title, subtitle, weight, layout and visible alt fallback.",
+      "Avatar styling is not applied.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageTextLarge": [
-      "Partial",
-      "Native bounded banner bitmap with bold title, subtitle and alt fallback. Full-width responsive image styling remains open.",
+      "Native",
+      "Native bounded banner bitmap with bold title, subtitle and alt fallback.",
+      "The image is not full width or responsive.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "EntityList": [
-      "Partial",
-      "Native key/value rows with right alignment, numeric monospaced font, compact size and optional header/footer in default size. Wrapping and inline Markdown remain open.",
+      "Native",
+      "Native key/value rows with right alignment, monospaced numbers, compact size and optional header and footer in default size.",
+      "Long values do not wrap; inline Markdown is not rendered.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "ListBlock": [
-      "Partial",
-      "Native numbered or approved-thumbnail rows with compact size and keyed item reconciliation. Responsive list styling remains open.",
+      "Native",
+      "Native numbered or approved-thumbnail rows with compact size and keyed item reconciliation.",
+      "Responsive list styling is not applied.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "ListItem": [
-      "Partial",
-      "Native title, subtitle, optional thumbnail fallback and labelled action button in a ListBlock. Actions use the page scope and are disabled during replay. Whole-row click and action icon styling remain open.",
+      "Native",
+      "Native title, subtitle, optional thumbnail fallback and labelled action button in a ListBlock. Actions use the page scope and are disabled during replay.",
+      "The whole row is not clickable; the action icon is not drawn.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "MetricIndicatorInline": [
-      "Partial",
-      "Native bold value, inline subtext and signed trend with arrow and theme-aware colour. Exact typography and assistive announcements remain open.",
+      "Native",
+      "Native bold value, inline subtext and signed trend with arrow and theme-aware colour.",
+      "Typography does not exactly match upstream. Announcements are not verified.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "MetricIndicatorWithStrikethrough": [
-      "Partial",
-      "Native value, struck-through previous value, subtext and signed trend with arrow and theme-aware colour. Exact typography and assistive announcements remain open.",
+      "Native",
+      "Native value, struck-through previous value, subtext and signed trend with arrow and theme-aware colour.",
+      "Typography does not exactly match upstream. Announcements are not verified.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "SnippetCardBlock": [
-      "Partial",
-      "Native bounded responsive two-column grid with configurable gap, keyed cards and shared action. Exact responsive styling and surface activation remain open.",
+      "Native",
+      "Native bounded responsive two-column grid with configurable gap, keyed cards and shared action.",
+      "Card surfaces are not clickable; grid styling does not exactly match upstream.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "SnippetCardItem": [
-      "Partial",
-      "Native bordered row card with rendered IconText/ImageText and optional Text/BoldText, stable explicit ID, labelled action and typed item context. Tooltip and exact layout styling remain open.",
+      "Native",
+      "Native bordered row card with rendered IconText or ImageText and optional Text or BoldText, stable explicit ID, labelled action and typed item context.",
+      "No tooltip; layout styling does not exactly match upstream.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "OverviewCardBlock": [
-      "Partial",
-      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards. Exact carousel and grid styling remain open.",
+      "Native",
+      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards.",
+      "Carousel and grid styling do not exactly match upstream.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "OverviewCardItem": [
-      "Partial",
-      "Native bordered column card with rendered media/text heading and optional metric, stable explicit ID and current shared-action context. Tooltip and surface activation remain open.",
+      "Native",
+      "Native bordered column card with rendered media or text heading and optional metric, stable explicit ID and current shared-action context.",
+      "No tooltip; the card surface is not clickable.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "ContextCardBlock": [
-      "Partial",
-      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height; exact carousel and grid styling remain open.",
+      "Native",
+      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height.",
+      "Carousel and grid styling do not exactly match upstream.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "ContextCardItem": [
-      "Partial",
-      "Native bordered card with plain or Tag title, bold inline Markdown body, theme-aware gray tint and stable explicit ID. A host-approved background image renders as a bounded banner above the text and replaces the tint. Full-bleed image overlay, tag pill styling and surface activation remain open.",
+      "Native",
+      "Native bordered card with plain or Tag title, bold inline Markdown body, theme-aware gray tint and stable explicit ID. A host-approved background image renders as a bounded banner above the text and replaces the tint.",
+      "The image is a banner rather than a full-bleed overlay; tags are not pills; the surface is not clickable.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "CompositeCardBlock": [
-      "Partial",
-      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height; exact carousel and grid styling remain open.",
+      "Native",
+      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height.",
+      "Carousel and grid styling do not exactly match upstream.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "CompositeCardItem": [
-      "Partial",
-      "Native bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context. Compact body sizing and surface activation remain open.",
+      "Native",
+      "Native bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context.",
+      "Body sizing is not compacted; the surface is not clickable.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "VisualCardBlock": [
-      "Partial",
-      "Native bounded two-column grid or horizontally scrollable track, responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height; exact carousel and grid styling remain open.",
+      "Native",
+      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height.",
+      "Carousel and grid styling do not exactly match upstream.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "VisualCardItem": [
-      "Partial",
-      "Native bordered card with a host-approved background image as a bounded banner, Tag and BoldText body, stable explicit ID and shared-action context. Full-bleed photo overlay, tag pill styling and surface activation remain open.",
+      "Native",
+      "Native bordered card with a host-approved background image as a bounded banner, Tag and BoldText body, stable explicit ID and shared-action context.",
+      "The photo is a banner rather than a full-bleed overlay; tags are not pills; the surface is not clickable.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "Slice": [
       "Data mapping",
       "Renders nothing, matching the upstream null component, and records a diagnostic. The pinned validator rejects Slice elements as PieChart, RadialChart or SingleStackedBarChart labels, so the legacy slice fallback receives no slices.",
+      "",
       "slices_render_nothing_and_validation_rejects_them_as_chart_labels"
     ],
     "Carousel": [
-      "Partial",
-      "Native horizontally scrollable track of 280-pixel bordered slides, one per inner children list, keyed by position like upstream, with nested native content. The sunk variant tints slides. Previous and Next buttons page one slide at a time from the first slide in view, are disabled at either end, keep keyboard focus on a usable button and leave the scroll position in place as slides stream in. Edge fade masks, overlay button placement, scroll snapping and hidden scrollbar styling remain open.",
+      "Native",
+      "Native horizontally scrollable track of 280-pixel bordered slides, one per inner children list, keyed by position like upstream, with nested native content. The sunk variant tints slides. Previous and Next buttons page one slide at a time from the first slide in view, are disabled at either end, keep keyboard focus on a usable button and leave the scroll position in place as slides stream in.",
+      "No edge fade masks, overlay button placement, scroll snapping or hidden scrollbar.",
       "carousel_projects_positional_slides_with_nested_content, installed_sdk.native_catalog"
     ],
     "Modal": [
-      "Partial",
-      "Native modeless dialog owned by a hidden placeholder, shown while the open value (a $binding, the form's open field, or the literal) is true, at the upstream sm, md or lg width capped at 90% of the display. Content is projected only while open, as upstream unmounts it. Close, Escape and the window close button write false back through the binding or the open field, the page behind the dialog is disabled while it is shown, focus moves into the dialog and returns to the control that opened it. Editing an open modal keeps its dialog and content. Upstream backdrop styling, the header X button and click-outside dismissal are not reproduced.",
+      "Native",
+      "Native modeless dialog owned by a hidden placeholder, shown while the open value (a $binding, the form's open field or the literal) is true, at the upstream sm, md or lg width capped at 90% of the display. Content is projected only while open, as upstream unmounts it. Close, Escape and the window close button write false back; the page behind is disabled while it is shown; focus moves in and returns to the control that opened it. Editing an open modal keeps its dialog and content.",
+      "No styled backdrop, header X button or click-outside dismissal; Close, Escape and the window close button cover dismissal.",
       "modal_follows_its_binding_and_closing_writes_false, installed_sdk.native_catalog"
     ],
     "EditableTable": [
-      "Partial",
-      "Native editable data view with typed cell editors: text, url and number text editors (numbers parse like parseFloat, or 0), ISO date entry that reverts invalid dates, and a choice editor showing select labels while storing values. Headers, widths and positional row values follow upstream; the saved form field replaces streamed data. Edits stay local, survive streamed rows and are counted in a changes bar with Reset and Save Changes; saving writes the whole table as the named form field and sends Save Changes with that form, as upstream. Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent ISO timestamp, there is no calendar popup, and keyboard cell navigation follows the native data view.",
+      "Native",
+      "Native editable data view with typed cell editors: text, url and number editors (numbers parse like parseFloat, or 0), ISO date entry that reverts invalid dates, and a choice editor showing select labels while storing values. Edits stay local, survive streamed rows and are counted in a changes bar with Reset and Save Changes; saving writes the whole table as the named form field and sends Save Changes with that form, as upstream.",
+      "Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent ISO timestamp. No calendar popup. Keyboard cell navigation follows the native data view.",
       "editable_table_projects_typed_columns_and_saves_the_whole_table, installed_sdk.native_catalog"
     ]
   },
