@@ -1,4 +1,5 @@
 #include "responses_provider.hpp"
+#include "system_prompt.hpp"
 
 #include <curl/curl.h>
 #include <json-c/json.h>
@@ -19,27 +20,18 @@ namespace {
 constexpr std::size_t max_wire_bytes = 2 * 1024 * 1024;
 constexpr std::size_t max_event_bytes = 512 * 1024;
 constexpr std::size_t max_source_bytes = 256 * 1024;
-constexpr int max_output_tokens = 3072;
+constexpr int max_output_tokens = 8192;
 
-constexpr auto instructions = R"(Generate one native OpenUI Lang program for the user's request.
-Output only source, no Markdown fences, prose, HTML, JSON wrapper, scripts, URLs or tool calls.
-Put the root assignment first. Use named declarations and forward references. Put each declaration on its own line.
-Use these positional signatures. Arguments in brackets after a comma are optional unless they are list literals:
-Stack(children [, "row" or "column"]), Card(children), InlineHeader(heading [, description]),
-TextContent(text), Tag(text), Callout(variant, title, description),
-Form(name, buttons, fields), FormControl(label, input [, hint]),
-Input(name, placeholder, "text" [, {required: true}]), TextArea(name, placeholder, rows),
-Buttons([button]), Button(label, @ToAssistant(message)), Tabs([page]), TabItem(value, title, children),
-Table([column]), Col(title, values, "string" or "number"),
-BarChart(labels, series, "grouped"), LineChart(labels, series, "linear"), Series(name, numbers).
-Name each field uniquely in its form. Use double-quoted strings with escaping.
-Example:
-root = Stack([heading, report])
-heading = InlineHeader("Report", "Enter a name to continue.")
-report = Form("report", Buttons([submit]), [FormControl("Name", nameField)])
-nameField = Input("name", "Enter name", "text", {required: true})
-submit = Button("Submit", @ToAssistant("Report submitted"))
-Keep the program small and use only widgets relevant to the request.)";
+// Appended to the upstream system prompt: what the Workbench's native preview can serve.
+constexpr std::string_view native_preview_notes = R"(
+## Native desktop preview
+
+Your program streams into a native desktop preview in the OpenUI WX Workbench.
+- No data tools are connected. Write data inline as literals; do not use Query, Mutation or @Run.
+- No image sources are approved. Do not use Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge or VisualCardBlock, and leave bgImageSrc out. Use Icon, IconText and Tag for visual accents.
+- Button actions stay inside the preview.
+- Keep the program under about 120 statements so it completes within the output limit.
+)";
 
 struct CurlLibrary {
     const CURLcode status = curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -57,6 +49,7 @@ std::optional<std::string_view> string_field(json_object* value, const char* nam
 }
 
 std::string request_body(const std::string& model, const std::string& prompt) {
+    static const std::string instructions = std::string(upstream_system_prompt) + std::string(native_preview_notes);
     const Json body(json_object_new_object(), json_object_put);
     if (!body) return {};
     const auto add = [&body](const char* key, json_object* value) {
@@ -66,7 +59,7 @@ std::string request_body(const std::string& model, const std::string& prompt) {
         return false;
     };
     if (!add("model", json_object_new_string(model.c_str()))
-        || !add("instructions", json_object_new_string(instructions))
+        || !add("instructions", json_object_new_string_len(instructions.data(), static_cast<int>(instructions.size())))
         || !add("input", json_object_new_string_len(prompt.data(), static_cast<int>(prompt.size())))
         || !add("store", json_object_new_boolean(false))
         || !add("stream", json_object_new_boolean(true))

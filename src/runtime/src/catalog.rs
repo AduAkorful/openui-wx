@@ -1501,6 +1501,25 @@ closed = Modal("Hidden", false, [TextContent("Never")])
     }
 
     #[test]
+    fn workbench_prompt_examples_render_without_diagnostics() {
+        // The Workbench sends the pinned upstream system prompt; everything it teaches by example
+        // must project natively.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/workbench/fixtures/upstream-system-prompt.txt");
+        let prompt = std::fs::read_to_string(path).unwrap();
+        let examples = &prompt[prompt.find("## Examples").unwrap()..prompt.find("## Important Rules").unwrap()];
+        let programs: Vec<_> = examples.split("\nExample ").skip(1)
+            .map(|example| example.split_once(":\n\n").unwrap().1.trim())
+            .collect();
+        assert_eq!(programs.len(), 6);
+        for program in programs {
+            let mut page = Session::new().unwrap();
+            page.ingest(program, 1).unwrap();
+            assert!(page.snapshot.diagnostics.is_empty(), "{:?} in\n{program}", page.snapshot.diagnostics);
+            assert!(page.snapshot.nodes.len() >= 3, "{program}");
+        }
+    }
+
+    #[test]
     fn stack_and_card_project_upstream_flex_parameters() {
         let mut page = Session::new().unwrap();
         page.ingest(r#"root = Stack([plain, card, sunk, row, wrapped])

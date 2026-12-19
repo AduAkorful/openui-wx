@@ -15,6 +15,12 @@ npm ci --prefix tools/reference --ignore-scripts
 node tools/reference/export-schema.mjs | cmp - schemas/standard.json
 ```
 
+The Workbench's live client sends the system prompt that the same pinned library generates through `generateSystemPrompt` with `openuiPromptOptions`. It covers all 82 components and includes six upstream examples. The generated text is stored unchanged in [upstream-system-prompt.txt](../apps/workbench/fixtures/upstream-system-prompt.txt), with its digest in the lock file. To reproduce it:
+
+```sh
+node tools/reference/export-prompt.mjs | cmp - apps/workbench/fixtures/upstream-system-prompt.txt
+```
+
 The npm dependencies are development tools. The C++ stream and wxWidgets tests require no Node runtime.
 
 The M1 renderer uses the pinned Rust adapter dependency in [Cargo.lock](../src/runtime/Cargo.lock). Its crate checksum and upstream revision appear in the project lock. TypeScript remains a reference and schema tool. [Runtime decision](adr/0001-runtime-candidate.md)

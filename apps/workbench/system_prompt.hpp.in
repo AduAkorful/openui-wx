@@ -1,0 +1,13 @@
+#pragma once
+
+#include <string_view>
+
+namespace openui::workbench {
+
+// Generated at configure time from fixtures/upstream-system-prompt.txt, the system prompt the
+// pinned @openuidev/react-ui library produces. A byte array avoids string-literal length limits.
+inline constexpr char upstream_system_prompt_bytes[] = {@SYSTEM_PROMPT_BYTES@};
+inline constexpr std::string_view upstream_system_prompt{upstream_system_prompt_bytes,
+                                                         sizeof upstream_system_prompt_bytes};
+
+} // namespace openui::workbench

@@ -18,7 +18,9 @@
     "integrity": "sha512-kr2O3/9m3RrPvtnNetTbRF0sjeBdQBEExNFXLp3SV5E/zU8Qf9RcP8nLOPtDDkH0cE6QlZY45JaasqTGHLfuXA==",
     "schemaPath": "schemas/standard.json",
     "schemaSha256": "e8f76ee52e5abecbbedf852c67765d00de4614f14840826d846f0be4fe186f42",
-    "componentSignatures": 82
+    "componentSignatures": 82,
+    "systemPromptPath": "apps/workbench/fixtures/upstream-system-prompt.txt",
+    "systemPromptSha256": "f61c80c2330f40f6d92bf41d5d6fd270b72aa2fac652131aa7f726306449494a"
   },
   "sourceFileSha256": {
     "LICENSE": "b6bdd2d3d161722fb3f3afc039114cfa9f3236f036e1c98e0853bc3a85f6cd9e",

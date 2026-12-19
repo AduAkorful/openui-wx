@@ -6,6 +6,9 @@ import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
+
+PROMPT = Path(__file__).with_name("fixtures") / "upstream-system-prompt.txt"
 
 
 class ResponsesHandler(http.server.BaseHTTPRequestHandler):
@@ -25,8 +28,9 @@ class ResponsesHandler(http.server.BaseHTTPRequestHandler):
                 assert self.headers["Authorization"] == f"Bearer {name}-key"
                 assert request["model"] == f"{name}-model"
             assert request["stream"] is True and request["store"] is False
-            assert request["max_output_tokens"] == 3072
-            assert "OpenUI Lang" in request["instructions"]
+            assert request["max_output_tokens"] == 8192
+            with open(PROMPT, encoding="utf-8") as upstream:
+                assert request["instructions"].startswith(upstream.read() + "\n## Native desktop preview\n")
             assert "tools" not in request
             self.server.requests.append(prompt)
             self.send_response(200)
