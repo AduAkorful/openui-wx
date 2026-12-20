@@ -490,7 +490,8 @@ impl Session {
     /// otherwise the request is reported as `unsupported-action`. A link carries no form data.
     fn follow_link(&mut self, index: usize, url: &str) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
-        if node.kind != MARKDOWN {
+        // MarkDownRenderer and TextContent both render Markdown links.
+        if node.kind != MARKDOWN && node.flags & MARKDOWN_LABEL == 0 {
             return Err(());
         }
         let origin = Origin {
@@ -697,6 +698,7 @@ impl Snapshot {
                     .collect();
                 node.text = tags.join(" · ");
                 node.data = tags.iter().map(|tag| vec![Cell::label(*tag)]).collect();
+                node.extent = tag_size(prop(element, "size"));
             }
             "Image" | "ImageBlock" | "ImageText" | "ImageTextLarge" | "Icon" | "IconText" => {
                 self.media(element, &mut node);
@@ -769,6 +771,16 @@ impl Snapshot {
             "Tag" => {
                 node.text = prop(element, "text").to_owned();
                 node.hint = callout_tone(prop(element, "variant")).to_owned();
+                node.extent = tag_size(prop(element, "size"));
+                let (name, category) = self.icon_props(element, &node.statement);
+                if !name.is_empty() || !category.is_empty() {
+                    // One row: the tag's text, then its icon's name and category.
+                    node.data = vec![vec![
+                        Cell::label(&node.text),
+                        Cell::label(name),
+                        Cell::label(category),
+                    ]];
+                }
             }
             "Text" | "BoldText" => {
                 let primary = if element.props.contains_key("value") {
@@ -1959,6 +1971,41 @@ mod tests {
             .unwrap();
         assert!(rejected(&session), "only links in the source open");
         assert!(session.follow_link(0, "https://example.com/guide").is_err());
+    }
+
+    #[test]
+    fn text_content_links_open_like_markdown_links() {
+        let mut session = Session::new().unwrap();
+        session.allowed_actions.insert("open_url".into());
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([body, plain])\n",
+                    "body = TextContent(\"See [the plan](https://example.com/plan).\")\n",
+                    "plain = Label(\"[Not a link](https://example.com/plan)\")\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let index = |statement: &str| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.statement == statement)
+                .unwrap()
+        };
+        let (body, plain) = (index("body"), index("plain"));
+        session
+            .follow_link(body, "https://example.com/plan")
+            .unwrap();
+        assert_eq!(session.events.len(), 1);
+        assert_eq!(session.events[0].url, "https://example.com/plan");
+        assert!(
+            session
+                .follow_link(plain, "https://example.com/plan")
+                .is_err()
+        );
     }
 
     #[test]

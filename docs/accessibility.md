@@ -11,6 +11,7 @@ Components with their own keyboard behavior:
 - **Carousel**: Previous and Next buttons page one slide at a time and are disabled at either end. Paging to an end moves focus to the other button.
 - **ImageGallery**: the preview dialog steps through the images with Left and Right, or its Previous and Next buttons, and Escape closes it.
 - **Slider** in range mode: one focusable control with two thumbs. Left, Right, Page Up, Page Down, Home and End move the active thumb, which a ring marks. Tab moves from the lower thumb to the upper one, then on to the next control; Shift+Tab goes back. The accessible name gives the label and both values.
+- **IconButton**: shows only its icon. Its name is its tooltip and its accessible name.
 - **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. Escape closes it.
 - **Tabs** and **Accordion**: the selected page survives reordering when its item still exists.
 

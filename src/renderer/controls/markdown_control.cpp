@@ -1,5 +1,6 @@
 #include "controls/markdown_control.hpp"
 #include "markdown/markdown.hpp"
+#include "platform/gtk_label_links.hpp"
 #include "theme/calm_theme.hpp"
 
 #include <wx/settings.h>
@@ -130,7 +131,21 @@ bool MarkdownControl::update(std::string source, const wxString& variant) {
     return true;
 }
 
-MarkdownLabel::MarkdownLabel(wxWindow* parent) : wxStaticText(parent, wxID_ANY, {}) {}
+MarkdownLabel::MarkdownLabel(wxWindow* parent) : wxStaticText(parent, wxID_ANY, {}) {
+#if defined(__linux__) && defined(__WXGTK3__)
+    links_ = std::make_unique<GtkLabelLinks>(GetHandle(), this, [](void* owner, const char* uri) {
+        auto* label = static_cast<MarkdownLabel*>(owner);
+        if (label->on_link_) label->on_link_(uri);
+    });
+#endif
+}
+
+#if !(defined(__linux__) && defined(__WXGTK3__))
+// Without GTK links the class stays incomplete; nothing is ever allocated.
+class GtkLabelLinks {};
+#endif
+
+MarkdownLabel::~MarkdownLabel() = default;
 
 bool MarkdownLabel::update(std::string source, const wxString& size, bool bold) {
     auto font = GetParent()->GetFont();
@@ -148,9 +163,15 @@ bool MarkdownLabel::update(std::string source, const wxString& size, bool bold) 
 
 void MarkdownLabel::render(std::string_view source) {
     const auto document = parse_markdown(source);
+#if defined(__linux__) && defined(__WXGTK3__)
+    const bool native_links = links_ && links_->ready();
+#else
+    const bool native_links = false;
+#endif
     wxString plain;
     wxString markup;
     bool styled = false;
+    bool linked = false;
     for (std::size_t i = 0; i < document.size(); ++i) {
         if (i) {
             plain += '\n';
@@ -159,11 +180,18 @@ void MarkdownLabel::render(std::string_view source) {
         const auto& line = document[i];
         if (line.heading) markup += "<big>";
         for (const auto& span : line.spans) {
-            // A label cannot hold a clickable link, so the address stays visible.
-            const auto text = span.format & md_link ? utf8(span.text) + " (" + utf8(span.link) + ")" : utf8(span.text);
+            const bool link = (span.format & md_link) != 0;
+            // Without native links the address stays visible after the link text.
+            const auto text = link && !native_links ? utf8(span.text) + " (" + utf8(span.link) + ")" : utf8(span.text);
             plain += text;
             const auto format = span.format | line_format(line);
             styled |= (format & ~md_link) != md_plain;
+            linked |= link && native_links;
+            if (link && native_links) {
+                auto href = escape_markup(utf8(span.link));
+                href.Replace("\"", "&quot;");
+                markup += "<a href=\"" + href + "\">";
+            }
             if (format & md_bold) markup += "<b>";
             if (format & md_italic) markup += "<i>";
             if (format & md_code) markup += "<tt>";
@@ -171,12 +199,22 @@ void MarkdownLabel::render(std::string_view source) {
             if (format & md_code) markup += "</tt>";
             if (format & md_italic) markup += "</i>";
             if (format & md_bold) markup += "</b>";
+            if (link && native_links) markup += "</a>";
         }
         if (line.heading) markup += "</big>";
     }
     // wxGTK's GetLabelText strips a decoded literal ampersand as a mnemonic.
     // Keep the semantic plain value for hosts and native label queries.
     plain_ = plain;
+#if defined(__linux__) && defined(__WXGTK3__)
+    if (linked) {
+        // wxWidgets' markup has no links, so the label takes this markup from GTK directly.
+        wxStaticText::SetLabelText(plain_);
+        links_->set_markup(markup);
+        InvalidateBestSize();
+        return;
+    }
+#endif
 #if wxUSE_MARKUP
     if (styled && SetLabelMarkup(markup)) return;
 #endif

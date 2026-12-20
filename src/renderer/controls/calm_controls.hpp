@@ -49,7 +49,10 @@ private:
 class TagStrip final : public wxPanel {
 public:
     explicit TagStrip(wxWindow* parent);
-    bool update(const std::vector<wxString>& tags, const wxString& tone, const wxString& text);
+    // `size` is 0 for sm, 1 for md and 2 for lg. A Tag's `icon` and `category` name its
+    // leading icon, drawn in the tone's text colour; TagBlock tags have none.
+    bool update(const std::vector<wxString>& tags, const wxString& tone, const wxString& text, int size = 1,
+                const wxString& icon = {}, const wxString& category = {});
     wxString GetLabel() const override { return text_; }
     // Read-only text, like the native labels it replaces: Tab passes it by.
     bool AcceptsFocus() const override { return false; }
@@ -66,6 +69,9 @@ private:
     std::vector<wxString> tags_;
     wxString tone_;
     wxString text_;
+    int size_ = 1;
+    wxString icon_;
+    wxString category_;
 };
 
 } // namespace openui::wx::detail

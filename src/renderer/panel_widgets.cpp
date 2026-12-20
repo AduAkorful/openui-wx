@@ -71,8 +71,13 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     }
     case NodeKind::label: {
         const auto component = detail::copy(node.component);
-        if (node.flags & detail::markdown_label) widget.window = new detail::MarkdownLabel(parent);
-        else if (component == "Callout" || component == "TextCallout") {
+        if (node.flags & detail::markdown_label) {
+            auto* label = new detail::MarkdownLabel(parent);
+            label->set_on_link([this, key, label, lifetime](const std::string& url) {
+                if (!lifetime.expired() && is_current(key, label)) follow_link(key, url);
+            });
+            widget.window = label;
+        } else if (component == "Callout" || component == "TextCallout") {
             widget.window = new detail::TextBlock(parent, detail::BlockKind::callout);
         } else if (component == "StepsItem") {
             widget.window = new detail::TextBlock(parent, detail::BlockKind::step);
@@ -136,7 +141,17 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     case NodeKind::button: {
-        auto* button = new wxButton(parent, wxID_ANY, {});
+        // wxGTK gives a button without a label its image only when it is created with one,
+        // so an IconButton starts with a clear bitmap until its icon is resolved.
+        wxButton* button = nullptr;
+        if (node.flags & detail::icon_button) {
+            wxImage clear(16, 16);
+            clear.InitAlpha();
+            std::fill_n(clear.GetAlpha(), 16 * 16, 0);
+            button = new wxBitmapButton(parent, wxID_ANY, wxBitmap(clear));
+        } else {
+            button = new wxButton(parent, wxID_ANY, {});
+        }
         button->Bind(wxEVT_BUTTON, [this, key, button, lifetime](wxCommandEvent&) {
             if (!lifetime.expired() && is_current(key, button) && button->IsEnabled()) click(key);
         });

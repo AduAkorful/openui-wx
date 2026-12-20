@@ -208,7 +208,18 @@ pub(super) fn button_style(element: &Element) -> i32 {
         "large" => 3,
         _ => 0,
     };
-    variant | destructive << 2 | size << 3
+    // IconButton's shape; Button has none.
+    let circle = i32::from(prop(element, "shape") == "circle");
+    variant | destructive << 2 | size << 3 | circle << 5
+}
+
+/// Tag and TagBlock sizes: 0 for sm, 1 for md, the default, and 2 for lg.
+pub(super) fn tag_size(size: &str) -> i32 {
+    match size {
+        "sm" => 0,
+        "lg" => 2,
+        _ => 1,
+    }
 }
 
 pub(super) fn icon_size(size: &str) -> i32 {

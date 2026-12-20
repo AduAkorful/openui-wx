@@ -20,9 +20,9 @@
     ],
     "TextContent": [
       "Native",
-      "Native static text with relative body sizes and weights for every size value. Markdown renders through native label markup: headings, bold, italic and inline code spans, bullets and quotes, with plain text where markup is unavailable.",
-      "Links show as their text followed by the URL and are not clickable. Tables and nested lists are not formatted.",
-      "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog, installed_sdk.offline_stream"
+      "Native static text with relative body sizes and weights for every size value. Markdown renders through native label markup: headings, bold, italic and inline code spans, bullets and quotes, with plain text where markup is unavailable. On GTK, http and https links are the label's own native links, opened as an `open_url` action when the host allows it.",
+      "Without native label links, a link shows as its text followed by the URL. Tables and nested lists are not formatted.",
+      "markdown_projects_source_and_bounds_unicode, text_content_links_open_like_markdown_links, core.markdown, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "Text": [
       "Native",
@@ -74,14 +74,14 @@
     ],
     "Tag": [
       "Native",
-      "A pill tinted for the variant, holding native text.",
-      "Icon and size are not applied.",
+      "A pill tinted for the variant, holding native text, with an optional leading icon in the variant's text colour and sm, md and lg sizes.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "TagBlock": [
       "Native",
-      "Each tag drawn as a neutral pill holding native text, wrapping onto new lines.",
-      "Sizes are not applied.",
+      "Each tag drawn as a neutral pill holding native text, wrapping onto new lines, in sm, md and lg sizes.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Form": [
@@ -356,14 +356,14 @@
     ],
     "IconButton": [
       "Native",
-      "Native labelled bitmap button with size mapping and a typed action, disabled while streaming and during replay.",
-      "Not drawn icon-only. Variant and size styling apply on GTK only.",
+      "Native icon-only button, its name as tooltip and accessible name, square or circle, with size and variant mapping and a typed action, disabled while streaming and during replay. Vector icons take the colour of the button's text.",
+      "Variant, size and shape styling apply on GTK only. A name with no art shows as text.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "IconText": [
       "Native",
       "Native icon with readable fallback, heading, subtitle, weight and horizontal or vertical layout.",
-      "Badge variants are not drawn; icons are limited to Icon's curated set.",
+      "Badge variants are not drawn.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageText": [

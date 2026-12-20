@@ -28,6 +28,9 @@
 #include <wx/wrapsizer.h>
 
 #include <chrono>
+#if defined(__WXGTK3__)
+#include <dlfcn.h>
+#endif
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -601,8 +604,9 @@ md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n- List\n> Quote\n[D
     // A link click asks the host to open the address, only on a panel that allows open_url,
     // and the default panel reports it as unsupported instead.
     bool verify_markdown_links() {
-        constexpr auto source = R"OPENUI(root = Stack([notes])
+        constexpr auto source = R"OPENUI(root = Stack([notes, body])
 notes = MarkDownRenderer("See [the guide](https://example.invalid/guide).")
+body = TextContent("Read [the plan](https://example.invalid/plan) first.")
 )OPENUI";
         const auto click_link = [](wxRichTextCtrl& md) {
             const auto start = md.GetValue().Find("the guide");
@@ -636,8 +640,21 @@ notes = MarkDownRenderer("See [the guide](https://example.invalid/guide).")
         const bool passed = opened && opened->kind == ActionKind::open_url && opened->statement == "notes"
             && opened->parameters_json == R"({"url":"https://example.invalid/guide"})"
             && opened->url == "https://example.invalid/guide" && opened->message.empty();
+        // TextContent's links are the GTK label's own, activated as GTK does on a click or Enter.
+        opened.reset();
+        auto* body = named<wxStaticText>(*panel, "body");
+        bool label_passed = body && body->GetLabelText() == "Read the plan first.";
+#if defined(__WXGTK3__)
+        using Emit = void (*)(void*, const char*, ...);
+        const auto emit = reinterpret_cast<Emit>(dlsym(RTLD_DEFAULT, "g_signal_emit_by_name"));
+        int handled = 0;
+        if (body && emit) emit(body->GetHandle(), "activate-link", "https://example.invalid/plan", &handled);
+        label_passed = label_passed && handled && opened && opened->statement == "body"
+            && opened->url == "https://example.invalid/plan";
+#endif
         panel->Destroy();
-        return require(passed, "an allowed link did not reach the host as open_url");
+        return require(passed, "an allowed link did not reach the host as open_url")
+            && require(label_passed, "a TextContent link was not a native link that opens through the host");
     }
 
     // Common Lucide names and aliases draw the same outline icon on every desktop.
@@ -733,7 +750,7 @@ trip = ImageGallery([{src: "asset:wide", alt: "One", details: "First day"}, {src
 
     bool verify_media() {
         const auto session = panel_->begin_stream();
-        constexpr std::string_view source = R"OPENUI(root = Stack([field, picture, blocked, localPath, icon, unknown, button, gallery, thumb, iconText, large])
+        constexpr std::string_view source = R"OPENUI(root = Stack([field, picture, blocked, localPath, icon, unknown, button, gallery, thumb, iconText, large, badge])
 field = Input("name", "Name")
 picture = Image("Approved image", imageSource)
 blocked = ImageBlock("https://example.invalid/private.png", "Remote image")
@@ -745,6 +762,7 @@ gallery = ImageGallery([{src: "asset:wide", alt: "First", details: "Details"}, {
 thumb = ImageText("asset:wide", "Thumbnail", "Title", "Subtitle", true, "horizontal", 48)
 iconText = IconText(Icon("info"), null, null, "Information")
 large = ImageTextLarge("asset:tall", "Large", "Banner", "Subtitle")
+badge = Tag("Ready", Icon("check"), "lg", "success")
 )OPENUI";
         if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
                      "media streaming fixture failed")) return false;
@@ -781,6 +799,8 @@ large = ImageTextLarge("asset:tall", "Large", "Banner", "Subtitle")
                      && bitmap(*icon) && bitmap(*icon)->IsShown()
                      && fallback(*unknown, "Icon unavailable: unrecognized-name")
                      && button->GetBitmapLabel().IsOk() && !button->IsEnabled()
+                     && button->GetLabelText().empty() && button->GetToolTipText() == "Send"
+                     && named<wxPanel>(*panel_, "badge") && bitmap(*named<wxPanel>(*panel_, "badge"))
                      && diagnosed("image-unavailable", "blocked")
                      && diagnosed("gallery-image-unavailable", "gallery"),
                      "media policy, fallback, gallery or streaming icon button was incorrect")) return false;

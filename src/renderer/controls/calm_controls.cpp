@@ -1,6 +1,9 @@
 #include "calm_controls.hpp"
+#include "controls/media_controls.hpp"
+#include "theme/vector_icons.hpp"
 
 #include <wx/dcclient.h>
+#include <wx/statbmp.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/wrapsizer.h>
@@ -25,17 +28,30 @@ CalmIcon icon_for(const wxString& tone) {
 // The pill behind one tag.
 class TagPill final : public wxPanel {
 public:
-    TagPill(wxWindow* parent, const wxString& text, const wxString& tone) : wxPanel(parent), tone_(tone) {
+    TagPill(wxWindow* parent, const wxString& text, const wxString& tone, int size, const wxBitmapBundle& icon)
+        : wxPanel(parent), tone_(tone) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         label_ = new wxStaticText(this, wxID_ANY, {});
         label_->SetLabelText(text);
-        auto font = parent->GetFont().Scaled(0.9f);
+        // Upstream's sm, md and lg tags.
+        static constexpr float scale[] = {0.82f, 0.9f, 1.0f};
+        static constexpr int vertical[] = {1, 3, 5};
+        static constexpr int horizontal[] = {8, 10, 13};
+        size = std::clamp(size, 0, 2);
+        auto font = parent->GetFont().Scaled(scale[size]);
         font.SetWeight(wxFONTWEIGHT_SEMIBOLD);
         label_->SetFont(font);
         auto* sizer = new wxBoxSizer(wxVERTICAL);
-        sizer->Add(label_, 0, wxTOP | wxBOTTOM, FromDIP(3));
+        sizer->Add(label_, 0, wxTOP | wxBOTTOM, FromDIP(vertical[size]));
         auto* row = new wxBoxSizer(wxHORIZONTAL);
-        row->Add(sizer, 0, wxLEFT | wxRIGHT, FromDIP(10));
+        if (icon.IsOk()) {
+            auto* image = new wxStaticBitmap(this, wxID_ANY, icon);
+            row->Add(image, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(horizontal[size] - 2));
+            row->Add(sizer, 0, wxLEFT | wxRIGHT, FromDIP(4));
+            row->AddSpacer(FromDIP(horizontal[size] - 4));
+        } else {
+            row->Add(sizer, 0, wxLEFT | wxRIGHT, FromDIP(horizontal[size]));
+        }
         SetSizer(row);
         label_->SetForegroundColour(calm_palette().tone(tone_).ink);
         Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
@@ -228,11 +244,17 @@ TagStrip::TagStrip(wxWindow* parent) : wxPanel(parent), pills_(new wxWrapSizer(w
     });
 }
 
-bool TagStrip::update(const std::vector<wxString>& tags, const wxString& tone, const wxString& text) {
-    if (tags == tags_ && tone == tone_ && text == text_) return false;
+bool TagStrip::update(const std::vector<wxString>& tags, const wxString& tone, const wxString& text, int size,
+                      const wxString& icon, const wxString& category) {
+    if (tags == tags_ && tone == tone_ && text == text_ && size == size_ && icon == icon_ && category == category_) {
+        return false;
+    }
     tags_ = tags;
     tone_ = tone;
     text_ = text;
+    size_ = size;
+    icon_ = icon;
+    category_ = category;
     rebuild();
     return true;
 }
@@ -264,8 +286,15 @@ wxSize TagStrip::DoGetBestClientSize() const {
 void TagStrip::rebuild() {
     SetBackgroundColour(parent_background(*this));
     pills_->Clear(true);
+    wxBitmapBundle icon;
+    if (!icon_.empty() || !category_.empty()) {
+        static constexpr int icon_size[] = {12, 14, 16};
+        const int pixels = icon_size[std::clamp(size_, 0, 2)];
+        icon = vector_icon(icon_, pixels, calm_palette().tone(tone_).ink);
+        if (!icon.IsOk()) icon = resolve_icon(icon_, category_, pixels);
+    }
     for (const auto& tag : tags_) {
-        pills_->Add(new TagPill(this, tag, tone_), 0, wxRIGHT | wxBOTTOM, FromDIP(6));
+        pills_->Add(new TagPill(this, tag, tone_, size_, icon), 0, wxRIGHT | wxBOTTOM, FromDIP(6));
     }
     InvalidateBestSize();
     Layout();

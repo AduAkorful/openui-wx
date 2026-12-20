@@ -80,6 +80,11 @@ button.openui-button { border-radius: 8px; padding: 4px 14px; min-height: 24px; 
 button.openui-button.openui-small { padding: 2px 10px; min-height: 20px; }
 button.openui-button.openui-xsmall { padding: 0 8px; min-height: 16px; font-size: smaller; }
 button.openui-button.openui-large { padding: 7px 20px; min-height: 30px; }
+button.openui-button.openui-icon { padding: 6px; min-width: 0; min-height: 0; }
+button.openui-button.openui-icon.openui-small { padding: 4px; }
+button.openui-button.openui-icon.openui-xsmall { padding: 3px; }
+button.openui-button.openui-icon.openui-large { padding: 9px; }
+button.openui-button.openui-circle { border-radius: 999px; }
 button.openui-button.openui-danger-text { color: %s; }
 button.openui-button.openui-accent-text { color: %s; }
 entry.openui-input { border-radius: 8px; }
@@ -318,9 +323,10 @@ double Arrival::level() const {
     return remaining <= 0 ? 0 : remaining * remaining;
 }
 
-void style_button(wxButton& button, int style) {
+void style_button(wxButton& button, int style, bool icon_only) {
 #if defined(__linux__) && defined(__WXGTK3__)
     const int variant = style & 3;
+    const bool circle = icon_only && (style & 32) != 0;
     const bool destructive = (style & 4) != 0;
     const int size = (style >> 3) & 3;
     const char* fill = variant == 0 ? (destructive ? "destructive-action" : "suggested-action") : nullptr;
@@ -328,11 +334,13 @@ void style_button(wxButton& button, int style) {
     const char* scale = size == 1 ? "openui-small" : size == 2 ? "openui-xsmall" : size == 3 ? "openui-large" : nullptr;
     set_classes(button.GetHandle(),
                 {"suggested-action", "destructive-action", "flat", "openui-danger-text", "openui-accent-text",
-                 "openui-small", "openui-xsmall", "openui-large"},
-                {"openui-button", fill, variant == 2 ? "flat" : nullptr, text, scale});
+                 "openui-small", "openui-xsmall", "openui-large", "openui-icon", "openui-circle"},
+                {"openui-button", fill, variant == 2 ? "flat" : nullptr, text, scale,
+                 icon_only ? "openui-icon" : nullptr, circle ? "openui-circle" : nullptr});
 #else
     (void)button;
     (void)style;
+    (void)icon_only;
 #endif
 }
 

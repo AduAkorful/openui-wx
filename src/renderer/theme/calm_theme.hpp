@@ -90,8 +90,9 @@ protected:
 };
 
 // Applies the Calm button style: Button variant bits 0-1 (primary, secondary, tertiary),
-// destructive bit 2 and size bits 3-4 (medium, small, extra-small, large).
-void style_button(wxButton& button, int style);
+// destructive bit 2 and size bits 3-4 (medium, small, extra-small, large). An icon-only
+// button is padded evenly around its icon, and round when bit 5 asks for upstream's circle.
+void style_button(wxButton& button, int style, bool icon_only = false);
 void style_input(wxTextCtrl& input);
 
 } // namespace openui::wx::detail

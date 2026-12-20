@@ -90,12 +90,19 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         }
         if (auto* tags = dynamic_cast<detail::TagStrip*>(widget.window)) {
             std::vector<wxString> labels;
+            wxString icon;
+            wxString category;
             if (data.empty()) {
                 labels.push_back(text);
+            } else if (detail::copy(node.component) == "Tag") {
+                // A Tag's one row holds its text, then its icon's name and category.
+                labels.push_back(text);
+                icon = data.front().size() > 1 ? data.front()[1].text : wxString{};
+                category = data.front().size() > 2 ? data.front()[2].text : wxString{};
             } else {
                 for (const auto& row : data) labels.push_back(row.front().text);
             }
-            changed = tags->update(labels, hint, text);
+            changed = tags->update(labels, hint, text, node.extent, icon, category);
             break;
         }
         auto* label = static_cast<wxStaticText*>(widget.window);
@@ -118,21 +125,42 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
     }
     case NodeKind::button: {
         auto* button = static_cast<wxButton*>(widget.window);
-        if (widget.button_style != node.aux) {
-            detail::style_button(*button, node.aux);
+        const bool icon_only = (node.flags & detail::icon_button) != 0;
+        const bool restyled = widget.button_style != node.aux;
+        if (restyled) {
+            detail::style_button(*button, node.aux, icon_only);
             widget.button_style = node.aux;
             changed = true;
         }
-        if (button->GetLabelText() != text) {
+        if (icon_only) {
+            // Upstream's IconButton shows only its icon; the name is its tooltip and accessible name.
+            if (button->GetToolTipText() != text) {
+                button->SetToolTip(text);
+#if defined(__linux__) && defined(__WXGTK3__)
+                detail::set_gtk_accessible_name(button->GetHandle(), text);
+#endif
+                changed = true;
+            }
+        } else if (button->GetLabelText() != text) {
             button->SetLabelText(text);
             changed = true;
         }
-        if (node.flags & detail::icon_button) {
-            if (widget.data != data) {
+        if (icon_only) {
+            if (widget.data != data || restyled) {
                 const auto& icon = data.front();
-                const auto bundle = detail::resolve_icon(icon[0].text, icon[1].text,
-                                                          static_cast<int>(*icon[2].number));
-                button->SetBitmap(bundle);
+                const auto& palette = detail::calm_palette();
+                const int variant = node.aux & 3;
+                const bool destructive = (node.aux & 4) != 0;
+                // The icon takes the colour the button's text would have.
+                const auto colour = variant == 0 ? palette.on_accent
+                    : destructive ? palette.tone("danger").ink : variant == 2 ? palette.accent_ink : palette.ink;
+                static constexpr int pixels[] = {18, 16, 14, 22};
+                const int size = pixels[(node.aux >> 3) & 3];
+                auto bundle = detail::vector_icon(icon[0].text, size, colour);
+                if (!bundle.IsOk()) bundle = detail::resolve_icon(icon[0].text, icon[1].text, size);
+                if (bundle.IsOk()) button->SetBitmap(bundle);
+                // Without art the name stays visible, so the button is never blank.
+                button->SetLabelText(bundle.IsOk() ? wxString{} : text);
                 widget.media_error = bundle.IsOk() ? nullptr : "icon-unavailable";
                 widget.data = std::move(data);
                 changed = true;
