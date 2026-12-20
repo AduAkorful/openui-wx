@@ -20,19 +20,19 @@
     ],
     "TextContent": [
       "Native",
-      "Native blocks for GitHub Flavored Markdown with line breaks, as upstream's remark-gfm and remark-breaks read it, at relative body sizes and weights for every size value. Paragraphs, headings and list items are labels that wrap to the width they are given; headings take weight 600 and strong text 560, with emphasis, strikethrough and inline code pills. Bullet and ordered lists nest, task items show a disabled checkbox, block quotes have a bar and curly quote marks, tables align their columns under a header band, and fenced code is highlighted in the desktop's light or dark theme. Spacing follows upstream's stylesheet. On GTK, http and https links, including bare addresses, are the labels' own native links, opened as an `open_url` action when the host allows it. Streamed text keeps the blocks it already shows.",
-      "Text outside code blocks cannot be selected. Without native label links, a link shows as its text followed by the URL.",
+      "Native blocks for GitHub Flavored Markdown with line breaks, as upstream's remark-gfm and remark-breaks read it, at relative body sizes and weights for every size value. Paragraphs, headings and list items are labels that wrap to the width they are given; headings take weight 600 and strong text 560, with emphasis, strikethrough and inline code pills. Bullet and ordered lists nest, task items show a disabled checkbox, block quotes have a bar and curly quote marks, tables align their columns under a header band, and fenced code is highlighted in the desktop's light or dark theme. Spacing follows upstream's stylesheet. On GTK, http and https links, including bare addresses, are the labels' own native links, opened as an `open_url` action when the host allows it. Streamed text keeps the blocks it already shows. Text can be selected with the pointer and copied; Tab passes over it and stops at each of its links.",
+      "A selection stays within one block, so a drag cannot run across paragraphs. Without native label links, a link shows as its text followed by the URL.",
       "markdown_projects_source_and_bounds_unicode, text_content_links_open_like_markdown_links, markdown_links_match_whole_destinations, core.markdown, core.markdown_layout, core.highlight, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "Text": [
       "Native",
-      "Value and optional subtext in upstream's type scale: the primary line at 14 pixels for xs, 16 for sm and md and 18 for lg, the subtext at 14 or 16, both with a line height of 1.5. The number variant uses tabular figures, a metric subtext is green when it starts with + and red with -, and both lines render inline Markdown, with links that open through open_url.",
+      "Value and optional subtext in upstream's type scale: the primary line at 14 pixels for xs, 16 for sm and md and 18 for lg, the subtext at 14 or 16, both with a line height of 1.5. The number variant uses tabular figures, a metric subtext is green when it starts with + and red with -, and both lines render inline Markdown, with links that open through open_url. The text can be selected and copied, except inside a clickable card, whose text belongs to the card.",
       "",
       "card_text_carries_its_metric_tone_and_opens_its_links, installed_sdk.native_catalog"
     ],
     "BoldText": [
       "Native",
-      "Text with its primary line at upstream's heavy weight of 560 and the same sizes, number figures, metric colours and inline Markdown.",
+      "Text with its primary line at upstream's heavy weight of 560 and the same sizes, number figures, metric colours and inline Markdown. The text can be selected and copied, except inside a clickable card, whose text belongs to the card.",
       "",
       "card_text_carries_its_metric_tone_and_opens_its_links, installed_sdk.native_catalog"
     ],
@@ -326,8 +326,8 @@
     ],
     "MarkDownRenderer": [
       "Native",
-      "The same native blocks as TextContent for CommonMark without GitHub extensions, as upstream: headings, emphasis, inline code pills, nested lists, block quotes, rules and fenced code highlighted in the desktop's light or dark theme, with the clear, card and sunk variants as upstream's rounded panels. A link click becomes an `open_url` action only when the link is in the source and the host allows `open_url`; other schemes, literal HTML and image syntax stay inert text. Source and formatting are bounded, and streamed text keeps the blocks it already shows.",
-      "Text outside code blocks cannot be selected. Tables are GitHub syntax, which upstream's MarkDownRenderer does not read either.",
+      "The same native blocks as TextContent for CommonMark without GitHub extensions, as upstream: headings, emphasis, inline code pills, nested lists, block quotes, rules and fenced code highlighted in the desktop's light or dark theme, with the clear, card and sunk variants as upstream's rounded panels. A link click becomes an `open_url` action only when the link is in the source and the host allows `open_url`; other schemes, literal HTML and image syntax stay inert text. Source and formatting are bounded, and streamed text keeps the blocks it already shows. Text can be selected with the pointer and copied; Tab passes over it and stops at each of its links.",
+      "A selection stays within one block, so a drag cannot run across paragraphs. Tables are GitHub syntax, which upstream's MarkDownRenderer does not read either.",
       "markdown_projects_source_and_bounds_unicode, markdown_links_open_only_listed_web_addresses_when_allowed, markdown_links_match_whole_destinations, core.markdown, core.markdown_layout, installed_sdk.native_catalog"
     ],
     "Image": [
@@ -380,7 +380,7 @@
     ],
     "EntityList": [
       "Native",
-      "Upstream's key/value rows: 12 pixels of padding and gap, hairline dividers between rows, cells that each take up to half the width and wrap, the value right-aligned and heavy, tabular figures for number values, a secondary-coloured header and an 18-pixel footer total in the default size, 14-pixel text in the small size, and inline Markdown with links in every cell.",
+      "Upstream's key/value rows: 12 pixels of padding and gap, hairline dividers between rows, cells that each take up to half the width and wrap, the value right-aligned and heavy, tabular figures for number values, a secondary-coloured header and an 18-pixel footer total in the default size, 14-pixel text in the small size, and inline Markdown with links in every cell. The text can be selected and copied, except inside a clickable card, whose text belongs to the card.",
       "",
       "list_and_metric_projection_preserves_identity_and_actions, card_text_carries_its_metric_tone_and_opens_its_links, installed_sdk.native_catalog"
     ],

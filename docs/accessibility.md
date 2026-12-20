@@ -4,7 +4,7 @@ Generated UI is made of native wxWidgets controls, so it inherits the platform's
 
 ## Keyboard
 
-Every interactive component is a native, focusable control. Tab order follows the component tree. Text, pictures and layout never take focus themselves, so Tab moves only between controls. While source is streaming, new components can appear above the focused control without moving focus or the caret: the renderer keeps the same native window for a control as long as its identity is stable (see [Architecture](architecture.md#widget-identity-and-reconciliation)).
+Every interactive component is a native, focusable control. Tab order follows the component tree. Text, pictures and layout take no Tab stop of their own, so Tab moves only between controls and links. While source is streaming, new components can appear above the focused control without moving focus or the caret: the renderer keeps the same native window for a control as long as its identity is stable (see [Architecture](architecture.md#widget-identity-and-reconciliation)).
 
 Components with their own keyboard behavior:
 
@@ -18,6 +18,7 @@ Components with their own keyboard behavior:
 - **Charts**: a plot with values is one focusable part. The arrow keys, Home and End move through its categories, slices, rings, segments or points, and show the tooltip at the chosen one. Left or Up starts from the last. Escape clears the choice, and with nothing chosen it goes on to close a dialog around the chart. Tab moves on to the chart's **Show chart values** button, which opens every value in a grid.
 - **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. Escape closes it.
 - **Tabs** and **Accordion**: the selected page survives reordering when its item still exists.
+- **Text**: Markdown and card text can be selected with the pointer, as a browser's can, and Ctrl+C or the text's menu copies it. A click focuses the text so it can be copied, but Tab passes over it, stopping at each of its links in turn, and Enter opens the focused link. A selection stays within one block of text. Text inside a clickable row or card belongs to the row or card and cannot be selected.
 
 ## Accessible names
 

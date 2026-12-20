@@ -44,6 +44,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Text, BoldText, IconText, ImageText, ImageTextLarge and EntityList render inline Markdown as upstream does: bold, italics, code and links on one run of lines, each newline a line break. Their links open through `open_url` when the host allows it.
 - IconText draws upstream's icon badge: a 16-pixel icon on a 36-pixel rounded square tinted for its variant: neutral, info, success, warning, danger or inverted.
 - ImageText draws upstream's avatar, its picture cropped to fill a 40-pixel rounded square.
+- Markdown and card text can be selected with the pointer and copied with Ctrl+C or the text's menu, as a browser's can. Tab still passes over the text. Text in clickable rows and cards stays part of the row or card.
 - SnippetCardItem keeps each line on one line, ending in an ellipsis, and sets its value side against the card's end, as upstream.
 
 ### Changed
@@ -69,6 +70,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Long TextContent paragraphs ran past the right edge of the panel. They now wrap to the panel's width.
 - Text, pictures and layout panels were invisible Tab stops. They no longer take keyboard focus; the controls inside them still do.
 - A row or card that loses its action lets go of keyboard focus instead of keeping it.
+- Tab passed over the links in Markdown and card text, because wxGTK's focus handling skips every static text. Tab now stops at each link, and Enter opens it.
 - A card's tags take the picture's look when the picture streams in after them.
 - Chart axes wrote values from 1,000 up in exponent notation, such as 1e+03. They now shorten them with K, M, B and T, as upstream's axes do.
 - Axis captions round an exact half away from zero, as upstream's do, so a tick at 12,500 reads 13K rather than 12K. A tick near the largest number a double holds was captioned with hundreds of digits; it now takes an exponent, as upstream's does.

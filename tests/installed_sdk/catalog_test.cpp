@@ -504,7 +504,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_text_lines() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_text_selection() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_accessibility() || !verify_field_errors() || !verify_table_grid()
@@ -1031,6 +1031,71 @@ code = CodeBlock("typescript", "const a = 1; // note")
     // A link asks the host to open the address, only on a panel that allows open_url, and the
     // default panel reports it as unsupported instead. Links are the GTK labels' own, which a
     // click or Enter activates.
+    // Upstream's text is the browser's: a reader selects it and copies it, Tab passes over it
+    // to the next control or link, and a clickable card's text belongs to the card.
+    bool verify_text_selection() {
+#if defined(__WXGTK3__)
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->replace_document(session, R"OPENUI(root = Stack([first, notes, linked, last, cards])
+first = Input("first", "First")
+notes = TextContent("Read the plan.")
+linked = TextContent("See [the guide](https://example.com/guide).")
+last = Input("last", "Last")
+cards = OverviewCardBlock([OverviewCardItem("a", Text("text", "Card text"))], "grid", true, @ToAssistant("Open"))
+)OPENUI") == UpdateResult::applied, "text selection fixture failed")) return false;
+        const auto text = [this](const wxString& statement, const wxString& value) {
+            auto* parent = named<wxPanel>(*panel_, statement);
+            return parent ? wxDynamicCast(find_child(*parent, [&value](wxWindow& child) {
+                auto* item = wxDynamicCast(&child, wxStaticText);
+                return item && item->GetLabelText() == value;
+            }), wxStaticText) : nullptr;
+        };
+        static const auto selectable = gtk<int (*)(void*)>("gtk_label_get_selectable");
+        static const auto select = gtk<void (*)(void*, int, int)>("gtk_label_select_region");
+        static const auto child_focus = gtk<int (*)(void*, int)>("gtk_widget_child_focus");
+        static const auto is_focus = gtk<int (*)(void*)>("gtk_widget_is_focus");
+        using Emit = void (*)(void*, const char*, ...);
+        static const auto emit = reinterpret_cast<Emit>(dlsym(RTLD_DEFAULT, "g_signal_emit_by_name"));
+        auto* notes = text("notes", "Read the plan.");
+        auto* linked = text("linked", "See the guide.");
+        auto* card = text("cards", "Card text");
+        auto* first = named<wxTextCtrl>(*panel_, "first");
+        auto* last = named<wxTextCtrl>(*panel_, "last");
+        auto* top = wxGetTopLevelParent(panel_);
+        if (!require(notes && linked && card && first && last && top && selectable && select && child_focus && is_focus
+                         && emit && selectable(notes->GetHandle()) && selectable(linked->GetHandle())
+                         && !selectable(card->GetHandle()),
+                     "Markdown text is not selectable, or a clickable card's text is")) return false;
+        // Tab from the first field skips the plain paragraph, stops at the link, then the field.
+        constexpr int tab_forward = 0; // GTK_DIR_TAB_FORWARD
+        first->SetFocus();
+        wxTheApp->Yield(true);
+        const bool reaches_link = child_focus(top->GetHandle(), tab_forward) && is_focus(linked->GetHandle());
+        // Tab lands on the link itself, ready for Enter, rather than selecting all the text.
+        static const auto current_uri = gtk<const char* (*)(void*)>("gtk_label_get_current_uri");
+        static const auto bounds = gtk<int (*)(void*, int*, int*)>("gtk_label_get_selection_bounds");
+        int start = 0, end = 0;
+        const auto* uri = current_uri ? current_uri(linked->GetHandle()) : nullptr;
+        const bool on_link = uri && std::string_view(uri) == "https://example.com/guide"
+                          && !(bounds && bounds(linked->GetHandle(), &start, &end));
+        const bool reaches_field = child_focus(top->GetHandle(), tab_forward) && is_focus(last->GetHandle());
+        if (!require(reaches_link && on_link && reaches_field && !is_focus(notes->GetHandle())
+                         && selectable(linked->GetHandle()),
+                     "Tab stopped at plain text, passed over a link or the next field, or kept a link's text unselectable")) return false;
+        select(notes->GetHandle(), 0, 4);
+        emit(notes->GetHandle(), "copy-clipboard");
+        wxString copied;
+        if (wxTheClipboard->Open()) {
+            wxTextDataObject data;
+            if (wxTheClipboard->GetData(data)) copied = data.GetText();
+            wxTheClipboard->Close();
+        }
+        return require(copied == "Read", "selected Markdown text did not copy");
+#else
+        return true;
+#endif
+    }
+
     bool verify_markdown_links() {
         constexpr auto source = R"OPENUI(root = Stack([notes, body])
 notes = MarkDownRenderer("See [the guide](https://example.invalid/guide).")

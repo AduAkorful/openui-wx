@@ -59,6 +59,87 @@ WrapLabel::WrapLabel(wxWindow* parent, int readable_width, long style)
     });
 }
 
+WrapLabel::~WrapLabel() {
+#if defined(__linux__) && defined(__WXGTK3__)
+    static const auto disconnect = gtk<void (*)(void*, unsigned long)>("g_signal_handler_disconnect");
+    for (const auto handler : {focus_handler_, press_handler_, blur_handler_}) {
+        if (handler && disconnect) disconnect(GetHandle(), handler);
+    }
+#endif
+}
+
+void WrapLabel::apply_selectable() const {
+#if defined(__linux__) && defined(__WXGTK3__)
+    static const auto set = gtk<void (*)(GtkWidget*, int)>("gtk_label_set_selectable");
+    if (set) set(GetHandle(), selectable_ && !walking_links_ ? 1 : 0);
+#endif
+}
+
+void WrapLabel::set_selectable(bool selectable) {
+    if (selectable_ == selectable) return;
+    selectable_ = selectable;
+#if defined(__linux__) && defined(__WXGTK3__)
+    static const auto connect =
+        gtk<unsigned long (*)(void*, const char*, void (*)(), void*, void*, int)>("g_signal_connect_data");
+    walking_links_ = false;
+    apply_selectable();
+    if (selectable && !focus_handler_ && connect) {
+        // wxGTK's own focus handler stops GTK's Tab walk at every static text, links and all,
+        // so it is blocked here and this label's handler decides alone.
+        using Lookup = unsigned (*)(const char*, unsigned long);
+        using Block = unsigned (*)(void*, int, unsigned, unsigned, void*, void*, void*);
+        static const auto lookup = gtk<Lookup>("g_signal_lookup");
+        static const auto label_type = gtk<unsigned long (*)()>("gtk_label_get_type");
+        static const auto block = gtk<Block>("g_signal_handlers_block_matched");
+        constexpr int match_id = 1 << 0;   // G_SIGNAL_MATCH_ID
+        constexpr int match_data = 1 << 4; // G_SIGNAL_MATCH_DATA
+        if (lookup && label_type && block) {
+            if (const auto id = lookup("focus", label_type())) {
+                block(GetHandle(), match_id | match_data, id, 0, nullptr, nullptr, static_cast<wxWindow*>(this));
+            }
+        }
+        focus_handler_ = connect(GetHandle(), "focus", reinterpret_cast<void (*)()>(&WrapLabel::on_gtk_focus), this,
+                                 nullptr, 0);
+        const auto restore = reinterpret_cast<void (*)()>(&WrapLabel::on_gtk_pointer_or_blur);
+        press_handler_ = connect(GetHandle(), "button-press-event", restore, this, nullptr, 0);
+        blur_handler_ = connect(GetHandle(), "focus-out-event", restore, this, nullptr, 0);
+    }
+#endif
+}
+
+#if defined(__linux__) && defined(__WXGTK3__)
+int WrapLabel::on_gtk_focus(GtkWidget* widget, int, void* self) {
+    auto* label = static_cast<WrapLabel*>(self);
+    // A selectable GtkLabel joins the focus chain. Stopping GTK's focus walk here sends Tab on
+    // to the next control, unless the label's own links should take it.
+    if (!label->tab_stop()) {
+        static const auto stop = gtk<void (*)(void*, const char*)>("g_signal_stop_emission_by_name");
+        if (stop) stop(widget, "focus");
+        return 0;
+    }
+    // Tab into a selectable label selects all its text and leaves no link focused, so Enter
+    // would open nothing. While the keyboard walks its links the label is a plain linked
+    // label, which GtkLabel's own handler moves through link by link.
+    static const auto is_focus = gtk<int (*)(GtkWidget*)>("gtk_widget_is_focus");
+    if (label->selectable_ && !label->walking_links_ && is_focus && !is_focus(widget)) {
+        label->walking_links_ = true;
+        label->apply_selectable();
+    }
+    return 0;
+}
+
+int WrapLabel::on_gtk_pointer_or_blur(GtkWidget*, void*, void* self) {
+    // A press, or focus moving on, ends the keyboard's walk: the text takes selection again,
+    // before GtkLabel handles the press.
+    auto* label = static_cast<WrapLabel*>(self);
+    if (label->walking_links_) {
+        label->walking_links_ = false;
+        label->apply_selectable();
+    }
+    return 0;
+}
+#endif
+
 void WrapLabel::set_single_line(bool single_line) {
     if (single_line_ == single_line) return;
     single_line_ = single_line;
@@ -149,6 +230,8 @@ MarkdownLabel::MarkdownLabel(wxWindow* parent, int readable_width, long style)
         if (label->on_link_) label->on_link_(uri);
     });
 #endif
+    // Upstream's text is the browser's, which a reader can select and copy.
+    set_selectable(true);
 }
 
 MarkdownLabel::~MarkdownLabel() = default;

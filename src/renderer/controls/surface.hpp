@@ -54,6 +54,7 @@ private:
     void set_hovered(bool hovered);
     void activate();
     void apply_cursor();
+    void keep_text(wxWindow& window) const;
     void release_focus();
 #if defined(__linux__) && defined(__WXGTK3__)
     static int on_gtk_focus(void* widget, int direction, void* data);

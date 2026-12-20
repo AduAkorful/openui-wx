@@ -141,6 +141,7 @@ void ClickSurface::adopt(wxWindow& content) {
     content.Bind(wxEVT_ENTER_WINDOW, &ClickSurface::on_hover, this);
     content.Bind(wxEVT_LEAVE_WINDOW, &ClickSurface::on_hover, this);
     if (clickable_ && !interactive(content)) content.SetCursor(wxCursor(wxCURSOR_HAND));
+    keep_text(content);
     for (auto* child : content.GetChildren()) adopt(*child);
 }
 
@@ -214,6 +215,16 @@ void ClickSurface::apply_cursor() {
     SetCursor(cursor);
     for (auto* window : adopted_) {
         if (!interactive(*window)) window->SetCursor(cursor);
+        keep_text(*window);
+    }
+}
+
+void ClickSurface::keep_text(wxWindow& window) const {
+    // A clickable surface is one control, as a link or button is in a browser: its text takes
+    // no selection, so a press on it runs the action. Text inside links keeps its own.
+    if (auto* label = dynamic_cast<WrapLabel*>(&window)) {
+        const auto* text = dynamic_cast<MarkdownLabel*>(label);
+        label->set_selectable(!can_activate() || (text && text->has_links()));
     }
 }
 
