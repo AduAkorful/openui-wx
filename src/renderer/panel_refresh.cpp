@@ -57,7 +57,7 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
         auto it = widgets_.find(key);
         const bool created = it == widgets_.end();
         if (created) {
-            it = widgets_.emplace(key, create(parent, owner, book_owner, node, key, data)).first;
+            it = widgets_.emplace(key, create(parent, owner, book_owner, node, key)).first;
             auto& widget = it->second;
             widget.instance = ++last_instance_;
             if (node.component.size <= 128) widget.component = detail::copy(node.component);
@@ -66,6 +66,10 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
         }
         auto& widget = it->second;
         widget.index = index;
+        const bool nested = node.parent != no_parent;
+        // Before `update` takes the rows.
+        expose_field(widget, node, data, nested ? &widgets_.at(keys[node.parent]) : nullptr,
+                     nested ? &views[node.parent] : nullptr);
         bool changed = update(widget, node, std::move(data));
         if (created) {
             created_now.insert(index);
@@ -74,23 +78,6 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
                 if (auto* arrives = dynamic_cast<detail::Arrives*>(widget.window)) arrives->arrive();
             }
         }
-#if defined(__linux__) && defined(__WXGTK3__)
-        if (node.kind == NodeKind::input) {
-            auto name = display_text(node.hint);
-            if (node.parent != no_parent) {
-                const auto form = views[node.parent];
-                if (detail::copy(form.component) == "FormControl" && form.text.size) {
-                    name = display_text(form.text);
-                }
-            }
-            if (widget.accessible_name != name) {
-                auto* input = static_cast<wxTextCtrl*>(widget.window);
-                if (detail::set_gtk_accessible_name(input->GetConnectWidget(), name)) {
-                    widget.accessible_name = std::move(name);
-                }
-            }
-        }
-#endif
         bool moved = false;
 
         if (book_owner) {

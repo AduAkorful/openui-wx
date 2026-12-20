@@ -1,5 +1,7 @@
 #include "controls/editable_table_control.hpp"
 
+#include "controls/plain_text.hpp"
+
 #include <wx/button.h>
 #include <wx/dataview.h>
 #include <wx/datetime.h>
@@ -63,7 +65,7 @@ EditableTableControl::EditableTableControl(wxWindow* parent) : DisplayPanel(pare
     grid_->SetMinSize({FromDIP(200), FromDIP(150)});
     grid_->Bind(wxEVT_DATAVIEW_ITEM_VALUE_CHANGED, &EditableTableControl::changed, this);
     bar_ = new DisplayPanel(this);
-    count_ = new wxStaticText(bar_, wxID_ANY, wxString{});
+    count_ = new PlainText(bar_, wxID_ANY, wxString{});
     reset_ = new wxButton(bar_, wxID_ANY, "Reset");
     save_ = new wxButton(bar_, wxID_ANY, "Save Changes");
     reset_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { reset(); });

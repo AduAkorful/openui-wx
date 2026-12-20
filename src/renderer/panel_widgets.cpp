@@ -2,6 +2,7 @@
 
 #include "renderer_panel_impl.hpp"
 #include "controls/display_panel.hpp"
+#include "controls/plain_text.hpp"
 
 namespace openui::wx {
 
@@ -32,7 +33,7 @@ void RendererPanel::Impl::clear_widgets() {
 }
 
 Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook* book_owner,
-              NodeView node, const std::string& key, const detail::NativeRows& data) {
+              NodeView node, const std::string& key) {
     Widget widget;
     widget.kind = node.kind;
     widget.owner = owner;
@@ -53,9 +54,12 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         auto* container = new detail::FlexPanel(parent);
         auto* outer = new wxBoxSizer(wxVERTICAL);
         if (node.kind != NodeKind::page) {
-            widget.heading = new wxStaticText(container, wxID_ANY, {});
-            outer->Add(widget.heading, 0, wxEXPAND);
-            widget.footer = new wxStaticText(container, wxID_ANY, {});
+            widget.heading = new detail::PlainText(container, wxID_ANY, {});
+            // Upstream's FormControl spaces its label, input and hint by space-s.
+            outer->Add(widget.heading, 0, wxEXPAND | wxBOTTOM, container->FromDIP(8));
+            widget.footer = new detail::PlainText(container, wxID_ANY, {});
+            // Upstream's hint is body-sm text in the secondary colour.
+            widget.footer->SetFont(widget.footer->GetFont().Scaled(0.875f));
         }
         const auto orientation = node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL;
         // Wrapping is chosen at creation; the runtime gives a wrapping container its own key.
@@ -65,7 +69,11 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
             widget.children = new detail::FlexBoxSizer(orientation);
         }
         outer->Add(widget.children, 1, wxEXPAND);
-        if (widget.footer) outer->Add(widget.footer, 0, wxEXPAND);
+        if (widget.footer) {
+            auto* footer = new wxBoxSizer(wxHORIZONTAL);
+            footer->Add(widget.footer, 1, wxALIGN_CENTER_VERTICAL);
+            outer->Add(footer, 0, wxEXPAND | wxTOP, container->FromDIP(8));
+        }
         container->SetSizer(outer);
         widget.window = container;
         break;
@@ -91,7 +99,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         } else if (component == "Tag" || component == "TagBlock") {
             widget.window = new detail::TagStrip(parent);
         } else {
-            widget.window = new wxStaticText(parent, wxID_ANY, {});
+            widget.window = new detail::PlainText(parent, wxID_ANY, {});
         }
         break;
     }
@@ -115,7 +123,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
             || mount->GetChildren().GetCount() != 1) {
             mount->DestroyChildren();
             widget.native_failed = true;
-            widget.native_child = new wxStaticText(mount, wxID_ANY, "Custom component unavailable");
+            widget.native_child = new detail::PlainText(mount, wxID_ANY, "Custom component unavailable");
         }
         layout->Add(widget.native_child.get(), 1, wxEXPAND);
         break;
@@ -131,6 +139,16 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         if (!(style & wxTE_MULTILINE)) input->SetMaxLength(max_input_length);
         if (replay_) input->SetEditable(false);
         detail::style_input(*input);
+        // Upstream checks a text field's rules as it loses focus. Focus also moves while the
+        // panel updates, so the check waits until the update is done.
+        if (!replay_) {
+            input->Bind(wxEVT_KILL_FOCUS, [this, key, input, lifetime](wxFocusEvent& event) {
+                event.Skip();
+                panel_.CallAfter([this, key, input, lifetime] {
+                    if (!lifetime.expired() && is_current(key, input)) blur(key);
+                });
+            });
+        }
         input->Bind(wxEVT_TEXT, [this, key, input, lifetime](wxCommandEvent&) {
             if (lifetime.expired() || !is_current(key, input)) return;
             const auto original = input->GetValue();
@@ -168,23 +186,19 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     case NodeKind::radio: {
-        auto* radio = new wxRadioBox(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                     choices(data, {}), 1, wxRA_SPECIFY_COLS);
-        for (std::size_t i = 0; i < data.size(); ++i) {
-            if (data[i].front().number) radio->Enable(i + 1, false);
-        }
-        radio->Bind(wxEVT_RADIOBOX, [choose, radio](wxCommandEvent&) { choose(radio); });
+        auto* radio = new detail::RadioGroupControl(parent);
+        radio->set_on_select([this, key, radio, lifetime](int index) {
+            if (!lifetime.expired() && is_current(key, radio)) select(key, static_cast<std::size_t>(index));
+        });
         widget.window = radio;
         break;
     }
     case NodeKind::check: {
-        auto* checkbox = new wxCheckBox(parent, wxID_ANY, {});
-        checkbox->Bind(wxEVT_CHECKBOX, [this, key, checkbox, lifetime](wxCommandEvent&) {
-            if (!lifetime.expired() && is_current(key, checkbox)) {
-                select(key, checkbox->GetValue() ? 1 : 0);
-            }
+        auto* row = new detail::CheckRow(parent);
+        row->set_on_toggle([this, key, row, lifetime](bool checked) {
+            if (!lifetime.expired() && is_current(key, row)) select(key, checked ? 1 : 0);
         });
-        widget.window = checkbox;
+        widget.window = row;
         break;
     }
     case NodeKind::switch_item: {

@@ -149,26 +149,11 @@ bool has_values(const ChartData& data) {
 }
 
 #if defined(__linux__) && defined(__WXGTK3__)
-template <class Function> Function gtk(const char* name) {
-    return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
-}
-
 // Announces the plot as a chart, with a hint on how to read it, to screen readers through ATK.
 void expose_chart(GtkWidget* widget) {
-    using GetAccessible = void* (*)(GtkWidget*);
-    using SetRole = void (*)(void*, int);
-    using RoleForName = int (*)(const char*);
-    using SetDescription = void (*)(void*, const char*);
-    static const auto get_accessible = gtk<GetAccessible>("gtk_widget_get_accessible");
-    static const auto set_role = gtk<SetRole>("atk_object_set_role");
-    static const auto role_for_name = gtk<RoleForName>("atk_role_for_name");
-    static const auto set_description = gtk<SetDescription>("atk_object_set_description");
-    auto* accessible = widget && get_accessible ? get_accessible(widget) : nullptr;
-    if (!accessible) return;
-    if (set_role && role_for_name) {
-        if (const int chart = role_for_name("chart"); chart > 0) set_role(accessible, chart);
-    }
-    if (set_description) set_description(accessible, "Use the arrow keys to read each value");
+    const auto& atk = GtkAccessibility::get();
+    atk.set_role(widget, atk.role("chart"));
+    set_gtk_accessible_description(widget, "Use the arrow keys to read each value");
 }
 #endif
 

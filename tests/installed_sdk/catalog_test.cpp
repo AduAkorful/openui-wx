@@ -13,7 +13,7 @@
 #include <wx/frame.h>
 #include <wx/image.h>
 #include <wx/notebook.h>
-#include <wx/radiobox.h>
+#include <wx/radiobut.h>
 #include <wx/clipbrd.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
@@ -100,6 +100,30 @@ std::vector<wxStaticText*> texts(wxWindow& root) {
     return found;
 }
 
+// The shown radio buttons of a RadioGroup, in item order.
+std::vector<wxRadioButton*> radios(wxWindow& group) {
+    std::vector<wxRadioButton*> found;
+    for (auto* child : group.GetChildren()) {
+        if (auto* radio = wxDynamicCast(child, wxRadioButton); radio && radio->IsShown()) found.push_back(radio);
+    }
+    return found;
+}
+
+// The native box of a CheckBoxItem's row.
+wxCheckBox* check_box(wxWindow* row) {
+    return row ? wxDynamicCast(find_child(*row, [](const wxWindow& window) {
+        return wxDynamicCast(&window, wxCheckBox) != nullptr;
+    }), wxCheckBox) : nullptr;
+}
+
+// The label of a RadioGroup's chosen item, or empty for none.
+wxString chosen(wxWindow& group) {
+    for (auto* radio : radios(group)) {
+        if (radio->GetValue()) return radio->GetLabel();
+    }
+    return {};
+}
+
 wxStaticText* text_with(wxWindow& root, const wxString& text) {
     for (auto* label : texts(root)) {
         if (label->GetLabelText() == text) return label;
@@ -165,6 +189,68 @@ Accessible accessible(wxWindow& window) {
     return {};
 #endif
 }
+
+#if defined(__WXGTK3__)
+// The GTK widget a window's keyboard input and accessibility live on, such as a text view
+// inside its scrolled window.
+void* field_of(wxWindow& window) { return window.GetConnectWidget(); }
+
+void* atk_of(void* widget) {
+    static const auto object = gtk<void* (*)(void*)>("gtk_widget_get_accessible");
+    return object && widget ? object(widget) : nullptr;
+}
+
+std::string description_of(void* widget) {
+    static const auto description = gtk<const char* (*)(void*)>("atk_object_get_description");
+    auto* accessible = atk_of(widget);
+    const auto* text = accessible && description ? description(accessible) : nullptr;
+    return text ? text : "";
+}
+
+std::string name_of(void* widget) {
+    static const auto name = gtk<const char* (*)(void*)>("atk_object_get_name");
+    auto* accessible = atk_of(widget);
+    const auto* text = accessible && name ? name(accessible) : nullptr;
+    return text ? text : "";
+}
+
+// Whether ATK reports `state`, such as "focusable", for a widget.
+bool has_state(void* widget, const char* state) {
+    static const auto ref_states = gtk<void* (*)(void*)>("atk_object_ref_state_set");
+    static const auto for_name = gtk<int (*)(const char*)>("atk_state_type_for_name");
+    static const auto contains = gtk<int (*)(void*, int)>("atk_state_set_contains_state");
+    static const auto unref = gtk<void (*)(void*)>("g_object_unref");
+    auto* accessible = atk_of(widget);
+    if (!accessible || !ref_states || !for_name || !contains || !unref) return false;
+    auto* states = ref_states(accessible);
+    const bool found = states && contains(states, for_name(state));
+    if (states) unref(states);
+    return found;
+}
+
+// Whether ATK links `from` to `to` by `relation`, such as "label-for".
+bool related(void* from, const char* relation, void* to) {
+    struct Targets {
+        void** pdata;
+        unsigned len;
+    };
+    static const auto ref_relations = gtk<void* (*)(void*)>("atk_object_ref_relation_set");
+    static const auto for_name = gtk<int (*)(const char*)>("atk_relation_type_for_name");
+    static const auto by_type = gtk<void* (*)(void*, int)>("atk_relation_set_get_relation_by_type");
+    static const auto targets = gtk<Targets* (*)(void*)>("atk_relation_get_target");
+    static const auto unref = gtk<void (*)(void*)>("g_object_unref");
+    auto* source = atk_of(from);
+    auto* target = atk_of(to);
+    if (!source || !target || !ref_relations || !for_name || !by_type || !targets || !unref) return false;
+    auto* relations = ref_relations(source);
+    bool found = false;
+    if (auto* link = relations ? by_type(relations, for_name(relation)) : nullptr) {
+        if (const auto* list = targets(link)) found = std::find(list->pdata, list->pdata + list->len, target) != list->pdata + list->len;
+    }
+    if (relations) unref(relations);
+    return found;
+}
+#endif
 
 // ATK 2.50 renamed the role "push button" to "button".
 bool button_role(std::string_view role) { return role == "button" || role == "push button"; }
@@ -280,12 +366,12 @@ public:
 
         area_ = named<wxTextCtrl>(*panel_, "description");
         choice_ = named<wxChoice>(*panel_, "choice");
-        radio_ = named<wxRadioBox>(*panel_, "radio");
-        notice_ = named<wxCheckBox>(*panel_, "notice");
+        radio_ = named<wxWindow>(*panel_, "radio");
+        notice_ = check_box(named<wxWindow>(*panel_, "notice"));
         tabs_ = named<wxNotebook>(*panel_, "navigation");
         if (!require(area_ && area_->IsMultiLine() && area_->GetHint() == "Write here"
                      && choice_ && choice_->GetStringSelection() == "Beta"
-                     && radio_ && radio_->GetStringSelection() == "Weekly"
+                     && radio_ && radios(*radio_).size() == 2 && chosen(*radio_) == "Weekly"
                      && notice_ && !notice_->IsChecked() && tabs_ && tabs_->GetPageCount() == 2,
                      "form defaults or native widget types are incorrect")) return;
         auto* disabled_tag = named<wxToggleButton>(*panel_, "disabledTag");
@@ -307,8 +393,9 @@ public:
         area_->SetValue("first\nsecond");
         choice_->SetSelection(1);
         command(*choice_, wxEVT_CHOICE, 1);
-        radio_->SetSelection(1);
-        command(*radio_, wxEVT_RADIOBOX, 1);
+        auto* daily = radios(*radio_).front();
+        daily->SetValue(true);
+        command(*daily, wxEVT_RADIOBUTTON, 1);
         notice_->SetFocus();
         deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(8);
         timer_.Start(20);
@@ -348,7 +435,7 @@ private:
                      && panel_->finish_stream(session_) == UpdateResult::applied
                      && named<wxTextCtrl>(*panel_, "description") == area_
                      && named<wxChoice>(*panel_, "choice") == choice_
-                     && named<wxCheckBox>(*panel_, "notice") == notice_
+                     && check_box(named<wxWindow>(*panel_, "notice")) == notice_
                      && wxWindow::FindFocus() == notice_
                      && area_->GetValue() == "first\nsecond"
                      && choice_->GetStringSelection() == "Alpha" && notice_->IsChecked()
@@ -420,7 +507,7 @@ more = AccordionItem("details", "Renamed section", [code])
             || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
-            || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_table_grid()
+            || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_accessibility() || !verify_field_errors() || !verify_table_grid()
             || !verify_flex_layout()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
@@ -1925,6 +2012,182 @@ price = Slider("price", "continuous", 0, 500, 10, [260, 80], "Nightly price")
                        "the range slider did not submit both values");
     }
 
+    // Upstream's ARIA, as GTK reports it to screen readers: headings, alerts, separators, form
+    // labels and hints, radio and check descriptions, step lists and metric readings.
+    bool verify_accessibility() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Stack([head, line, rule, info, failure, form, tabs, metric, steps])
+head = CardHeader("Quarterly report", "Q3 results")
+line = Separator()
+rule = Separator("horizontal", true)
+info = Callout("info", "Heads up", "Data refreshes hourly.")
+failure = Callout("error", "Sync failed", "Retry in a minute.")
+form = Form("prefs", Buttons([Button("Save")]), [FormControl("Name", Input("name", "Your name", "text", {required: true}), "As on your passport"), FormControl("Notes", TextArea("notes", "Anything else")), FormControl("Toppings", CheckBoxGroup("tops", [CheckBoxItem("Cheese", "Extra cheese", "cheese")])), FormControl("Crust", RadioGroup("crust", [RadioItem("Thin", "Crispy", "thin"), RadioItem("Thick", "Soft", "thick")])), FormControl("Volume", Slider("vol", "continuous", 0, 10, 1, [3]))])
+tabs = Tabs([TabItem("a", "Overview", [TextContent("First page")]), TabItem("b", "Details", [TextContent("Second page")])])
+metric = MetricIndicatorInline("$4.82M", "on Q2", {direction: "up", value: 12.4})
+steps = Steps([StepsItem("Plan", "Write it down"), StepsItem("Ship", "Send it")])
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "accessibility fixture failed")) return false;
+        wxTheApp->Yield(true);
+        const auto text_control = [this](const wxString& hint) {
+            return wxDynamicCast(find_child(*panel_, [&hint](wxWindow& child) {
+                auto* text = wxDynamicCast(&child, wxTextCtrl);
+                return text && text->GetHint() == hint;
+            }), wxTextCtrl);
+        };
+        auto* heading = text_with(*panel_, "Quarterly report");
+        auto* heads_up = text_with(*panel_, "Heads up");
+        auto* sync = text_with(*panel_, "Sync failed");
+        auto* name_label = text_with(*panel_, "Name *");
+        auto* passport = text_with(*panel_, "As on your passport");
+        auto* name = text_control("Your name");
+        auto* notes = text_control("Anything else");
+        auto* thin = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            return wxDynamicCast(&child, wxRadioButton) && child.GetLabel() == "Thin";
+        }), wxRadioButton);
+        auto* cheese = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            return wxDynamicCast(&child, wxCheckBox) && child.GetLabel() == "Cheese";
+        }), wxCheckBox);
+        auto* volume = wxDynamicCast(find_child(*panel_, [](wxWindow& child) { return wxDynamicCast(&child, wxSlider) != nullptr; }), wxSlider);
+        auto* plan = text_with(*panel_, "Plan");
+        auto* reading = text_with(*panel_, "$4.82M");
+        if (!require(heading && heads_up && sync && name_label && passport && name && notes && thin && cheese && volume
+                     && plan && reading && text_with(*panel_, "Crispy") && text_with(*panel_, "Extra cheese")
+                     && !text_with(*panel_, "No selection"),
+                     "accessibility fixture widgets are missing, or a description is not shown under its item")) return false;
+        auto* group = thin->GetParent();
+        if (!require(radios(*group).size() == 2 && chosen(*group).empty(),
+                     "a radio group without a value shows a placeholder item or a chosen one")) return false;
+#if defined(__WXGTK3__)
+        std::vector<wxStaticLine*> lines;
+        const std::function<void(wxWindow&)> walk = [&](wxWindow& window) {
+            for (auto* child : window.GetChildren()) {
+                if (auto* line = wxDynamicCast(child, wxStaticLine)) lines.push_back(line);
+                walk(*child);
+            }
+        };
+        walk(*panel_);
+        if (!require(accessible(*heading).role == "heading" && lines.size() == 2
+                     && accessible(*lines[0]).role == "separator" && accessible(*lines[1]).role == "redundant object",
+                     "headings or separators are not exposed as upstream's roles")) return false;
+        const auto info_panel = accessible(*heads_up->GetParent());
+        const auto failure_panel = accessible(*sync->GetParent());
+        if (!require(info_panel.role == "panel" && info_panel.name == "Heads up"
+                     && description_of(heads_up->GetParent()->GetHandle()) == "Data refreshes hourly."
+                     && failure_panel.role == "alert" && failure_panel.name == "Sync failed"
+                     && description_of(sync->GetParent()->GetHandle()) == "Retry in a minute.",
+                     "a callout is not one named panel, or an error callout is not an alert")) return false;
+        auto* name_field = field_of(*name);
+        if (!require(name_of(name_field) == "Name" && description_of(name_field) == "Required. As on your passport"
+                     && related(name_label->GetHandle(), "label-for", name_field)
+                     && related(name_field, "labelled-by", name_label->GetHandle())
+                     && related(passport->GetHandle(), "description-for", name_field)
+                     && related(name_field, "described-by", passport->GetHandle())
+                     && !related(passport->GetHandle(), "label-for", name_field),
+                     "a FormControl's label and hint are not linked to its input, or the hint labels it")) return false;
+        auto* notes_field = field_of(*notes);
+        if (!require(name_of(notes_field) == "Notes" && has_state(notes_field, "multi-line")
+                     && has_state(notes_field, "editable") && description_of(notes_field).empty(),
+                     "a TextArea is not a named multi-line editable text")) return false;
+        if (!require(description_of(thin->GetHandle()) == "Crispy" && description_of(cheese->GetHandle()) == "Extra cheese"
+                     && name_of(thin->GetHandle()) == "Thin" && name_of(group->GetHandle()) == "Crust"
+                     && name_of(volume->GetHandle()) == "Volume",
+                     "a radio or check item's description, or a field's name, is not exposed")) return false;
+        // GTK lets Tab into a radio group only at its checked button; the hidden one holds the
+        // group until a choice is made, so the group's first item takes the focus instead.
+        static const auto child_focus = gtk<int (*)(void*, int)>("gtk_widget_child_focus");
+        static const auto is_focus = gtk<int (*)(void*)>("gtk_widget_is_focus");
+        constexpr int tab_forward = 0; // GTK_DIR_TAB_FORWARD
+        if (!require(child_focus && is_focus && child_focus(group->GetHandle(), tab_forward) && is_focus(thin->GetHandle()),
+                     "Tab does not reach a radio group that has no value yet")) return false;
+        const auto step = accessible(*plan->GetParent());
+        if (!require(step.role == "list item" && step.name == "Step 1 of 2: Plan"
+                     && description_of(plan->GetParent()->GetHandle()) == "Write it down"
+                     && accessible(*plan->GetParent()->GetParent()).role == "list",
+                     "Steps are not a list of numbered items")) return false;
+        const auto metric = accessible(*reading->GetParent());
+        auto* tabs = find_child(*panel_, [](wxWindow& child) { return wxDynamicCast(&child, wxNotebook) != nullptr; });
+        // Upstream scrolls tabs that overflow with arrow buttons; GTK's notebook does the same.
+        static const auto scrollable = gtk<int (*)(void*)>("gtk_notebook_get_scrollable");
+        if (!require(metric.name == "$4.82M, up +12.4%, on Q2" && tabs && accessible(*tabs).role == "page tab list"
+                     && scrollable && scrollable(tabs->GetHandle()),
+                     "a metric is not read as one sentence, or Tabs are not a scrolling page tab list")) return false;
+#endif
+        return true;
+    }
+
+    // Upstream's FormControl shows a field's error in place of its hint: set by a blocked
+    // submission, cleared as text is typed, and checked again when the field loses focus.
+    bool verify_field_errors() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Form("signup", Buttons([Button("Join")]), [FormControl("Name", name, "As on your passport"), FormControl("Plan", plan)])
+name = Input("name", "Name", "text", {required: true})
+plan = Select("plan", [SelectItem("free", "Free"), SelectItem("pro", "Pro")], "Pick one", {required: true})
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "field error fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* name = named<wxTextCtrl>(*panel_, "name");
+        auto* plan = named<wxChoice>(*panel_, "plan");
+        auto* join = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Join";
+        }), wxButton);
+        auto* hint = text_with(*panel_, "As on your passport");
+        if (!require(name && plan && join && hint && hint->IsShown(), "field error controls are missing")) return false;
+        const auto shown_errors = [this] {
+            std::vector<wxStaticText*> errors;
+            const std::function<void(wxWindow&)> walk = [&](wxWindow& window) {
+                for (auto* child : window.GetChildren()) {
+                    if (auto* text = wxDynamicCast(child, wxStaticText);
+                        text && text->IsShown() && text->GetLabelText() == "This field is required") {
+                        errors.push_back(text);
+                    }
+                    walk(*child);
+                }
+            };
+            walk(*panel_);
+            return errors;
+        };
+        const auto icon_beside = [](wxWindow& text) {
+            for (auto* sibling : text.GetParent()->GetChildren()) {
+                if (auto* icon = wxDynamicCast(sibling, wxStaticBitmap);
+                    icon && icon->IsShown() && text.GetContainingSizer()->GetItem(icon)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto hint_colour = hint->GetForegroundColour();
+        const auto before = actions_;
+        command(*join, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        auto errors = shown_errors();
+        if (!require(actions_ == before && errors.size() == 2 && icon_beside(*errors[0]) && icon_beside(*errors[1])
+                     && errors[0] == hint && hint->GetForegroundColour() != hint_colour,
+                     "a blocked submission does not show each field's error, with its icon, in place of the hint")) return false;
+#if defined(__WXGTK3__)
+        if (!require(description_of(field_of(*name)) == "Required. This field is required",
+                     "a field's error does not describe it")) return false;
+#endif
+        name->SetValue("Ada");
+        wxTheApp->Yield(true);
+        if (!require(shown_errors().size() == 1 && hint->GetLabelText() == "As on your passport" && !icon_beside(*hint)
+                     && hint->GetForegroundColour() == hint_colour,
+                     "typing does not clear a text field's error and bring its hint back")) return false;
+        name->SetValue("");
+        wxTheApp->Yield(true);
+        if (!require(shown_errors().size() == 1, "typing set a text field's error before it lost focus")) return false;
+        wxFocusEvent blur(wxEVT_KILL_FOCUS, name->GetId());
+        blur.SetEventObject(name);
+        name->GetEventHandler()->ProcessEvent(blur);
+        wxTheApp->Yield(true);
+        if (!require(shown_errors().size() == 2, "a required text field left empty does not show its error")) return false;
+        plan->SetSelection(1);
+        command(*plan, wxEVT_CHOICE, 1);
+        wxTheApp->Yield(true);
+        return require(shown_errors().size() == 1, "choosing a value does not clear a field's error");
+    }
+
     bool verify_table_grid() {
         const auto session = panel_->begin_stream();
         if (!require(session && panel_->append_chunk(session, R"OPENUI($people = [{name: "Ada", state: "Active"}, {name: "Lin", state: "Away"}]
@@ -2113,7 +2376,7 @@ nick = Input("nick", "Nickname")
     SessionId session_ = 0;
     wxTextCtrl* area_ = nullptr;
     wxChoice* choice_ = nullptr;
-    wxRadioBox* radio_ = nullptr;
+    wxWindow* radio_ = nullptr;
     wxCheckBox* notice_ = nullptr;
     wxNotebook* tabs_ = nullptr;
     std::optional<ActionEvent> action_;

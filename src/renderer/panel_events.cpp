@@ -89,6 +89,23 @@ void RendererPanel::Impl::save_table(const std::string& key, const std::string& 
     if (edit(key, json) == UpdateResult::applied) dispatch_events();
 }
 
+void RendererPanel::Impl::blur(const std::string& key) {
+    const ApplyGuard guard(applying_);
+    const auto found = widgets_.find(key);
+    if (!active_ || found == widgets_.end()) return;
+    sync_clock();
+    switch (detail::ouwx_runtime_blur(runtime_.get(), found->second.index)) {
+    case 0:
+        runtime_failure();
+        return;
+    case 2:
+        refresh();
+        return;
+    default:
+        return;
+    }
+}
+
 void RendererPanel::Impl::select(const std::string& key, std::size_t selection) {
     const ApplyGuard guard(applying_);
     const auto found = widgets_.find(key);

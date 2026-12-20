@@ -1,5 +1,6 @@
 #include "controls/media_controls.hpp"
 #include "controls/gallery_preview.hpp"
+#include "controls/plain_text.hpp"
 #include "platform/gtk_accessibility.hpp"
 #include "theme/calm_theme.hpp"
 #include "theme/vector_icons.hpp"
@@ -164,9 +165,9 @@ wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int 
 MediaControl::MediaControl(wxWindow* parent)
     : DisplayPanel(parent), layout_(new wxBoxSizer(wxVERTICAL)),
       bitmap_(new wxStaticBitmap(this, wxID_ANY, wxBitmapBundle{})),
-      caption_(new wxStaticText(this, wxID_ANY, {})),
-      text_panel_(new DisplayPanel(this)), title_(new wxStaticText(text_panel_, wxID_ANY, {})),
-      subtitle_(new wxStaticText(text_panel_, wxID_ANY, {})) {
+      caption_(new PlainText(this, wxID_ANY, {})),
+      text_panel_(new DisplayPanel(this)), title_(new PlainText(text_panel_, wxID_ANY, {})),
+      subtitle_(new PlainText(text_panel_, wxID_ANY, {})) {
     auto* media = new wxBoxSizer(wxVERTICAL);
     media->Add(bitmap_, 0, wxALIGN_CENTER_HORIZONTAL);
     media->Add(caption_, 0, wxEXPAND | wxTOP, FromDIP(3));
@@ -261,7 +262,7 @@ class GalleryTile final : public DisplayPanel {
 public:
     explicit GalleryTile(wxWindow* parent) : DisplayPanel(parent) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
-        unavailable_label_ = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+        unavailable_label_ = new PlainText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                               wxALIGN_CENTRE_HORIZONTAL);
         unavailable_label_->SetForegroundColour(calm_palette().sub);
         auto* sizer = new wxBoxSizer(wxVERTICAL);

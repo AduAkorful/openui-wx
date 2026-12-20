@@ -43,6 +43,46 @@ bool RendererPanel::Impl::update_native(Widget& widget) {
     return true;
 }
 
+// Upstream's FormControl shows its field's validation error in place of the hint, in the
+// danger colour after an alert icon, and the hint again once the field is fixed.
+bool RendererPanel::Impl::show_footer(Widget& widget, const wxString& error, const wxString& hint) {
+    bool changed = false;
+    const auto palette = detail::calm_palette();
+    const auto& shown = error.empty() ? hint : error;
+    const auto colour = error.empty() ? palette.sub : palette.tone("danger").ink;
+    if (widget.footer->GetLabelText() != shown) {
+        widget.footer->SetLabelText(shown);
+        changed = true;
+    }
+    if (widget.footer->GetForegroundColour() != colour) {
+        widget.footer->SetForegroundColour(colour);
+        widget.footer->Refresh();
+    }
+    changed |= widget.footer->Show(!shown.empty());
+    if (!error.empty() && !widget.footer_icon) {
+        auto* parent = widget.footer->GetParent();
+        widget.footer_icon = new wxStaticBitmap(parent, wxID_ANY, wxBitmapBundle{});
+        widget.footer_icon->Hide();
+        widget.footer->GetContainingSizer()->Insert(0, widget.footer_icon, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
+                                                    parent->FromDIP(6));
+#if defined(__linux__) && defined(__WXGTK3__)
+        const auto& atk = detail::GtkAccessibility::get();
+        atk.set_role(widget.footer_icon->GetHandle(), atk.role("redundant object"));
+#endif
+    }
+    if (widget.footer_icon && widget.footer_icon->IsShown() != !error.empty()) {
+        // Drawn as the error appears, at the text's size and in the theme's current colour.
+        if (!error.empty()) {
+            // Upstream draws a 14px icon beside 14px text; a line is about a fifth taller.
+            const int size = widget.footer->GetCharHeight() * 4 / 5;
+            widget.footer_icon->SetBitmap(detail::vector_icon("alert-circle", size, colour));
+        }
+        widget.footer_icon->Show(!error.empty());
+        changed = true;
+    }
+    return changed;
+}
+
 bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRows data) {
     const auto text = display_text(node.text);
     const auto hint = display_text(node.hint);
@@ -56,16 +96,15 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             children->SetOrientation(orientation);
             changed = true;
         }
-        if (widget.heading->GetLabelText() != text) {
-            widget.heading->SetLabelText(text);
+        // Upstream's FormControl label ends in an asterisk when its input is required.
+        const auto heading = node.flags & detail::required && !text.empty() ? text + " *" : text;
+        if (widget.heading->GetLabelText() != heading) {
+            widget.heading->SetLabelText(heading);
             changed = true;
         }
-        changed |= widget.heading->Show(!text.empty());
-        if (widget.footer->GetLabelText() != hint) {
-            widget.footer->SetLabelText(hint);
-            changed = true;
-        }
-        changed |= widget.footer->Show(!hint.empty());
+        changed |= widget.heading->Show(!heading.empty());
+        changed |= show_footer(widget, data.empty() || data.front().empty() ? wxString{} : data.front().front().text,
+                               hint);
         const auto spec = detail::FlexSpec::from(node.extent);
         if (auto* flex = dynamic_cast<detail::FlexBoxSizer*>(children)) changed |= flex->set_justify(spec.justify);
         changed |= static_cast<detail::FlexPanel*>(widget.window)->set_variant(spec.variant);
@@ -81,6 +120,13 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
                 changed = true;
             }
         }
+#if defined(__linux__) && defined(__WXGTK3__)
+        // Steps hold numbered list items; the container is their list.
+        if (widget.component == "Steps") {
+            const auto& atk = detail::GtkAccessibility::get();
+            atk.set_role(widget.window->GetHandle(), atk.role("list"));
+        }
+#endif
         break;
     }
     case NodeKind::label: {
@@ -217,34 +263,18 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         break;
     }
     case NodeKind::radio: {
-        auto* radio = static_cast<wxRadioBox*>(widget.window);
-        if (radio->GetSelection() != node.aux + 1) {
-            radio->SetSelection(node.aux + 1);
-            changed = true;
+        std::vector<detail::RadioOption> options;
+        options.reserve(data.size());
+        for (const auto& row : data) {
+            options.push_back({row.front().text, row.size() > 1 ? row[1].text : wxString{}, !row.front().number});
         }
+        changed = static_cast<detail::RadioGroupControl*>(widget.window)->update(options, node.aux);
         break;
     }
-    case NodeKind::check: {
-        auto* checkbox = static_cast<wxCheckBox*>(widget.window);
-        if (checkbox->GetLabelText() != text) {
-            checkbox->SetLabelText(text);
-            changed = true;
-        }
-        if (checkbox->GetValue() != (node.aux != 0)) {
-            checkbox->SetValue(node.aux != 0);
-            changed = true;
-        }
-        if (checkbox->GetToolTipText() != hint) {
-            checkbox->SetToolTip(hint);
-            changed = true;
-        }
-        const bool enabled = !replay_ && !(node.flags & detail::disabled);
-        if (checkbox->IsThisEnabled() != enabled) {
-            checkbox->Enable(enabled);
-            changed = true;
-        }
+    case NodeKind::check:
+        changed = static_cast<detail::CheckRow*>(widget.window)
+                      ->update(text, hint, node.aux != 0, !replay_ && !(node.flags & detail::disabled));
         break;
-    }
     case NodeKind::switch_item:
         changed = static_cast<detail::SwitchRow*>(widget.window)
                       ->update(text, hint, node.aux != 0, !replay_ && !(node.flags & detail::disabled));
@@ -417,7 +447,14 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
     case NodeKind::native:
         changed = update_native(widget);
         break;
-    case NodeKind::separator:
+    case NodeKind::separator: {
+#if defined(__linux__) && defined(__WXGTK3__)
+        // A decorative separator is upstream's role none; ATK's nearest is a redundant object.
+        const auto& atk = detail::GtkAccessibility::get();
+        atk.set_role(widget.window->GetHandle(), atk.role(node.aux ? "redundant object" : "separator"));
+#endif
+        break;
+    }
     case NodeKind::notebook:
     case NodeKind::page:
         break;

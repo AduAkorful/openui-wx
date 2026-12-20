@@ -1,6 +1,8 @@
 #include "calm_controls.hpp"
 #include "controls/display_panel.hpp"
 #include "controls/media_controls.hpp"
+#include "controls/plain_text.hpp"
+#include "platform/gtk_accessibility.hpp"
 #include "theme/vector_icons.hpp"
 
 #include <wx/dcclient.h>
@@ -32,7 +34,7 @@ public:
     TagPill(wxWindow* parent, const wxString& text, const wxString& tone, int size, const wxBitmapBundle& icon)
         : DisplayPanel(parent), tone_(tone) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
-        label_ = new wxStaticText(this, wxID_ANY, {});
+        label_ = new PlainText(this, wxID_ANY, {});
         label_->SetLabelText(text);
         // Upstream's sm, md and lg tags.
         static constexpr float scale[] = {0.82f, 0.9f, 1.0f};
@@ -84,8 +86,8 @@ private:
 } // namespace
 
 TextBlock::TextBlock(wxWindow* parent, BlockKind kind)
-    : wxPanel(parent), kind_(kind), title_(new wxStaticText(this, wxID_ANY, {})),
-      body_(new wxStaticText(this, wxID_ANY, {})), frame_(new wxBoxSizer(wxVERTICAL)), arrival_(*this) {
+    : DisplayPanel(parent), kind_(kind), title_(new PlainText(this, wxID_ANY, {})),
+      body_(new PlainText(this, wxID_ANY, {})), frame_(new wxBoxSizer(wxVERTICAL)), arrival_(*this) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     auto* text = new wxBoxSizer(wxVERTICAL);
     text->Add(title_, 0, wxEXPAND);
@@ -179,10 +181,42 @@ bool TextBlock::update(const wxString& text, const wxString& tone, int ordinal, 
     if (body_->GetLabelText() != body) body_->SetLabelText(body);
     body_->Show(!body.empty());
     if (spacing) apply_style();
+    expose(title, body);
     InvalidateBestSize();
     Layout();
     Refresh();
     return true;
+}
+
+// What a screen reader is told beyond the text itself. Upstream renders these blocks as plain
+// divs, so the roles follow what each block shows: a header's title is a heading, a danger or
+// warning callout is an alert, and a step carries the number it draws.
+void TextBlock::expose(const wxString& title, const wxString& body) {
+#if defined(__linux__) && defined(__WXGTK3__)
+    const auto& atk = GtkAccessibility::get();
+    switch (kind_) {
+    case BlockKind::header:
+    case BlockKind::inline_header:
+        atk.set_role(title_->GetHandle(), atk.role("heading"));
+        break;
+    case BlockKind::callout: {
+        const bool alert = tone_ == "danger" || tone_ == "warning";
+        atk.set_role(GetHandle(), atk.role(alert ? "alert" : "panel"));
+        set_gtk_accessible_name(GetHandle(), title.empty() ? body : title);
+        set_gtk_accessible_description(GetHandle(), title.empty() ? wxString{} : body);
+        break;
+    }
+    case BlockKind::step:
+        atk.set_role(GetHandle(), atk.role("list item"));
+        set_gtk_accessible_name(GetHandle(), count_ > 0 ? wxString::Format("Step %d of %d: %s", ordinal_, count_, title)
+                                                       : title);
+        set_gtk_accessible_description(GetHandle(), body);
+        break;
+    }
+#else
+    (void)title;
+    (void)body;
+#endif
 }
 
 void TextBlock::arrive() {
@@ -243,7 +277,7 @@ void TextBlock::paint() {
     }
 }
 
-TagStrip::TagStrip(wxWindow* parent) : wxPanel(parent), pills_(new wxWrapSizer(wxHORIZONTAL)) {
+TagStrip::TagStrip(wxWindow* parent) : DisplayPanel(parent), pills_(new wxWrapSizer(wxHORIZONTAL)) {
     SetSizer(pills_);
     Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
         rebuild();

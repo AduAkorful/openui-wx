@@ -21,7 +21,26 @@ Components with their own keyboard behavior:
 
 ## Accessible names
 
-On Linux, the renderer names a text field after the visible label of the `FormControl` that wraps it, falling back to the field's placeholder. Clickable list rows are exposed as buttons named for their action label and title, such as "Read: First report". Clickable cards are buttons named by their title, or, on a background picture, by the picture's alt text, as upstream's aria-label. A chart plot has the chart role and is named for its kind, as upstream's aria-label, such as "Bar chart". Its name grows to read the part the keyboard has chosen, as its tooltip shows it, such as "Bar chart, Q1, Score: 2"; its description says to use the arrow keys. Custom controls should be named by the host: the Python binding provides `set_accessible_name(widget, name)`, which uses the widget's GTK accessible object.
+On Linux, the renderer names a text field after the visible label of the `FormControl` that wraps it, falling back to the field's placeholder. Clickable list rows are exposed as buttons named for their action label and title, such as "Read: First report". Clickable cards are buttons named by their title, or, on a background picture, by the picture's alt text, as upstream's aria-label. A chart plot has the chart role and is named for its kind, as upstream's aria-label, such as "Bar chart". Its name grows to read the part the keyboard has chosen, as its tooltip shows it, such as "Bar chart, Q1, Score: 2"; its description says to use the arrow keys. A Slider is named by its own label, as upstream shows it beside the value, and otherwise by its FormControl's.
+
+Custom controls should be named by the host: the Python binding provides `set_accessible_name(widget, name)`, which uses the widget's GTK accessible object.
+
+## Roles, labels and descriptions
+
+On Linux the renderer gives the GTK accessible objects these roles and links:
+
+- **CardHeader** and **InlineHeader** titles have the heading role.
+- **Callout** and **TextCallout** are one panel named by the title and described by the body. The error and warning variants have the alert role.
+- **Separator** has the separator role, or none when it is decorative, as upstream's Radix separator.
+- **FormControl**: the label names its input, with label-for and labelled-by links, and the hint describes it, with description-for and described-by links, as upstream's `<label htmlFor>`. A required input's label ends in upstream's asterisk and its description starts with "Required".
+- **Form validation**: a blocked submission shows each invalid field's message in place of its hint, in the danger colour after an alert icon, as upstream does, and the message becomes the field's description. As upstream, typing clears a text field's message and leaving it checks the field again; other inputs are checked as they change.
+- **RadioGroup** and **CheckBoxGroup**: each item is named by its label and described by its description, which is shown under the label. A radio group without a value has no checked item, and Tab still reaches its first item.
+- **Steps** is a list of items named "Step 1 of 2: Plan" and described by their body.
+- **MetricIndicatorInline** and **MetricIndicatorWithStrikethrough** are read as one sentence, such as "$4.82M, up +12.4%, on Q2".
+- **Tabs** is a page tab list that scrolls its tabs when they overflow, as upstream's arrow buttons do.
+- **TextArea** is a multi-line editable text. Input methods are GTK's own.
+
+These are checked in process through ATK by `installed_sdk.native_catalog`.
 
 ## Verified on Linux
 

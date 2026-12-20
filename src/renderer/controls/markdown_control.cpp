@@ -1,6 +1,7 @@
 #include "controls/markdown_control.hpp"
 
 #include "controls/code_view.hpp"
+#include "controls/plain_text.hpp"
 #include "controls/relayout.hpp"
 #include "controls/table_grid.hpp"
 #include "markdown/markdown_layout.hpp"
@@ -240,7 +241,7 @@ MarkdownView::Slot MarkdownView::make_slot(const MarkdownBlock& block, std::size
     const bool item = block.kind == Kind::item;
     slot.row->AddSpacer(FromDIP(markdown_layout::indent(block) - (item ? markdown_layout::list_indent : 0)));
     if (item) {
-        slot.marker = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+        slot.marker = new PlainText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                        wxALIGN_RIGHT | wxST_NO_AUTORESIZE);
         slot.marker->SetMinSize({FromDIP(markdown_layout::list_indent - markdown_layout::marker_gap), -1});
         slot.row->Add(slot.marker, 0, wxRIGHT, FromDIP(markdown_layout::marker_gap));

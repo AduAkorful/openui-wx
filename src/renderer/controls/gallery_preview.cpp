@@ -1,5 +1,6 @@
 #include "controls/gallery_preview.hpp"
 
+#include "controls/plain_text.hpp"
 #include "theme/calm_theme.hpp"
 
 #include <wx/button.h>
@@ -100,16 +101,16 @@ GalleryPreview::GalleryPreview(wxWindow* parent, std::vector<GalleryImage> image
 
     picture_ = new wxStaticBitmap(this, wxID_ANY, wxBitmapBundle{});
     picture_->SetName("Preview image");
-    unavailable_ = new wxStaticText(this, wxID_ANY, {});
+    unavailable_ = new PlainText(this, wxID_ANY, {});
     auto* stage = new wxBoxSizer(wxVERTICAL);
     stage->Add(picture_, 0, wxALIGN_CENTER);
     stage->Add(unavailable_, 0, wxALIGN_CENTER);
     stage->SetMinSize(FromDIP(wxSize(480, 320)));
     layout->Add(stage, 1, wxEXPAND | wxALL, FromDIP(16));
 
-    caption_ = new wxStaticText(this, wxID_ANY, {});
+    caption_ = new PlainText(this, wxID_ANY, {});
     caption_->SetFont(caption_->GetFont().Bold());
-    details_ = new wxStaticText(this, wxID_ANY, {});
+    details_ = new PlainText(this, wxID_ANY, {});
     details_->SetForegroundColour(calm_palette().sub);
     layout->Add(caption_, 0, wxLEFT | wxRIGHT, FromDIP(16));
     layout->Add(details_, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(16) / 4);
@@ -138,7 +139,7 @@ GalleryPreview::GalleryPreview(wxWindow* parent, std::vector<GalleryImage> image
     auto* controls = new wxBoxSizer(wxHORIZONTAL);
     previous_ = new wxButton(this, wxID_BACKWARD, "Previous");
     next_ = new wxButton(this, wxID_FORWARD, "Next");
-    position_ = new wxStaticText(this, wxID_ANY, {});
+    position_ = new PlainText(this, wxID_ANY, {});
     position_->SetName("Image position");
     auto* close = new wxButton(this, wxID_CLOSE, "Close");
     controls->Add(previous_, 0, wxRIGHT, FromDIP(6));

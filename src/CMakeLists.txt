@@ -26,10 +26,12 @@ add_library(openuiwx_renderer SHARED
     renderer/panel_update.cpp
     renderer/panel_refresh.cpp
     renderer/panel_events.cpp
+    renderer/panel_accessibility.cpp
     renderer/charts/chart_canvas.cpp
     renderer/charts/chart_control.cpp
     renderer/controls/calm_controls.cpp
     renderer/controls/card_controls.cpp
+    renderer/controls/choice_items.cpp
     renderer/controls/code_view.cpp
     renderer/controls/data_table.cpp
     renderer/controls/date_range_control.cpp

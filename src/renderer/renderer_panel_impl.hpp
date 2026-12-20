@@ -18,6 +18,7 @@
 #include "controls/relayout.hpp"
 #include "layout/flex_layout.hpp"
 #include "controls/date_range_control.hpp"
+#include "controls/choice_items.hpp"
 #include "controls/range_slider.hpp"
 #include "controls/table_grid.hpp"
 #include "controls/toggle_controls.hpp"
@@ -34,7 +35,7 @@
 #include <wx/datectrl.h>
 #include <wx/dateevt.h>
 #include <wx/notebook.h>
-#include <wx/radiobox.h>
+#include <wx/statbmp.h>
 #include <wx/scrolwin.h>
 #include <wx/slider.h>
 #include <wx/statline.h>
@@ -80,14 +81,13 @@ struct Widget {
     wxSizer* children = nullptr;
     wxStaticText* heading = nullptr;
     wxStaticText* footer = nullptr;
+    // The alert icon a FormControl's footer shows beside a validation error, made on first use.
+    wxStaticBitmap* footer_icon = nullptr;
     wxNotebook* notebook = nullptr;
     wxNotebook* book_owner = nullptr;
     wxWindow* child_parent = nullptr;
     detail::NativeRows data;
     wxString placeholder;
-#if defined(__linux__) && defined(__WXGTK3__)
-    wxString accessible_name;
-#endif
     const NativeComponent* native = nullptr;
     wxWeakRef<wxWindow> native_child;
     std::optional<std::vector<NativeValue>> native_values;
@@ -238,21 +238,26 @@ private:
     void clear_widgets();
 
     Widget create(wxWindow* parent, wxSizer* owner, wxNotebook* book_owner,
-                  NodeView node, const std::string& key, const detail::NativeRows& data);
+                  NodeView node, const std::string& key);
 
     bool is_current(const std::string& key, const wxWindow* window) const;
     static wxArrayString choices(const detail::NativeRows& data, const wxString& placeholder);
     detail::NativeRows read_data(std::size_t index, std::size_t rows) const;
     bool update_native(Widget& widget);
     bool update(Widget& widget, NodeView node, detail::NativeRows data);
+    bool show_footer(Widget& widget, const wxString& error, const wxString& hint);
     void refresh(StreamProfile* profile = nullptr);
     UpdateResult edit(const std::string& key, std::string_view value);
     void save_table(const std::string& key, const std::string& json);
+    void blur(const std::string& key);
     void select(const std::string& key, std::size_t selection);
     void select_range(const std::string& key, int low, int high);
     void click(std::string key);
     void follow_link(std::string key, const std::string& url);
     void focus_first_invalid_field();
+    // Names and links a field for screen readers; `control` and `form` are its parent's.
+    void expose_field(const Widget& field, NodeView node, const detail::NativeRows& data, const Widget* control,
+                      const NodeView* form);
     void dispatch_events();
 
     RendererPanel& panel_;

@@ -50,18 +50,33 @@ bool RangeSlider::update(int steps, int low, int high, const wxString& name, con
     steps = std::max(1, steps);
     low = std::clamp(low, 0, steps);
     high = std::clamp(high, low, steps);
-    const auto help = name + ": " + value;
-    if (steps == steps_ && low == low_ && high == high_ && GetToolTipText() == help) return false;
+    if (steps == steps_ && low == low_ && high == high_ && name == name_ && value == value_) return false;
     steps_ = steps;
     low_ = low;
     high_ = high;
-    SetToolTip(help);
+    name_ = name;
+    value_ = value;
+    SetToolTip(name + ": " + value);
+    announce();
+    Refresh();
+    return true;
+}
+
+void RangeSlider::set_accessible_label(const wxString& label) {
+    if (label == label_) return;
+    label_ = label;
+    announce();
+}
+
+void RangeSlider::announce() {
+    const auto help = (label_.empty() ? name_ : label_) + ": " + value_;
     SetLabel(help);
 #if defined(__linux__) && defined(__WXGTK3__)
     set_gtk_accessible_name(GetHandle(), help);
+    // Both thumbs share one keyboard stop, so the whole control is the slider.
+    const auto& atk = GtkAccessibility::get();
+    atk.set_role(GetHandle(), atk.role("slider"));
 #endif
-    Refresh();
-    return true;
 }
 
 double RangeSlider::x_of(int tick) const {

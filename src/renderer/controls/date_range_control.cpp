@@ -1,5 +1,7 @@
 #include "controls/date_range_control.hpp"
 
+#include "controls/plain_text.hpp"
+
 #include <wx/datectrl.h>
 #include <wx/dateevt.h>
 #include <wx/sizer.h>
@@ -40,7 +42,7 @@ DateRangeControl::DateRangeControl(wxWindow* parent) : DisplayPanel(parent, wxID
     to_ = picker(this, "End date");
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);
     sizer->Add(from_, 0, wxALIGN_CENTER_VERTICAL);
-    sizer->Add(new wxStaticText(this, wxID_ANY, wxString::FromUTF8("\xE2\x80\x93")), 0,
+    sizer->Add(new PlainText(this, wxID_ANY, wxString::FromUTF8("\xE2\x80\x93")), 0,
                wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, FromDIP(6));
     sizer->Add(to_, 0, wxALIGN_CENTER_VERTICAL);
     SetSizer(sizer);

@@ -120,24 +120,9 @@ bool ClickSurface::set_action(bool clickable, bool enabled, const wxString& name
     apply_cursor();
     if (was_focused && !can_activate()) release_focus();
 #if defined(__linux__) && defined(__WXGTK3__)
-    using GetAccessible = void* (*)(void*);
-    using GetRole = int (*)(void*);
-    using SetRole = void (*)(void*, int);
-    using RoleForName = int (*)(const char*);
-    static const auto get_accessible = gtk<GetAccessible>("gtk_widget_get_accessible");
-    static const auto get_role = gtk<GetRole>("atk_object_get_role");
-    static const auto set_role = gtk<SetRole>("atk_object_set_role");
-    static const auto role_for_name = gtk<RoleForName>("atk_role_for_name");
-    if (auto* accessible = get_accessible ? get_accessible(GetHandle()) : nullptr;
-        accessible && get_role && set_role && role_for_name) {
-        if (default_role_ < 0) default_role_ = get_role(accessible);
-        // ATK 2.50 renamed the role "push button" to "button".
-        static const int button = [] {
-            const int renamed = role_for_name("button");
-            return renamed > 0 ? renamed : role_for_name("push button");
-        }();
-        set_role(accessible, clickable && button > 0 ? button : default_role_);
-    }
+    const auto& atk = GtkAccessibility::get();
+    if (default_role_ < 0) default_role_ = atk.current_role(GetHandle());
+    atk.set_role(GetHandle(), clickable && atk.button_role() ? atk.button_role() : default_role_);
     set_gtk_accessible_name(GetHandle(), clickable ? name : wxString());
 #endif
     Refresh(false);

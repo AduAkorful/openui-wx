@@ -1,6 +1,7 @@
 #include "toggle_controls.hpp"
 
 #include "controls/media_controls.hpp"
+#include "controls/plain_text.hpp"
 #include "theme/calm_theme.hpp"
 #include "theme/vector_icons.hpp"
 
@@ -111,7 +112,7 @@ wxString escape_markup(const wxString& text) {
 } // namespace
 
 SwitchRow::SwitchRow(wxWindow* parent)
-    : DisplayPanel(parent), title_(new wxStaticText(this, wxID_ANY, {})), description_(new wxStaticText(this, wxID_ANY, {})) {
+    : DisplayPanel(parent), title_(new PlainText(this, wxID_ANY, {})), description_(new PlainText(this, wxID_ANY, {})) {
     auto font = title_->GetFont();
     font.SetWeight(wxFONTWEIGHT_MEDIUM);
     title_->SetFont(font);
@@ -195,6 +196,9 @@ bool SwitchRow::update(const wxString& label, const wxString& description, bool 
     if (description_->GetLabelText() != description) {
         description_->SetLabelText(description);
         description_->Show(!description.empty());
+#if defined(__linux__) && defined(__WXGTK3__)
+        set_gtk_accessible_description(control_->GetHandle(), description);
+#endif
         changed = true;
     }
     if (on != on_) {

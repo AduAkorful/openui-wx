@@ -23,6 +23,8 @@ pub(super) const VERTICAL_LINE: u32 = 2;
 pub(super) const LINE_CHART: u32 = 4;
 pub(super) const DISABLED: u32 = 8;
 pub(super) const AREA_CHART: u32 = 16;
+// A FormControl whose input requires a value: its label carries upstream's asterisk.
+pub(super) const REQUIRED: u32 = 32;
 pub(super) const HORIZONTAL_CHART: u32 = 64;
 pub(super) const POLAR_CHART: u32 = 128;
 pub(super) const DONUT_CHART: u32 = 256;
@@ -114,6 +116,21 @@ impl SliderRange {
 }
 
 impl Field {
+    /// The key upstream's form validation keeps this field's error under: its form and name.
+    pub fn error_key(&self) -> (Option<String>, String) {
+        (self.form.clone(), self.name.clone())
+    }
+
+    /// Upstream's validateField: the message for `value`, if this field's rules reject it. A
+    /// slider is checked by its first value, as upstream checks it.
+    pub fn error_for(&self, value: &Value) -> Option<String> {
+        let value = match value {
+            Value::List(values) if self.range.is_some() => values.first().unwrap_or(&Value::Null),
+            value => value,
+        };
+        rules::check(value, &self.rules)
+    }
+
     fn new(
         element: &Element,
         form: Option<&str>,
@@ -460,19 +477,26 @@ impl Snapshot {
                     .push(("duplicate-option", node.statement.clone()));
                 continue;
             }
-            let label = text_pair(prop(item, "label"), prop(item, "description"));
+            let label = prop(item, "label");
+            let description = prop(item, "description");
             let disabled = matches!(item.props.get("disabled"), Some(Value::Bool(true)));
             value.hash(&mut fingerprint);
             label.hash(&mut fingerprint);
+            description.hash(&mut fingerprint);
             disabled.hash(&mut fingerprint);
             if disabled {
                 field.disabled_options.insert(field.options.len());
             }
             field.options.push(value.to_owned());
-            node.data.push(vec![Cell {
-                text: label,
+            // A radio item shows its description beneath its label, so it travels apart.
+            let mut row = vec![Cell {
+                text: label.to_owned(),
                 number: disabled.then_some(1.0),
-            }]);
+            }];
+            if radio {
+                row.push(Cell::label(description));
+            }
+            node.data.push(row);
         }
         if items(element, "items").len() > MAX_OPTIONS {
             self.diagnostics
@@ -495,7 +519,7 @@ impl Snapshot {
             .map_or(-1, |index| index as i32);
         node.kind = if radio { RADIO } else { CHOICE };
         if radio {
-            // wxRadioBox takes its choice set at construction.
+            // A changed choice set is a new group, as upstream remounts its radio items.
             node.key
                 .push_str(&format!(":{:016x}", fingerprint.finish()));
         }
@@ -799,6 +823,8 @@ impl Snapshot {
         } else {
             label.to_owned()
         };
+        // The slider's own label, if it has one, names it before its FormControl's label does.
+        node.data.push(vec![Cell::label(label)]);
         node.hint = display
             .iter()
             .map(|value| label_value(&Value::Num(*value)))
@@ -2704,6 +2730,57 @@ secret = Input("secret", "Password", "password", {required: true, minLength: 8})
         assert_eq!(page.snapshot.nodes[text].flags & PASSWORD, 0);
         assert_ne!(page.snapshot.nodes[text].key, key);
         assert_eq!(page.snapshot.nodes[text].text, "long enough");
+    }
+
+    #[test]
+    fn accessibility_facts_travel_with_their_nodes() {
+        let mut page = Session::new().unwrap();
+        page.ingest(
+            r#"root = Stack([Separator(), Separator("horizontal", true), form])
+form = Form("f", Buttons([Button("Save")]), [FormControl("Name", Input("name", "", "text", {required: true}), "As on your passport"), FormControl("Nick", Input("nick", "", "text", {required: false})), FormControl("Crust", RadioGroup("crust", [RadioItem("Thin", "Crispy", "thin"), RadioItem("Thick", "", "thick")])), FormControl("Price", Slider("price", "continuous", 0, 9, 1, [3], "Nightly price")), FormControl("Volume", Slider("vol", "continuous", 0, 9, 1, [3]))])
+"#,
+            1,
+        )
+        .unwrap();
+        let nodes = &page.snapshot.nodes;
+        let decorative: Vec<i32> = nodes
+            .iter()
+            .filter(|node| node.kind == SEPARATOR)
+            .map(|node| node.aux)
+            .collect();
+        assert_eq!(decorative, [0, 1]);
+        let control = |label: &str| nodes.iter().find(|node| node.text == label).unwrap();
+        assert_eq!(control("Name").flags & REQUIRED, REQUIRED);
+        assert_eq!(control("Name").hint, "As on your passport");
+        assert_eq!(control("Nick").flags & REQUIRED, 0);
+        assert_eq!(control("Crust").flags & REQUIRED, 0);
+        let radio = nodes.iter().find(|node| node.kind == RADIO).unwrap();
+        let cells: Vec<Vec<(&str, Option<f64>)>> = radio
+            .data
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| (cell.text.as_str(), cell.number))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            cells,
+            [
+                vec![("Thin", None), ("Crispy", None)],
+                vec![("Thick", None), ("", None)]
+            ]
+        );
+        assert_eq!(radio.aux, -1);
+        let own_labels: Vec<(&str, &str)> = nodes
+            .iter()
+            .filter(|node| node.kind == SLIDER)
+            .map(|node| (node.text.as_str(), node.data[0][0].text.as_str()))
+            .collect();
+        assert_eq!(
+            own_labels,
+            [("Nightly price", "Nightly price"), ("vol", "")]
+        );
     }
 
     #[test]

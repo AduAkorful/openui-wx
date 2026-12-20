@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../theme/calm_theme.hpp"
+#include "display_panel.hpp"
 
 #include <wx/panel.h>
 
@@ -17,7 +18,7 @@ enum class BlockKind { header, inline_header, callout, step };
 // A title over secondary text, drawn in the Calm style: card and inline headers, callouts
 // with a tinted surface and status icon, and numbered steps joined by a connector. The
 // text stays in native labels, so screen readers and the window's label read it as before.
-class TextBlock final : public wxPanel, public Arrives {
+class TextBlock final : public DisplayPanel, public Arrives {
 public:
     TextBlock(wxWindow* parent, BlockKind kind);
     // text is "title\ndetails"; tone names a status tone; ordinal and count number a step.
@@ -31,6 +32,7 @@ public:
 
 private:
     void apply_style();
+    void expose(const wxString& title, const wxString& body);
     void paint();
     int lead() const;
 
@@ -46,7 +48,7 @@ private:
 };
 
 // Tags drawn as tinted pills that wrap onto new lines. Each pill keeps a native label.
-class TagStrip final : public wxPanel {
+class TagStrip final : public DisplayPanel {
 public:
     explicit TagStrip(wxWindow* parent);
     // `size` is 0 for sm, 1 for md and 2 for lg. A Tag's `icon` and `category` name its

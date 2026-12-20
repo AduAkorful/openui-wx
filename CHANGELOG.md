@@ -37,6 +37,9 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - The screenshot tool registers generated sample pictures as `asset:sample-1` to `asset:sample-8`.
 - TextContent and MarkDownRenderer render Markdown as native blocks laid out as upstream's stylesheet spaces them: wrapping paragraphs and headings, nested bullet and ordered lists, block quotes with a bar and curly quote marks, rules and highlighted fenced code. TextContent also reads GitHub Flavored Markdown as upstream does, with tables that align their columns, task lists and bare web addresses as links, and each newline a line break.
 - CodeBlock is highlighted as upstream's Prism highlighter colours it in vscDarkPlus, in 20 languages, and has upstream's Copy code button, which shows Copied to clipboard for a second.
+- Accessible roles and links on Linux: headings, callouts as panels or alerts, separators, numbered Steps lists, metrics read as one sentence, and FormControl labels and hints linked to their input with label-for and description-for. A required input's label ends in an asterisk.
+- FormControl shows a field's validation message in place of its hint, as upstream does, in the danger colour after an alert icon. A blocked submission sets the messages. Typing clears a text field's message and leaving it checks the field again; other inputs are checked as they change. The hint takes upstream's smaller, secondary text.
+- RadioItem and CheckBoxItem show their description under the label, aligned with it, and expose it as the item's accessible description. Clicking a description picks its item.
 
 ### Changed
 
@@ -50,6 +53,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - The C++ API reference and embedding guide said an `open_url` action's address was in `message`; it is in the new `url` field.
 - Neutral tag pills are a wash of the text colour over what is behind them, so they keep their contrast on light pages.
 - Chart value axes are niced and ticked on round values, as upstream's d3 scales are: 0, 5, 10, 15, 20 rather than 0, 5.5, 11, 16.5, 22. A vertical axis takes a tick for about every 40 pixels of plot height. A horizontal axis takes as many as its captions fit, and on horizontal bars its end captions line up with the axis ends. Captions carry as many decimals as the step needs and are drawn in the secondary text colour, over a dashed gridline at every tick.
+- RadioGroup is a group of native radio buttons rather than a radio box, and has no checked item until a value is chosen, as upstream. It no longer shows a "No selection" item.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
 
 ### Fixed

@@ -183,6 +183,23 @@ struct Snapshot {
     diagnostics: Vec<(&'static str, String)>,
     blocked_forms: HashSet<Option<String>>,
     native_names: Arc<HashSet<String>>,
+    /// Upstream's form validation errors, by field: set when a submission is blocked, then
+    /// checked again as the field changes or, for text, loses focus.
+    field_errors: FieldErrors,
+}
+
+type FieldErrors = HashMap<(Option<String>, String), String>;
+
+/// Sets or clears a field's error; returns whether that changed it.
+fn set_error(
+    errors: &mut FieldErrors,
+    key: (Option<String>, String),
+    error: Option<String>,
+) -> bool {
+    match error {
+        Some(error) => errors.insert(key, error.clone()).as_ref() != Some(&error),
+        None => errors.remove(&key).is_some(),
+    }
 }
 
 struct HostEvent {
@@ -309,8 +326,38 @@ impl Session {
         } else {
             Value::Str(value.to_owned())
         };
+        // As upstream, typing clears a text field's error, and a date is checked as it changes.
+        let check = (!field.rules.is_empty()).then(|| {
+            let error = if node.kind == INPUT {
+                None
+            } else {
+                field.error_for(&value)
+            };
+            (field.error_key(), error)
+        });
         let effects = field.write(&mut self.runtime, value);
+        if let Some((key, error)) = check {
+            set_error(&mut self.snapshot.field_errors, key, error);
+        }
         self.refresh(effects)
+    }
+
+    /// Upstream checks a text field's rules when it loses focus. Returns whether that changed
+    /// the field's error.
+    fn blur(&mut self, index: usize) -> Result<bool, ()> {
+        let node = self.snapshot.nodes.get(index).ok_or(())?;
+        let Interaction::Field(field) = &node.interaction else {
+            return Err(());
+        };
+        if node.kind != INPUT || field.rules.is_empty() {
+            return Ok(false);
+        }
+        let error = field.error_for(&field.read(&self.runtime));
+        if !set_error(&mut self.snapshot.field_errors, field.error_key(), error) {
+            return Ok(false);
+        }
+        self.refresh(Vec::new())?;
+        Ok(true)
     }
 
     /// Moves both thumbs of a range slider; the lower tick comes first in the written value.
@@ -326,10 +373,12 @@ impl Session {
         let (Some(low), Some(high)) = (range.value(low), range.value(high)) else {
             return Ok(());
         };
-        let effects = field.write(
-            &mut self.runtime,
-            Value::List(vec![Value::Num(low), Value::Num(high)]),
-        );
+        let value = Value::List(vec![Value::Num(low), Value::Num(high)]);
+        let check = (!field.rules.is_empty()).then(|| (field.error_key(), field.error_for(&value)));
+        let effects = field.write(&mut self.runtime, value);
+        if let Some((key, error)) = check {
+            set_error(&mut self.snapshot.field_errors, key, error);
+        }
         self.refresh(effects)
     }
 
@@ -339,6 +388,8 @@ impl Session {
             // One tick cannot describe two thumbs; select_range moves them.
             return Err(());
         }
+        // As upstream, a choice is checked against its rules as it changes.
+        let mut check = None;
         let effects = match &node.interaction {
             Interaction::Field(field) if node.kind == MODAL => {
                 field.write(&mut self.runtime, Value::Bool(selection != 0))
@@ -360,6 +411,9 @@ impl Session {
                     };
                     Value::Str(value.clone())
                 };
+                if !field.rules.is_empty() {
+                    check = Some((field.error_key(), field.error_for(&value)));
+                }
                 field.write(&mut self.runtime, value)
             }
             Interaction::Toggle { name, mode } => {
@@ -403,10 +457,16 @@ impl Session {
                     values.insert(name.clone(), Value::Bool(selection != 0));
                     Value::Map(values)
                 };
+                if !field.rules.is_empty() {
+                    check = Some((field.error_key(), field.error_for(&value)));
+                }
                 field.write(&mut self.runtime, value)
             }
             _ => return Err(()),
         };
+        if let Some((key, error)) = check {
+            set_error(&mut self.snapshot.field_errors, key, error);
+        }
         self.refresh(effects)
     }
 
@@ -437,6 +497,8 @@ impl Session {
             })
         });
         let needs_validation = self.snapshot.blocked_forms.contains(form);
+        // Upstream's validateForm: every field of the form is checked, and each keeps its error.
+        let mut verdicts = Vec::new();
         let invalid_fields: Vec<_> = self
             .snapshot
             .nodes
@@ -448,13 +510,10 @@ impl Session {
                 if &spec.form != form || spec.rules.is_empty() {
                     return None;
                 }
-                let value = match &spec.value {
-                    Value::List(values) if spec.range.is_some() => {
-                        values.first().unwrap_or(&Value::Null)
-                    }
-                    value => value,
-                };
-                rules::check(value, &spec.rules).map(|_| field.statement.clone())
+                let error = spec.error_for(&spec.value);
+                let invalid = error.is_some();
+                verdicts.push((spec.error_key(), error));
+                invalid.then(|| field.statement.clone())
             })
             .collect();
         let rejection = if *unsupported || unsupported_step {
@@ -469,6 +528,9 @@ impl Session {
             self.refresh(Vec::new())?;
             self.snapshot.diagnostics.push((code, statement));
             return Ok(());
+        }
+        for (key, error) in verdicts {
+            set_error(&mut self.snapshot.field_errors, key, error);
         }
         if !invalid_fields.is_empty() {
             self.refresh(Vec::new())?;
@@ -547,6 +609,7 @@ impl Session {
         let (root, problems) = self.runtime.tree();
         let mut snapshot = Snapshot {
             native_names: Arc::clone(&self.native_names),
+            field_errors: self.snapshot.field_errors.clone(),
             ..Snapshot::default()
         };
         let parsed = self.runtime.parsed();
@@ -562,6 +625,16 @@ impl Session {
         if let Some(root) = root.as_ref() {
             snapshot.push(root, NO_PARENT, "root", "root", None, &self.runtime)?;
         }
+        // An error lasts only as long as its field.
+        let fields: HashSet<_> = snapshot
+            .nodes
+            .iter()
+            .filter_map(|node| match &node.interaction {
+                Interaction::Field(field) => Some(field.error_key()),
+                _ => None,
+            })
+            .collect();
+        snapshot.field_errors.retain(|key, _| fields.contains(key));
 
         self.events.clear();
         for (event, origin) in events {
@@ -640,6 +713,15 @@ fn web_url(url: &str) -> bool {
     })
 }
 
+// Upstream marks a FormControl's label as required when its input's rules say
+// `required: true`, the same test its validation makes.
+fn requires_value(form_control: &Element) -> bool {
+    let Some(Value::Element(input)) = form_control.props.get("input") else {
+        return false;
+    };
+    matches!(input.props.get("rules"), Some(Value::Map(rules)) if rules.get("required") == Some(&Value::Bool(true)))
+}
+
 fn prop<'a>(element: &'a Element, key: &str) -> &'a str {
     element.props.get(key).and_then(Value::as_str).unwrap_or("")
 }
@@ -707,6 +789,17 @@ impl Snapshot {
                 node.kind = STACK;
                 node.text = prop(element, "label").to_owned();
                 node.hint = prop(element, "hint").to_owned();
+                if requires_value(element) {
+                    node.flags |= REQUIRED;
+                }
+                // Upstream shows the field's validation error in place of the hint.
+                if let Some(Value::Element(input)) = element.props.get("input")
+                    && let Some(error) = self
+                        .field_errors
+                        .get(&(form.map(str::to_owned), prop(input, "name").to_owned()))
+                {
+                    node.data.push(vec![Cell::label(error.clone())]);
+                }
                 slots = &["input"];
             }
             "CardHeader" => {
@@ -862,6 +955,11 @@ impl Snapshot {
                     node.flags |= VERTICAL_LINE;
                     node.key.push_str(":vertical");
                 }
+                // Upstream's Radix separator is announced unless it is decorative.
+                node.aux = i32::from(matches!(
+                    element.props.get("decorative"),
+                    Some(Value::Bool(true))
+                ));
             }
             "Slider" if self.slider(element, form, runtime, &mut node) => {}
             "DatePicker" => self.date_picker(element, form, runtime, &mut node),
@@ -1190,6 +1288,22 @@ pub unsafe extern "C" fn ouwx_runtime_input(
             .ok_or(())?
             .input(index, unsafe { value.read() }?)?;
         Ok(true)
+    })
+}
+
+/// Tells the runtime the input at node `index` lost focus, as upstream checks a text field then.
+/// Returns 0 if that failed, 1 if nothing changed and 2 if the field's error did, so the host
+/// redraws only then.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_blur(session: *mut Session, index: usize) -> u32 {
+    guarded(|| {
+        let changed = unsafe { session.as_mut() }.ok_or(())?.blur(index)?;
+        Ok(if changed { 2 } else { 1 })
     })
 }
 
@@ -1783,6 +1897,69 @@ mod tests {
         session.input(input, "Ari").unwrap();
         session.click(button).unwrap();
         assert_eq!(session.events.len(), 1);
+    }
+
+    #[test]
+    fn form_controls_show_upstream_validation_errors_until_fixed() {
+        let mut session = Session::new().unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Form(\"f\", Buttons([Button(\"Send\")]), [name, crust])\n",
+                    "name = FormControl(\"Name\", Input(\"name\", \"\", \"text\", {required: true}), \"As on your passport\")\n",
+                    "crust = FormControl(\"Crust\", RadioGroup(\"crust\", [RadioItem(\"Thin\", \"\", \"thin\")], null, {required: true}))\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let find = |session: &Session, kind: u32| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.kind == kind)
+                .unwrap()
+        };
+        let error = |session: &Session, label: &str| {
+            let control = session
+                .snapshot
+                .nodes
+                .iter()
+                .find(|node| node.text == label)
+                .unwrap();
+            control.data.first().map(|row| row[0].text.clone())
+        };
+        assert_eq!(error(&session, "Name"), None);
+        session.click(find(&session, BUTTON)).unwrap();
+        let required = Some("This field is required".to_owned());
+        assert_eq!(error(&session, "Name"), required);
+        assert_eq!(error(&session, "Crust"), required);
+
+        // Typing clears a text field's error; leaving it empty brings the error back.
+        let input = find(&session, INPUT);
+        session.input(input, "Ari").unwrap();
+        assert_eq!(error(&session, "Name"), None);
+        session.input(input, "").unwrap();
+        assert_eq!(error(&session, "Name"), None);
+        session.blur(input).unwrap();
+        assert_eq!(error(&session, "Name"), required);
+        session.input(input, "Ari").unwrap();
+        session.blur(input).unwrap();
+        assert_eq!(error(&session, "Name"), None);
+
+        // A choice is checked as it changes.
+        session.select(find(&session, RADIO), 0).unwrap();
+        assert_eq!(error(&session, "Crust"), None);
+        session.click(find(&session, BUTTON)).unwrap();
+        assert_eq!(session.events.len(), 1);
+
+        // An error goes with its field.
+        let input = find(&session, INPUT);
+        session.input(input, "").unwrap();
+        session.blur(input).unwrap();
+        assert_eq!(session.snapshot.field_errors.len(), 1);
+        session.apply_edit("name = Separator()", 1 << 20).unwrap();
+        assert!(session.snapshot.field_errors.is_empty());
     }
 
     #[test]

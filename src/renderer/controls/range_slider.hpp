@@ -17,6 +17,9 @@ public:
 
     // `steps` is the last tick; `low` and `high` are thumb ticks. Returns true if anything changed.
     bool update(int steps, int low, int high, const wxString& name, const wxString& value);
+    // The label screen readers name the slider by, such as its FormControl's; the field's own
+    // name when empty. The current range follows it in the accessible name.
+    void set_accessible_label(const wxString& label);
     int low() const { return low_; }
     int high() const { return high_; }
     // Called with the new ticks, lower first, whenever the user moves a thumb.
@@ -27,6 +30,7 @@ protected:
     bool AcceptsFocus() const override { return IsEnabled(); }
 
 private:
+    void announce();
     void paint();
     void press(wxMouseEvent& event);
     void drag(wxMouseEvent& event);
@@ -40,6 +44,9 @@ private:
     int high_ = 1;
     bool upper_active_ = false;
     bool dragging_ = false;
+    wxString name_;
+    wxString value_;
+    wxString label_;
     std::function<void(int, int)> on_change_;
 };
 

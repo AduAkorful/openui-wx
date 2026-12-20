@@ -14,8 +14,8 @@
     ],
     "CardHeader": [
       "Native",
-      "Large bold title with a secondary-colour subtitle.",
-      "Semantic heading role is not verified with a screen reader.",
+      "Large bold title with a secondary-colour subtitle. The title is exposed to screen readers as a heading.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "TextContent": [
@@ -44,26 +44,26 @@
     ],
     "InlineHeader": [
       "Native",
-      "Bold heading and secondary-colour description text.",
-      "Heading roles are not verified with a screen reader.",
+      "Bold heading and secondary-colour description text. The heading is exposed to screen readers as a heading.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Separator": [
       "Native",
-      "Native horizontal or vertical divider.",
-      "Decorative accessibility behavior is not verified.",
+      "Native horizontal or vertical divider, exposed as a separator. A decorative one is hidden from screen readers, as Radix gives it no role.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "TextCallout": [
       "Native",
-      "Title and description on a rounded panel tinted for the variant, with a drawn status icon; danger shares error's tone.",
+      "Title and description on a rounded panel tinted for the variant, with a drawn status icon; danger shares error's tone. Exposed as Callout is, with danger as an alert.",
       "",
       "installed_sdk.native_catalog"
     ],
     "Callout": [
       "Native",
-      "Title and description on a rounded panel tinted for the variant, with a drawn status icon and optional visible binding. A callout that arrives while a stream is open shows a fading accent highlight.",
-      "Announcement roles are not verified.",
+      "Title and description on a rounded panel tinted for the variant, with a drawn status icon and optional visible binding. A callout that arrives while a stream is open shows a fading accent highlight. Screen readers read it as one panel named by its title and described by its text; an error or warning callout is an alert.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "CodeBlock": [
@@ -92,14 +92,14 @@
     ],
     "FormControl": [
       "Native",
-      "Native text label, input and hint.",
-      "Toolkit label association and announcements are not verified.",
-      "installed_sdk.native_catalog"
+      "Native text label, input and hint. The label names the input and is linked to it (label-for and labelled-by), and the hint describes it (description-for and described-by), as upstream's <label htmlFor>. A required input's label carries upstream's asterisk and its description starts with \"Required\". As upstream, a field's validation message replaces the hint in the danger colour after an alert icon, and describes the input: a blocked submission sets it, typing clears a text field's, leaving the field checks it again and other inputs are checked as they change.",
+      "",
+      "form_controls_show_upstream_validation_errors_until_fixed, installed_sdk.native_catalog"
     ],
     "Buttons": [
       "Native",
-      "Native button group in row or column direction.",
-      "Group accessibility is not verified.",
+      "Native button group in row or column direction. As upstream, the group itself has no role; each button is named by its label.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Button": [
@@ -116,8 +116,8 @@
     ],
     "TextArea": [
       "Native",
-      "Native multiline input with hint, bounded rows, rules and text state.",
-      "IME and screen-reader behavior are not verified.",
+      "Native multiline input with hint, bounded rows, rules and text state. Screen readers get a multi-line editable text named by its FormControl label; input methods are GTK's own text view's.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Select": [
@@ -134,25 +134,25 @@
     ],
     "RadioGroup": [
       "Native",
-      "Native wxRadioBox with defaults, rules and string state. An option-set change recreates the group while keeping a valid value.",
+      "Native radio buttons, one per item, with each description beneath its label in secondary text, as upstream, and given to screen readers as the button's description. With no value no item is checked and no placeholder item is shown; Tab still reaches the first item. Defaults, rules and string state. An option-set change rebuilds the group while keeping a valid value.",
       "",
       "installed_sdk.native_catalog"
     ],
     "RadioItem": [
       "Data mapping",
-      "RadioGroup consumes the value, label and description.",
+      "RadioGroup consumes the value, label and description; the description travels apart from the label.",
       "",
       "installed_sdk.native_catalog"
     ],
     "CheckBoxGroup": [
       "Native",
-      "Native checkbox group with defaults and typed boolean-map state.",
-      "Group accessibility is not verified.",
+      "Native checkbox group with defaults and typed boolean-map state. Inside a FormControl the group is named by the label and linked to it.",
+      "",
       "installed_sdk.native_catalog"
     ],
     "CheckBoxItem": [
       "Data mapping",
-      "Checkbox identity and state use name and defaultChecked. The label is native, with the description as help.",
+      "Checkbox identity and state use name and defaultChecked. The label is native, with the description beneath it in secondary text, as upstream, and given to screen readers as the box's description. Clicking the description toggles the box.",
       "",
       "installed_sdk.native_catalog"
     ],
@@ -164,7 +164,7 @@
     ],
     "SwitchItem": [
       "Native",
-      "Label and description beside the platform's switch: a GtkSwitch on GTK, named for the label, flipped by clicking it or its label, or with Space. Elsewhere a check box.",
+      "Label and description beside the platform's switch: a GtkSwitch on GTK, named for the label and described by the description, flipped by clicking it or its label, or with Space. Elsewhere a check box.",
       "",
       "chips_switches_and_option_cards_are_native_toggles, installed_sdk.native_catalog"
     ],
@@ -200,14 +200,14 @@
     ],
     "Slider": [
       "Native",
-      "A native single-thumb slider, or for a two-number value upstream's range mode: a two-thumb control drawn in the Calm style that keeps the thumbs in order, with mouse dragging and keyboard control of each thumb (Tab moves between them). Finite bounds and increments, as upstream.",
+      "A native single-thumb slider, or for a two-number value upstream's range mode: a two-thumb control drawn in the Calm style that keeps the thumbs in order, with mouse dragging and keyboard control of each thumb (Tab moves between them). Finite bounds and increments, as upstream. Screen readers read the slider's own label, or else its FormControl label, with the value.",
       "Very large tick sets are not drawn.",
       "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog, a_two_value_slider_selects_an_ordered_range, installed_sdk.range_slider"
     ],
     "Tabs": [
       "Native",
-      "Native wxNotebook that keeps the selected page across compatible edits.",
-      "Overflow and screen-reader behavior are not verified.",
+      "Native wxNotebook that keeps the selected page across compatible edits. Screen readers get a page tab list with the selected tab marked, and tabs that overflow scroll with arrow buttons, as upstream.",
+      "",
       "duplicate_tabs_and_wide_tables_have_bounded_projection, installed_sdk.native_catalog"
     ],
     "TabItem": [
@@ -230,7 +230,7 @@
     ],
     "Steps": [
       "Native",
-      "Native vertical flow of step titles and details, with numbered markers joined by a connector line.",
+      "Native vertical flow of step titles and details, with numbered markers joined by a connector line. Screen readers get a list of items read as \"Step 1 of 2: …\", each described by its details.",
       "",
       "installed_sdk.native_catalog"
     ],
@@ -398,14 +398,14 @@
     ],
     "MetricIndicatorInline": [
       "Native",
-      "Native bold value, inline subtext and signed trend with arrow and theme-aware colour.",
-      "Typography does not exactly match upstream. Announcements are not verified.",
+      "Native bold value, inline subtext and signed trend with arrow and theme-aware colour. Screen readers read it as one sentence, such as \"$4.82M, up +12.4%, on Q2\".",
+      "Typography does not exactly match upstream.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "MetricIndicatorWithStrikethrough": [
       "Native",
-      "Native value, struck-through previous value, subtext and signed trend with arrow and theme-aware colour.",
-      "Typography does not exactly match upstream. Announcements are not verified.",
+      "Native value, struck-through previous value, subtext and signed trend with arrow and theme-aware colour. Screen readers read the struck-through value as \"previously …\" within one sentence.",
+      "Typography does not exactly match upstream.",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "SnippetCardBlock": [

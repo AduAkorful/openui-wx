@@ -1,4 +1,6 @@
 #include "controls/list_controls.hpp"
+#include "controls/plain_text.hpp"
+#include "platform/gtk_accessibility.hpp"
 #include "theme/calm_theme.hpp"
 #include "theme/vector_icons.hpp"
 
@@ -55,8 +57,8 @@ bool EntityListControl::update(const NativeRows& rows, bool small) {
     layout_->SetVGap(FromDIP(small ? 2 : 6));
     for (std::size_t i = 0; i < rows.size(); ++i) {
         if (i == cells_.size()) {
-            Row cell{new wxStaticText(this, wxID_ANY, {}),
-                     new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT)};
+            Row cell{new PlainText(this, wxID_ANY, {}),
+                     new PlainText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT)};
             cells_.push_back(cell);
             layout_->Add(cell.left, 0, wxEXPAND);
             layout_->Add(cell.right, 0, wxEXPAND);
@@ -81,8 +83,8 @@ bool EntityListControl::update(const NativeRows& rows, bool small) {
 }
 
 ListItemControl::ListItemControl(wxWindow* parent)
-    : ClickSurface(parent), row_(new wxBoxSizer(wxHORIZONTAL)), title_(new wxStaticText(this, wxID_ANY, {})),
-      subtitle_(new wxStaticText(this, wxID_ANY, {})) {
+    : ClickSurface(parent), row_(new wxBoxSizer(wxHORIZONTAL)), title_(new PlainText(this, wxID_ANY, {})),
+      subtitle_(new PlainText(this, wxID_ANY, {})) {
     // The padding leaves room for the focus ring around the row.
     const int pad = FromDIP(4);
     indicator_ = row_->Add(0, 0, 0, wxALIGN_TOP);
@@ -215,9 +217,9 @@ void ListItemControl::paint(wxGraphicsContext& gc, const CalmPalette& palette) {
 }
 
 MetricControl::MetricControl(wxWindow* parent, bool inline_metric)
-    : DisplayPanel(parent), value_(new wxStaticText(this, wxID_ANY, {})),
-      previous_(new wxStaticText(this, wxID_ANY, {})), trend_(new wxStaticText(this, wxID_ANY, {})),
-      subtext_(new wxStaticText(this, wxID_ANY, {})) {
+    : DisplayPanel(parent), value_(new PlainText(this, wxID_ANY, {})),
+      previous_(new PlainText(this, wxID_ANY, {})), trend_(new PlainText(this, wxID_ANY, {})),
+      subtext_(new PlainText(this, wxID_ANY, {})) {
     auto* outer = new wxBoxSizer(wxVERTICAL);
     auto* row = new wxBoxSizer(wxHORIZONTAL);
     row->Add(value_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
@@ -256,6 +258,22 @@ bool MetricControl::update(const wxString& value, const wxString& subtext, const
     }
     label(*trend_, direction);
     font(*trend_, 0, true);
+#if defined(__linux__) && defined(__WXGTK3__)
+    // The arrow and the strikethrough only show; screen readers hear them as words, and the
+    // metric as one phrase.
+    const auto spoken_trend = direction.empty() ? wxString{}
+        : (trend.text == "up" ? "Up " : "Down ") + direction.AfterFirst(' ');
+    const auto spoken_previous = row[0].text.empty() ? wxString{} : "previously " + row[0].text;
+    set_gtk_accessible_name(trend_->GetHandle(), spoken_trend);
+    set_gtk_accessible_name(previous_->GetHandle(), spoken_previous);
+    wxString summary;
+    for (const auto& part : {value, spoken_previous, spoken_trend.Lower(), subtext}) {
+        if (part.empty()) continue;
+        if (!summary.empty()) summary += ", ";
+        summary += part;
+    }
+    set_gtk_accessible_name(GetHandle(), summary);
+#endif
     InvalidateBestSize();
     Layout();
     return true;
