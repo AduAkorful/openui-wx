@@ -32,7 +32,10 @@ inline BarLayout layout_bars(const NativeRows& rows, double magnitude) {
         const auto slot = static_cast<std::size_t>(*rows[series].front().number);
         result.slots = std::max(result.slots, slot + 1);
     }
-    struct Totals { double positive = 0; double negative = 0; };
+    struct Totals {
+        double positive = 0;
+        double negative = 0;
+    };
     std::vector<Totals> totals(result.slots * categories);
     for (std::size_t series = 1; series < rows.size(); ++series) {
         const auto slot = static_cast<std::size_t>(*rows[series].front().number);

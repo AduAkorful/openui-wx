@@ -8,19 +8,19 @@
 #include "theme/vector_icons.hpp"
 
 #include <wx/bmpbuttn.h>
-#include <wx/button.h>
-#include <wx/dcclient.h>
-#include <wx/colour.h>
-#include <wx/scrolwin.h>
 #include <wx/brush.h>
+#include <wx/button.h>
+#include <wx/colour.h>
+#include <wx/dcclient.h>
 #include <wx/graphics.h>
-#include <wx/pen.h>
-#include <wx/settings.h>
 #include <wx/image.h>
+#include <wx/pen.h>
+#include <wx/scrolwin.h>
+#include <wx/settings.h>
+#include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/toplevel.h>
 #include <wx/weakref.h>
-#include <wx/sizer.h>
 
 #include <algorithm>
 #include <cmath>
@@ -59,17 +59,14 @@ int max_per_row(CardBlockKind kind) {
 // The width of one carousel card, as upstream's carousel-item rules set it.
 int track_item_width(CardBlockKind kind, bool narrow_block, bool responsive, bool narrow_top) {
     switch (kind) {
-    case CardBlockKind::carousel:
-        return narrow_top ? 248 : 280;
+    case CardBlockKind::carousel: return narrow_top ? 248 : 280;
     case CardBlockKind::overview:
         // Upstream narrows overview cards whether or not the block is responsive.
         return narrow_block ? 200 : 240;
     case CardBlockKind::composite:
-    case CardBlockKind::visual:
-        return responsive && narrow_block ? 280 : 320;
+    case CardBlockKind::visual: return responsive && narrow_block ? 280 : 320;
     case CardBlockKind::snippet:
-    case CardBlockKind::context:
-        break;
+    case CardBlockKind::context: break;
     }
     return responsive && narrow_block ? 240 : 280;
 }
@@ -262,8 +259,8 @@ void CardLayout::RepositionChildren(const wxSize&) {
 
 CardBlockControl::CardBlockControl(wxWindow* parent)
     : DisplayPanel(parent),
-      viewport_(new Display<wxScrolledWindow>(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-                                                 wxHSCROLL | wxTAB_TRAVERSAL)),
+      viewport_(
+          new Display<wxScrolledWindow>(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxHSCROLL | wxTAB_TRAVERSAL)),
       left_fade_(new EdgeFade(this, true)),
       right_fade_(new EdgeFade(this, false)),
       previous_holder_(new FloatingPlate(this)),
@@ -290,8 +287,8 @@ CardBlockControl::CardBlockControl(wxWindow* parent)
     viewport_->SetMinSize({FromDIP(220), FromDIP(32)});
     // Keyboard order follows reading order: back, the slides, then forward.
     previous_holder_->MoveBeforeInTabOrder(viewport_);
-    for (auto [holder, button, name] : {std::tuple{previous_holder_, previous_, "Previous slide"},
-                                        std::tuple{next_holder_, next_, "Next slide"}}) {
+    for (auto [holder, button, name] :
+         {std::tuple{previous_holder_, previous_, "Previous slide"}, std::tuple{next_holder_, next_, "Next slide"}}) {
         // Upstream's square, small, secondary IconButton.
         style_button(*button, 1 | (1 << 3), true);
         button->SetToolTip(name);
@@ -413,9 +410,12 @@ void CardBlockControl::reveal(const wxWindow& focused) {
     const int left = viewport_->CalcUnscrolledPosition(card.GetPosition()).x;
     const int width = viewport_->GetClientSize().x;
     const int view = offset();
-    if (left < view || card.GetSize().x > width) scroll_to(left);
-    else if (left + card.GetSize().x > view + width) scroll_to(left + card.GetSize().x - width);
-    else update_edges();
+    if (left < view || card.GetSize().x > width)
+        scroll_to(left);
+    else if (left + card.GetSize().x > view + width)
+        scroll_to(left + card.GetSize().x - width);
+    else
+        update_edges();
 }
 
 std::vector<int> CardBlockControl::item_lefts() const {
@@ -435,8 +435,8 @@ void CardBlockControl::page(int direction) {
     // Like upstream, the current slide is the first whose left edge is in view.
     const int view = offset();
     const auto found = std::find_if(lefts.begin(), lefts.end(), [view](int left) { return left >= view; });
-    const auto current = found == lefts.end() ? static_cast<int>(lefts.size()) - 1
-                                              : static_cast<int>(found - lefts.begin());
+    const auto current =
+        found == lefts.end() ? static_cast<int>(lefts.size()) - 1 : static_cast<int>(found - lefts.begin());
     const auto target = std::clamp(current + direction, 0, static_cast<int>(lefts.size()) - 1);
     scroll_to(lefts[static_cast<std::size_t>(target)]);
 }
@@ -465,8 +465,8 @@ void CardBlockControl::wheel(wxMouseEvent& event) {
     const bool across = event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL || event.ShiftDown();
     if (carousel_ && across && scroll_range() > 0 && event.GetWheelDelta() > 0) {
         const int sign = event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL ? 1 : -1;
-        const int pixels = sign * event.GetWheelRotation() * event.GetLinesPerAction() * FromDIP(wheel_line)
-            / event.GetWheelDelta();
+        const int pixels =
+            sign * event.GetWheelRotation() * event.GetLinesPerAction() * FromDIP(wheel_line) / event.GetWheelDelta();
         scroll_to(offset() + pixels);
         if (kind_ == CardBlockKind::carousel) snap_timer_.StartOnce(snap_delay_ms);
         return;
@@ -532,13 +532,10 @@ double card_radius(CardLook look) {
     switch (look) {
     case CardLook::snippet:
     case CardLook::overview:
-    case CardLook::slide:
-        return 14;
-    case CardLook::context:
-        return 12;
+    case CardLook::slide: return 14;
+    case CardLook::context: return 12;
     case CardLook::composite:
-    case CardLook::visual:
-        break;
+    case CardLook::visual: break;
     }
     return 16;
 }
@@ -546,16 +543,12 @@ double card_radius(CardLook look) {
 // The chevron a clickable card shows, by kind; visual cards draw theirs in a badge.
 int chevron_size(const CardItemSpec& spec) {
     switch (spec.look) {
-    case CardLook::snippet:
-        return spec.value ? 0 : 14;
-    case CardLook::overview:
-        return 14;
-    case CardLook::context:
-        return 16;
+    case CardLook::snippet: return spec.value ? 0 : 14;
+    case CardLook::overview: return 14;
+    case CardLook::context: return 16;
     case CardLook::composite:
     case CardLook::visual:
-    case CardLook::slide:
-        break;
+    case CardLook::slide: break;
     }
     return 0;
 }
@@ -569,8 +562,10 @@ constexpr double overlay_dark = 0.6;
 // Whether a window, or anything inside it, is narrower than its text needs.
 void restyle_tags(wxWindow& window) {
     for (auto* child : window.GetChildren()) {
-        if (auto* tags = dynamic_cast<TagStrip*>(child)) tags->restyle();
-        else restyle_tags(*child);
+        if (auto* tags = dynamic_cast<TagStrip*>(child))
+            tags->restyle();
+        else
+            restyle_tags(*child);
     }
 }
 
@@ -609,8 +604,8 @@ void set_tooltip(wxWindow& window, const wxString& tip) {
 wxBitmap cover(const wxBitmap& picture, const wxSize& size) {
     if (!picture.IsOk() || size.x <= 0 || size.y <= 0) return {};
     auto image = picture.ConvertToImage();
-    const double ratio = std::max(static_cast<double>(size.x) / image.GetWidth(),
-                                  static_cast<double>(size.y) / image.GetHeight());
+    const double ratio =
+        std::max(static_cast<double>(size.x) / image.GetWidth(), static_cast<double>(size.y) / image.GetHeight());
     const int width = std::max(size.x, static_cast<int>(std::ceil(image.GetWidth() * ratio)));
     const int height = std::max(size.y, static_cast<int>(std::ceil(image.GetHeight() * ratio)));
     image.Rescale(width, height, wxIMAGE_QUALITY_HIGH);
@@ -651,16 +646,12 @@ wxColour CardItemControl::fill(const CalmPalette& palette) const {
     const auto back = behind();
     const auto subtle = mix(back, palette.ink, 0.03);
     switch (spec_.look) {
-    case CardLook::context:
-        return spec_.action || spec_.tinted ? mix(back, palette.ink, 0.055) : subtle;
-    case CardLook::visual:
-        return subtle;
-    case CardLook::slide:
-        return spec_.tinted ? subtle : palette.surface;
+    case CardLook::context: return spec_.action || spec_.tinted ? mix(back, palette.ink, 0.055) : subtle;
+    case CardLook::visual: return subtle;
+    case CardLook::slide: return spec_.tinted ? subtle : palette.surface;
     case CardLook::snippet:
     case CardLook::overview:
-    case CardLook::composite:
-        break;
+    case CardLook::composite: break;
     }
     return spec_.action ? palette.surface : subtle;
 }
@@ -759,8 +750,7 @@ void CardItemControl::arrange(wxWindow& part, std::string_view slot, int& propor
         break;
     case CardLook::snippet:
     case CardLook::overview:
-    case CardLook::slide:
-        break;
+    case CardLook::slide: break;
     }
     apply_colours();
 }
@@ -769,8 +759,9 @@ bool CardItemControl::Layout() {
     const bool laid = ClickSurface::Layout();
     // Upstream pushes the body to the card's foot when the card is taller than its content.
     if (foot_ && foot_->IsShown() && foot_->GetParent() == this) {
-        const int inset = spec_.look == CardLook::visual      ? FromDIP(panel_padding)
-                        : spec_.look == CardLook::composite ? FromDIP(composite_half_gap) : 0;
+        const int inset = spec_.look == CardLook::visual ? FromDIP(panel_padding)
+            : spec_.look == CardLook::composite          ? FromDIP(composite_half_gap)
+                                                         : 0;
         const int bottom = GetClientSize().y - FromDIP(card_padding(spec_.look)) - inset;
         const auto rect = foot_->GetRect();
         if (bottom - rect.height > rect.y) foot_->Move(rect.x, bottom - rect.height);
@@ -805,8 +796,8 @@ void CardItemControl::update_tooltips() {
         auto* window = contents_->GetItem(side)->GetWindow();
         if (!window) continue;
         snippet_text(*window, side == 1);
-        set_tooltip(*window, truncated(*window) ? tip(spec_.tooltip[2 * side], spec_.tooltip[2 * side + 1])
-                                                : wxString());
+        set_tooltip(*window,
+                    truncated(*window) ? tip(spec_.tooltip[2 * side], spec_.tooltip[2 * side + 1]) : wxString());
     }
 }
 
@@ -854,8 +845,8 @@ void CardItemControl::paint_accessory(wxGraphicsContext& gc, const wxRect2DDoubl
     const int size = chevron_size(spec_);
     const auto area = accessory_->GetRect();
     // Context chevrons take the card's text colour, softened as upstream's 0.7 opacity.
-    const auto ink = spec_.look == CardLook::context ? mix(fill(palette), pictured() ? *wxWHITE : palette.ink, 0.7)
-                                                     : palette.sub;
+    const auto ink =
+        spec_.look == CardLook::context ? mix(fill(palette), pictured() ? *wxWHITE : palette.ink, 0.7) : palette.sub;
     if (const auto chevron = vector_icon("chevron-right", size, ink); chevron.IsOk()) {
         const int side = FromDIP(size);
         gc.DrawBitmap(chevron.GetBitmapFor(this), area.x, area.y + (area.height - side) / 2.0, side, side);
@@ -870,8 +861,8 @@ void CardItemControl::paint_outside(wxGraphicsContext& gc, const wxRect2DDouble&
     // upstream also shrinks it slightly.
     if (can_activate() && !hovered()) {
         const auto shadow = spec_.look == CardLook::snippet || spec_.look == CardLook::visual ? Shadow::s
-            : spec_.look == CardLook::overview || spec_.look == CardLook::composite             ? Shadow::m
-                                                                                                 : Shadow::none;
+            : spec_.look == CardLook::overview || spec_.look == CardLook::composite           ? Shadow::m
+                                                                                              : Shadow::none;
         shadow_.paint(gc, bounds, radius, shadow, calm_palette(), *this);
     }
     if (focused()) {

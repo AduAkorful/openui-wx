@@ -21,8 +21,8 @@ struct LucideName {
 constexpr std::size_t longest_name = 256;
 
 std::optional<std::uint16_t> shape_named(const LucideName* first, const LucideName* last, std::string_view key) {
-    const auto found = std::lower_bound(first, last, key,
-                                        [](const LucideName& entry, std::string_view wanted) { return entry.name < wanted; });
+    const auto found = std::lower_bound(
+        first, last, key, [](const LucideName& entry, std::string_view wanted) { return entry.name < wanted; });
     if (found == last || found->name != key) return std::nullopt;
     return found->shape;
 }
@@ -109,19 +109,49 @@ std::optional<std::string_view> lucide_icon(std::string_view name) {
 
 std::string_view lucide_fallback_name(std::string_view category) {
     // Upstream's categoryFallbacks: a topical icon for each of Lucide's categories.
-    static constexpr std::pair<std::string_view, std::string_view> fallbacks[] = {
-        {"accessibility", "accessibility"}, {"account", "user"}, {"animals", "cat"}, {"arrows", "arrow-right"},
-        {"brands", "box"}, {"buildings", "building"}, {"charts", "chart-line"}, {"communication", "message-square"},
-        {"connectivity", "wifi"}, {"cursors", "mouse-pointer"}, {"design", "palette"}, {"development", "code"},
-        {"devices", "smartphone"}, {"emoji", "smile"}, {"files", "file"}, {"finance", "dollar-sign"},
-        {"food-beverage", "cooking-pot"}, {"gaming", "gamepad"}, {"home", "house"}, {"layout", "layout"},
-        {"mail", "mail"}, {"math", "calculator"}, {"medical", "heart-pulse"}, {"multimedia", "music"},
-        {"nature", "tree-pine"}, {"navigation", "map-pin"}, {"notifications", "bell"}, {"people", "users"},
-        {"photography", "camera"}, {"science", "microscope"}, {"seasons", "sun"}, {"security", "shield"},
-        {"shapes", "circle"}, {"shopping", "shopping-cart"}, {"social", "share-2"}, {"sports", "trophy"},
-        {"sustainability", "leaf"}, {"text", "type"}, {"time", "clock"}, {"tools", "wrench"},
-        {"transportation", "car"}, {"travel", "plane"}, {"weather", "cloud"},
-    };
+    static constexpr std::pair<std::string_view, std::string_view> fallbacks[] = {{"accessibility", "accessibility"},
+                                                                                  {"account", "user"},
+                                                                                  {"animals", "cat"},
+                                                                                  {"arrows", "arrow-right"},
+                                                                                  {"brands", "box"},
+                                                                                  {"buildings", "building"},
+                                                                                  {"charts", "chart-line"},
+                                                                                  {"communication", "message-square"},
+                                                                                  {"connectivity", "wifi"},
+                                                                                  {"cursors", "mouse-pointer"},
+                                                                                  {"design", "palette"},
+                                                                                  {"development", "code"},
+                                                                                  {"devices", "smartphone"},
+                                                                                  {"emoji", "smile"},
+                                                                                  {"files", "file"},
+                                                                                  {"finance", "dollar-sign"},
+                                                                                  {"food-beverage", "cooking-pot"},
+                                                                                  {"gaming", "gamepad"},
+                                                                                  {"home", "house"},
+                                                                                  {"layout", "layout"},
+                                                                                  {"mail", "mail"},
+                                                                                  {"math", "calculator"},
+                                                                                  {"medical", "heart-pulse"},
+                                                                                  {"multimedia", "music"},
+                                                                                  {"nature", "tree-pine"},
+                                                                                  {"navigation", "map-pin"},
+                                                                                  {"notifications", "bell"},
+                                                                                  {"people", "users"},
+                                                                                  {"photography", "camera"},
+                                                                                  {"science", "microscope"},
+                                                                                  {"seasons", "sun"},
+                                                                                  {"security", "shield"},
+                                                                                  {"shapes", "circle"},
+                                                                                  {"shopping", "shopping-cart"},
+                                                                                  {"social", "share-2"},
+                                                                                  {"sports", "trophy"},
+                                                                                  {"sustainability", "leaf"},
+                                                                                  {"text", "type"},
+                                                                                  {"time", "clock"},
+                                                                                  {"tools", "wrench"},
+                                                                                  {"transportation", "car"},
+                                                                                  {"travel", "plane"},
+                                                                                  {"weather", "cloud"}};
     const auto key = lower(std::string(trim(category)));
     for (const auto& [name, icon] : fallbacks) {
         if (name == key) return icon;

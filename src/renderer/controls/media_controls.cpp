@@ -19,8 +19,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <numeric>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <vector>
 
@@ -32,9 +32,7 @@ constexpr std::size_t max_original_pixels = 16 * 1024 * 1024;
 constexpr std::size_t max_scaled_pixels = 8 * 1024 * 1024;
 constexpr std::size_t max_scaled_entries = 128;
 
-std::size_t pixels(const wxBitmap& bitmap) {
-    return static_cast<std::size_t>(bitmap.GetWidth()) * bitmap.GetHeight();
-}
+std::size_t pixels(const wxBitmap& bitmap) { return static_cast<std::size_t>(bitmap.GetWidth()) * bitmap.GetHeight(); }
 
 void set_label(wxStaticText& label, const wxString& text) {
     label.SetLabelText(text);
@@ -44,10 +42,10 @@ void set_label(wxStaticText& label, const wxString& text) {
 } // namespace
 
 bool ImageRegistry::add(std::string_view source, const wxBitmap& bitmap) {
-    if (source.empty() || source.size() > 2048 || source.find('\0') != std::string_view::npos
-        || !bitmap.IsOk() || bitmap.GetWidth() <= 0 || bitmap.GetHeight() <= 0
-        || bitmap.GetWidth() > 2048 || bitmap.GetHeight() > 2048
-        || originals_.size() >= max_resources || original_pixels_ + pixels(bitmap) > max_original_pixels) return false;
+    if (source.empty() || source.size() > 2048 || source.find('\0') != std::string_view::npos || !bitmap.IsOk()
+        || bitmap.GetWidth() <= 0 || bitmap.GetHeight() <= 0 || bitmap.GetWidth() > 2048 || bitmap.GetHeight() > 2048
+        || originals_.size() >= max_resources || original_pixels_ + pixels(bitmap) > max_original_pixels)
+        return false;
     const auto inserted = originals_.emplace(std::string(source), bitmap).second;
     if (inserted) original_pixels_ += pixels(bitmap);
     return inserted;
@@ -66,7 +64,7 @@ Target target(const wxBitmap& original, wxWindow& window, int width, int height)
     const auto limit_width = std::clamp(static_cast<int>(window.FromDIP(width) * scale), 1, 2048);
     const auto limit_height = std::clamp(static_cast<int>(window.FromDIP(height) * scale), 1, 2048);
     const double ratio = std::min({1.0, static_cast<double>(limit_width) / original.GetWidth(),
-                                  static_cast<double>(limit_height) / original.GetHeight()});
+                                   static_cast<double>(limit_height) / original.GetHeight()});
     return {std::max(1, static_cast<int>(std::lround(original.GetWidth() * ratio))),
             std::max(1, static_cast<int>(std::lround(original.GetHeight() * ratio))), scale};
 }
@@ -86,8 +84,8 @@ wxBitmap scaled(const wxBitmap& original, const Target& size) {
 wxBitmap cropped(const wxBitmap& original, int w, int h, double scale) {
     auto image = original.ConvertToImage();
     if (!image.IsOk()) return {};
-    const double ratio = std::max(static_cast<double>(w) / original.GetWidth(),
-                                  static_cast<double>(h) / original.GetHeight());
+    const double ratio =
+        std::max(static_cast<double>(w) / original.GetWidth(), static_cast<double>(h) / original.GetHeight());
     const int fill_w = std::max(w, static_cast<int>(std::ceil(original.GetWidth() * ratio)));
     const int fill_h = std::max(h, static_cast<int>(std::ceil(original.GetHeight() * ratio)));
     image.Rescale(fill_w, fill_h, wxIMAGE_QUALITY_HIGH);
@@ -219,17 +217,19 @@ wxBitmap blurred_backdrop(const wxBitmap& original, wxSize size, double scale, d
     const double layer_h = layer_w * original.GetHeight() / original.GetWidth();
     auto source = original.ConvertToImage();
     if (!source.IsOk()) return {};
-    source.Rescale(std::max(1, static_cast<int>(std::lround(layer_w))), std::max(1, static_cast<int>(std::lround(layer_h))),
-                   wxIMAGE_QUALITY_HIGH);
+    source.Rescale(std::max(1, static_cast<int>(std::lround(layer_w))),
+                   std::max(1, static_cast<int>(std::lround(layer_h))), wxIMAGE_QUALITY_HIGH);
     wxImage canvas(w + 2 * margin, h + 2 * margin);
     canvas.InitAlpha();
     std::fill_n(canvas.GetAlpha(), canvas.GetWidth() * canvas.GetHeight(), 0);
     canvas.Paste(source, (canvas.GetWidth() - source.GetWidth()) / 2, (canvas.GetHeight() - source.GetHeight()) / 2);
     if (!source.HasAlpha()) {
         // Paste copies colour only; mark where the picture lies.
-        const int left = (canvas.GetWidth() - source.GetWidth()) / 2, top = (canvas.GetHeight() - source.GetHeight()) / 2;
+        const int left = (canvas.GetWidth() - source.GetWidth()) / 2,
+                  top = (canvas.GetHeight() - source.GetHeight()) / 2;
         for (int y = std::max(0, top); y < std::min(canvas.GetHeight(), top + source.GetHeight()); ++y) {
-            for (int x = std::max(0, left); x < std::min(canvas.GetWidth(), left + source.GetWidth()); ++x) canvas.SetAlpha(x, y, 255);
+            for (int x = std::max(0, left); x < std::min(canvas.GetWidth(), left + source.GetWidth()); ++x)
+                canvas.SetAlpha(x, y, 255);
         }
     }
     // Two box passes of radius 3 come close to the Gaussian CSS draws, deviation 12 / 4.
@@ -237,8 +237,8 @@ wxBitmap blurred_backdrop(const wxBitmap& original, wxSize size, double scale, d
     canvas = canvas.GetSubImage({margin, margin, w, h});
     auto* alpha = canvas.GetAlpha();
     for (int i = 0; i < w * h; ++i) alpha[i] = static_cast<unsigned char>(alpha[i] / 5);
-    canvas.Rescale(std::max(1, static_cast<int>(std::lround(size.x * scale))), std::max(1, static_cast<int>(std::lround(size.y * scale))),
-                   wxIMAGE_QUALITY_BILINEAR);
+    canvas.Rescale(std::max(1, static_cast<int>(std::lround(size.x * scale))),
+                   std::max(1, static_cast<int>(std::lround(size.y * scale))), wxIMAGE_QUALITY_BILINEAR);
     return wxBitmap(canvas, wxBITMAP_SCREEN_DEPTH, scale);
 }
 
@@ -266,7 +266,8 @@ public:
     }
 
     // Returns whether the picture is available.
-    bool update(const std::string& source, const wxString& name, PictureLook look, bool loading, ImageRegistry& images) {
+    bool update(const std::string& source, const wxString& name, PictureLook look, bool loading,
+                ImageRegistry& images) {
         images_ = &images;
         const auto natural = images.natural_size(source);
         available_ = natural.has_value();
@@ -328,7 +329,8 @@ private:
         const int height = size.y - 2 * FromDIP(block_pad_y);
         const int room = size.x - 2 * FromDIP(block_pad_x);
         const int shaped = natural_.y > 0
-            ? static_cast<int>(std::lround(double(height - 2 * border) * natural_.x / natural_.y)) + 2 * border : room;
+            ? static_cast<int>(std::lround(double(height - 2 * border) * natural_.x / natural_.y)) + 2 * border
+            : room;
         const int width = std::clamp(shaped, 1, std::max(1, room));
         return {(size.x - width) / 2, FromDIP(block_pad_y), width, height};
     }
@@ -350,14 +352,16 @@ private:
         picture_ = images_->cover_view(source_, *this, box.GetSize());
         if (picture_.IsOk()) {
             const double radius = look_ == PictureLook::block
-                ? (bare(size.x) ? block_radius : block_picture_radius) - block_border : image_radius;
+                ? (bare(size.x) ? block_radius : block_picture_radius) - block_border
+                : image_radius;
             picture_ = round_corners(picture_, FromDIP(radius) * picture_.GetScaleFactor());
         }
         backdrop_ = {};
         if (look_ == PictureLook::block && !bare(size.x)) {
             if (const auto* original = images_->original(source_)) {
                 backdrop_ = blurred_backdrop(*original, size, scale, FromDIP(10) / 10.0);
-                if (backdrop_.IsOk()) backdrop_ = round_corners(backdrop_, FromDIP(block_radius) * backdrop_.GetScaleFactor());
+                if (backdrop_.IsOk())
+                    backdrop_ = round_corners(backdrop_, FromDIP(block_radius) * backdrop_.GetScaleFactor());
             }
         }
         Refresh(false);
@@ -376,8 +380,10 @@ private:
         const wxRect2DDouble all(0, 0, size.x, size.y);
         const double outer = FromDIP(look_ == PictureLook::block ? block_radius : image_radius);
         if (loading_) {
-            if (look_ == PictureLook::block) paint_loader(*gc, size);
-            else if (look_ == PictureLook::banner) paint_rounded(*gc, all, outer, palette.sunk);
+            if (look_ == PictureLook::block)
+                paint_loader(*gc, size);
+            else if (look_ == PictureLook::banner)
+                paint_rounded(*gc, all, outer, palette.sunk);
             return;
         }
         if (!available_ || !picture_.IsOk()) {
@@ -395,7 +401,8 @@ private:
             const double radius = FromDIP(bare(size.x) ? block_radius : block_picture_radius);
             auto ring = gc->CreatePath();
             ring.AddRoundedRectangle(box.x, box.y, box.width, box.height, radius);
-            ring.AddRoundedRectangle(box.x + width, box.y + width, box.width - 2 * width, box.height - 2 * width, radius - width);
+            ring.AddRoundedRectangle(box.x + width, box.y + width, box.width - 2 * width, box.height - 2 * width,
+                                     radius - width);
             gc->SetBrush(wxBrush(with_alpha(palette.ink, 0.06)));
             gc->FillPath(ring, wxODDEVEN_RULE);
             gc->DrawBitmap(picture_, box.x + width, box.y + width, box.width - 2 * width, box.height - 2 * width);
@@ -412,7 +419,8 @@ private:
 
     void paint_loader(wxGraphicsContext& gc, wxSize size) const {
         const double turn = motion_enabled()
-            ? std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - spin_start_).count(), 1.0) : 0.0;
+            ? std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - spin_start_).count(), 1.0)
+            : 0.0;
         const double width = FromDIP(loader_width);
         const double radius = FromDIP(loader_size) / 2.0 - width / 2;
         const double cx = size.x / 2.0, cy = size.y / 2.0;
@@ -457,8 +465,12 @@ Tone badge_tone(const wxString& variant) {
 } // namespace
 
 MediaControl::MediaControl(wxWindow* parent)
-    : DisplayPanel(parent), layout_(new wxBoxSizer(wxVERTICAL)), tile_(new MediaTile(this)),
-      frame_(new PictureFrame(this)), bitmap_(new wxStaticBitmap(tile_, wxID_ANY, wxBitmapBundle{})), caption_(new PlainText(this, wxID_ANY, {})),
+    : DisplayPanel(parent),
+      layout_(new wxBoxSizer(wxVERTICAL)),
+      tile_(new MediaTile(this)),
+      frame_(new PictureFrame(this)),
+      bitmap_(new wxStaticBitmap(tile_, wxID_ANY, wxBitmapBundle{})),
+      caption_(new PlainText(this, wxID_ANY, {})),
       lines_(new TextLines(this)) {
     auto* centre = new wxBoxSizer(wxVERTICAL);
     centre->AddStretchSpacer();
@@ -525,24 +537,28 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
         bitmap_->SetBitmap(bundle);
         bitmap_->Show(bundle.IsOk());
     }
-    if (!spec.badge.empty()) tile_->set_fill(badge_tone(spec.badge).fill);
-    else if (spec.avatar) tile_->set_fill(calm_palette().sunk);
-    else tile_->set_fill(std::nullopt);
+    if (!spec.badge.empty())
+        tile_->set_fill(badge_tone(spec.badge).fill);
+    else if (spec.avatar)
+        tile_->set_fill(calm_palette().sunk);
+    else
+        tile_->set_fill(std::nullopt);
     tile_->Show(!picture);
     frame_->Show(picture);
     // A badge or avatar keeps its square while its picture is missing.
     tile_->SetMinSize(framed ? FromDIP(wxSize(spec.badge.empty() ? spec.width : spec.height, spec.height))
                              : wxDefaultSize);
-    const auto alt = spec.icon ? (name.empty() ? wxString("Icon") : name)
-                               : (spec.alt.empty() ? wxString("Image") : spec.alt);
+    const auto alt =
+        spec.icon ? (name.empty() ? wxString("Icon") : name) : (spec.alt.empty() ? wxString("Image") : spec.alt);
     bitmap_->SetName(alt);
     bitmap_->SetToolTip(alt);
 #if defined(__linux__) && defined(__WXGTK3__)
     if (bitmap_->IsShown()) set_gtk_accessible_name(bitmap_->GetHandle(), alt);
 #endif
-    const auto caption = picture ? wxString{} : unavailable_ ? (spec.icon ? "Icon unavailable: " + alt
-                                        : (spec.alt.empty() ? wxString("Image unavailable") : "Image unavailable: " + alt))
-                                      : (spec.icon || framed ? wxString{} : spec.alt);
+    const auto caption = picture ? wxString{}
+        : unavailable_           ? (spec.icon ? "Icon unavailable: " + alt
+                                              : (spec.alt.empty() ? wxString("Image unavailable") : "Image unavailable: " + alt))
+                                 : (spec.icon || framed ? wxString{} : spec.alt);
     set_label(*caption_, caption);
     lines_->update({.primary = spec.title, .secondary = spec.subtitle, .style = spec.text});
     lines_->Show(!spec.title.empty() || !spec.subtitle.empty());
@@ -620,8 +636,7 @@ GridPlan grid_plan(std::size_t count, bool narrow) {
     default:
         // A large image beside four, or a pair over three in a narrow window.
         if (narrow) {
-            return {{1, 1, 1, 1, 1, 1}, 2,
-                    {{0, 0, 1, 3}, {0, 3, 1, 3}, {1, 0, 1, 2}, {1, 2, 1, 2}, {1, 4, 1, 2}}};
+            return {{1, 1, 1, 1, 1, 1}, 2, {{0, 0, 1, 3}, {0, 3, 1, 3}, {1, 0, 1, 2}, {1, 2, 1, 2}, {1, 4, 1, 2}}};
         }
         return {{2, 1, 1}, 2, {{0, 0, 2, 1}, {0, 1, 1, 1}, {0, 2, 1, 1}, {1, 1, 1, 1}, {1, 2, 1, 1}}};
     }
@@ -630,8 +645,7 @@ GridPlan grid_plan(std::size_t count, bool narrow) {
 enum Corner { top_left = 1, top_right = 2, bottom_left = 4, bottom_right = 8 };
 
 // A rectangle with only the given corners rounded.
-wxGraphicsPath corner_path(wxGraphicsContext& gc, double x, double y, double w, double h, double radius,
-                           int corners) {
+wxGraphicsPath corner_path(wxGraphicsContext& gc, double x, double y, double w, double h, double radius, int corners) {
     const auto r = [&](int corner) { return corners & corner ? std::min({radius, w / 2, h / 2}) : 0.0; };
     auto path = gc.CreatePath();
     path.MoveToPoint(x + r(top_left), y);
@@ -809,10 +823,9 @@ GalleryControl::Placement GalleryControl::place(int width) const {
         const bool last_row = cell.row + cell.rows == plan.rows;
         const bool first_column = cell.column == 0;
         const bool last_column = cell.column + cell.columns == columns;
-        placement.corners.push_back((first_row && first_column ? top_left : 0)
-                                    | (first_row && last_column ? top_right : 0)
-                                    | (last_row && first_column ? bottom_left : 0)
-                                    | (last_row && last_column ? bottom_right : 0));
+        placement.corners.push_back(
+            (first_row && first_column ? top_left : 0) | (first_row && last_column ? top_right : 0)
+            | (last_row && first_column ? bottom_left : 0) | (last_row && last_column ? bottom_right : 0));
     }
     placement.height = static_cast<int>(std::lround(top_of(plan.rows) - gap));
     return placement;
@@ -899,8 +912,8 @@ void GalleryControl::open_preview(std::size_t index) {
     images.reserve(data_.size());
     for (const auto& row : data_) {
         const auto source = row[0].text.utf8_string();
-        images.push_back({images_->render(source, *this, 640, 420), images_->cover(source, *this, 96, 64),
-                          row[1].text, row[2].text});
+        images.push_back({images_->render(source, *this, 640, 420), images_->cover(source, *this, 96, 64), row[1].text,
+                          row[2].text});
     }
     GalleryPreview preview(wxGetTopLevelParent(this), std::move(images), index);
     preview.ShowModal();

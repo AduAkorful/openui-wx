@@ -42,9 +42,8 @@ inline ScatterLayout layout_scatter(const NativeRows& rows) {
     for (std::size_t index = 1; index < rows.size(); ++index) {
         const auto& row = rows[index];
         const double z = row[3].number.value_or(0);
-        result.points.push_back({static_cast<std::size_t>(*row[0].number),
-                                 result.x.unit(*row[1].number), result.y.unit(*row[2].number),
-                                 z > 0 ? std::sqrt(z / max_z) : 0});
+        result.points.push_back({static_cast<std::size_t>(*row[0].number), result.x.unit(*row[1].number),
+                                 result.y.unit(*row[2].number), z > 0 ? std::sqrt(z / max_z) : 0});
     }
     return result;
 }

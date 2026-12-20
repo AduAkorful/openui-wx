@@ -39,7 +39,8 @@ void expect_gaps(const char* source, const char* expected, const char* message) 
 
 int main() {
     // h:has(+p) 8, p:has(+p) 18, p:has(+ul) 8, li 8, then ul's 24 below the list.
-    expect_gaps("# Title\n\nOne\n\nTwo\n\n- a\n- b\n\nAfter", "0 8 18 8 8 24", "headings, paragraphs and a bullet list");
+    expect_gaps("# Title\n\nOne\n\nTwo\n\n- a\n- b\n\nAfter", "0 8 18 8 8 24",
+                "headings, paragraphs and a bullet list");
     // An ordered list leaves ol's 20px.
     expect_gaps("1. a\n2. b\n\nText", "0 8 20", "an ordered list");
     // A nested list opens 8px below its item's text and its parent list carries on 8px below.
@@ -75,7 +76,8 @@ int main() {
         check(marks[3].open.empty() && marks[3].close.empty(), "a quoted code block takes no marks");
     }
 
-    const auto spans = parse_markdown("**b** *i* ~~s~~ `c` [l](https://x.example/?a=1&b=\"2\") <&>", {true, false})[0].spans;
+    const auto spans =
+        parse_markdown("**b** *i* ~~s~~ `c` [l](https://x.example/?a=1&b=\"2\") <&>", {true, false})[0].spans;
     InlineMarkupStyle style;
     style.native_links = true;
     style.code_background = "#eeeeee";
@@ -86,7 +88,9 @@ int main() {
     check(native.markup.find("<span weight=\"560\">b</span>") != std::string::npos
               && native.markup.find("<i>i</i>") != std::string::npos
               && native.markup.find("<s>s</s>") != std::string::npos
-              && native.markup.find("<span background=\"#eeeeee\">\xe2\x80\xaf" "c\xe2\x80\xaf</span>") != std::string::npos,
+              && native.markup.find("<span background=\"#eeeeee\">\xe2\x80\xaf"
+                                    "c\xe2\x80\xaf</span>")
+                  != std::string::npos,
           "strong, emphasis, strike and code map to Pango markup");
     check(native.markup.find("<a href=\"https://x.example/?a=1&amp;b=&quot;2&quot;\">l</a>") != std::string::npos
               && native.markup.ends_with(" &lt;&amp;&gt;"),

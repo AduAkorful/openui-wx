@@ -63,8 +63,9 @@ void Workbench::refresh_renderer_profile() {
     const auto& events = trace_.events();
     const auto selected = trace_rows_->GetSelection();
     const bool replaying = current_mode_ == Mode::trace;
-    const auto position = replaying ? trace_position_ :
-        selected == wxNOT_FOUND ? events.size() : static_cast<std::size_t>(selected) + 1;
+    const auto position = replaying ? trace_position_
+        : selected == wxNOT_FOUND   ? events.size()
+                                    : static_cast<std::size_t>(selected) + 1;
     if (position == 0 || position > events.size()) {
         profile_event_->SetLabel("Capture a session or open a replay file.");
         show_text(*captured_profile_, {});
@@ -72,10 +73,13 @@ void Workbench::refresh_renderer_profile() {
         return;
     }
     const auto& event = events[position - 1];
-    profile_event_->SetLabel(wxString::Format("Event %zu", position) + display(" · ") + display(trace_name(event.kind)));
+    profile_event_->SetLabel(wxString::Format("Event %zu", position) + display(" · ")
+                             + display(trace_name(event.kind)));
     show_text(*captured_profile_, format_stream_metrics(event.metrics, "No captured measurement for this event."));
-    show_text(*replayed_profile_, format_stream_metrics(replaying ? replayed_metrics_ : std::nullopt,
-        replaying ? "No replay measurement for this event." : "Replay this event to measure it again."));
+    show_text(*replayed_profile_,
+              format_stream_metrics(replaying ? replayed_metrics_ : std::nullopt,
+                                    replaying ? "No replay measurement for this event."
+                                              : "Replay this event to measure it again."));
 }
 
 void Workbench::refresh_inspectors() {
@@ -110,9 +114,10 @@ const ComponentRow* Workbench::selected_row() const {
 void Workbench::update_tree(const std::vector<ComponentInspection>& components) {
     if (std::equal(tree_components_.begin(), tree_components_.end(), components.begin(), components.end(),
                    [](const auto& left, const auto& right) {
-                       return left.key == right.key && left.parent == right.parent
-                           && left.type == right.type && left.statement == right.statement;
-                   })) return;
+                       return left.key == right.key && left.parent == right.parent && left.type == right.type
+                           && left.statement == right.statement;
+                   }))
+        return;
 
     const auto* selected = selected_row();
     const auto selected_key = selected ? tree_components_[selected->index].key : std::string{};
@@ -154,8 +159,9 @@ void Workbench::show_component() {
         return;
     }
     const auto& component = snapshot->components[row->index];
-    show_text(*details_, "Type: " + display(component.type) + "\nStatement: " + display(component.statement)
-        + "\nInstance: " + display(component.key) + "\nDisplay text: " + display(component.display_text));
+    show_text(*details_,
+              "Type: " + display(component.type) + "\nStatement: " + display(component.statement)
+                  + "\nInstance: " + display(component.key) + "\nDisplay text: " + display(component.display_text));
 }
 
 } // namespace openui::workbench

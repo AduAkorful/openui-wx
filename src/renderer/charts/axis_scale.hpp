@@ -115,7 +115,8 @@ public:
         const double gap = std::abs(ticks[1] - ticks[0]);
         if (!std::isfinite(gap) || gap == 0) return;
         // Allow for rounding in the subtraction: 0.3 - 0.2 falls just short of 0.1.
-        const double rounding = std::max(std::abs(ticks[0]), std::abs(ticks[1])) * std::numeric_limits<double>::epsilon();
+        const double rounding =
+            std::max(std::abs(ticks[0]), std::abs(ticks[1])) * std::numeric_limits<double>::epsilon();
         precision_ = static_cast<int>(std::max(0.0, -std::floor(std::log10(gap + rounding))));
     }
 
@@ -169,7 +170,8 @@ struct NumericScale {
             const AxisTickFormat format(values);
             for (const double value : values) {
                 if (!std::isfinite(value)) return evenly(count);
-                result.push_back({value, std::clamp((value / magnitude - low) / (high - low), 0.0, 1.0), format(value)});
+                result.push_back(
+                    {value, std::clamp((value / magnitude - low) / (high - low), 0.0, 1.0), format(value)});
             }
             if (!result.empty()) return result;
         }
@@ -184,9 +186,9 @@ private:
             const double fraction = static_cast<double>(part) / parts;
             const double scaled = part == parts ? high : low + (high - low) * fraction;
             const double value = scaled * magnitude;
-            result.push_back({value, fraction,
-                              std::isfinite(value) ? tick_number(value)
-                                                   : wxString::Format("%.2g x %.2g", scaled, magnitude)});
+            result.push_back(
+                {value, fraction,
+                 std::isfinite(value) ? tick_number(value) : wxString::Format("%.2g x %.2g", scaled, magnitude)});
         }
         return result;
     }
@@ -215,9 +217,9 @@ struct PlacedTick {
 
 // How the captions of a horizontal axis may be laid out.
 struct TickFit {
-    double width;         // the space the captions may use
-    double spacing;       // the room to aim for per tick; upstream's is 60px
-    double gap;           // the least space between captions; upstream's is 4px
+    double width;            // the space the captions may use
+    double spacing;          // the room to aim for per tick; upstream's is 60px
+    double gap;              // the least space between captions; upstream's is 4px
     bool edge_align = false; // whether the first and last captions line up with the ends
 };
 
@@ -239,8 +241,8 @@ std::vector<PlacedTick> fit_axis_ticks(const NumericScale& scale, const TickFit&
             const double x = position(tick.fraction);
             // d3 can give a single tick for a count of two; with no step to read the precision
             // from, the value is kept as it is rather than rounded.
-            const auto caption = ticks.size() == 1 && std::abs(tick.value) < 1000 ? shortest_number(tick.value)
-                                                                                   : tick.caption;
+            const auto caption =
+                ticks.size() == 1 && std::abs(tick.value) < 1000 ? shortest_number(tick.value) : tick.caption;
             const double width = std::ceil(measure(caption));
             double left = x - width / 2;
             if (index == 0 && (fit.edge_align || x < width / 2)) {

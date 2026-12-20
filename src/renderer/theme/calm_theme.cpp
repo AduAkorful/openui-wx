@@ -97,8 +97,10 @@ button.openui-chip { border-radius: 999px; padding: 3px 12px; min-height: 22px; 
 button.openui-option-card { border-radius: 12px; padding: 14px 18px; }
 button.openui-option-card image { margin-bottom: 6px; }
 button.openui-option-card:checked { box-shadow: inset 0 0 0 1px %s; }
-)CSS", css_colour(palette.tone("danger").ink), css_colour(palette.accent_ink), css_colour(palette.surface),
-                            css_colour(palette.line), css_colour(mix(palette.surface, palette.ink, 0.05)),
+)CSS",
+                            css_colour(palette.tone("danger").ink), css_colour(palette.accent_ink),
+                            css_colour(palette.surface), css_colour(palette.line),
+                            css_colour(mix(palette.surface, palette.ink, 0.05)),
                             css_colour(mix(palette.surface, palette.accent, palette.dark ? 0.2 : 0.12)),
                             css_colour(palette.accent), css_colour(palette.accent_ink), css_colour(palette.accent));
 }
@@ -110,7 +112,7 @@ void install_css() {
     using DefaultScreen = void* (*)();
     using AddProvider = void (*)(void*, void*, unsigned);
     static const auto load = gtk_symbol<LoadData>("gtk_css_provider_load_from_data");
-    static void* const provider = [] () -> void* {
+    static void* const provider = []() -> void* {
         const auto create = gtk_symbol<NewProvider>("gtk_css_provider_new");
         const auto screen = gtk_symbol<DefaultScreen>("gdk_screen_get_default");
         const auto add = gtk_symbol<AddProvider>("gtk_style_context_add_provider_for_screen");
@@ -128,8 +130,7 @@ void install_css() {
     if (load(provider, utf8.data(), -1, nullptr)) loaded = css;
 }
 
-void set_classes(GtkWidget* widget, std::initializer_list<const char*> remove,
-                 std::initializer_list<const char*> add) {
+void set_classes(GtkWidget* widget, std::initializer_list<const char*> remove, std::initializer_list<const char*> add) {
     const auto& gtk = gtk_styling();
     if (!widget || !gtk.ready()) return;
     install_css();
@@ -238,8 +239,7 @@ void paint_raised(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radi
     paint_rounded(gc, rect, radius, fill);
 }
 
-void paint_icon(wxGraphicsContext& gc, CalmIcon icon, const wxRect2DDouble& box, const wxColour& colour,
-                double scale) {
+void paint_icon(wxGraphicsContext& gc, CalmIcon icon, const wxRect2DDouble& box, const wxColour& colour, double scale) {
     const double cx = box.m_x + box.m_width / 2;
     const double cy = box.m_y + box.m_height / 2;
     const double r = std::min(box.m_width, box.m_height) / 2 - scale;
@@ -337,7 +337,10 @@ void style_button(wxButton& button, int style, bool icon_only) {
     const bool destructive = (style & 4) != 0;
     const int size = (style >> 3) & 3;
     const char* fill = variant == 0 ? (destructive ? "destructive-action" : "suggested-action") : nullptr;
-    const char* text = variant == 0 ? nullptr : destructive ? "openui-danger-text" : variant == 2 ? "openui-accent-text" : nullptr;
+    const char* text = variant == 0 ? nullptr
+        : destructive               ? "openui-danger-text"
+        : variant == 2              ? "openui-accent-text"
+                                    : nullptr;
     const char* scale = size == 1 ? "openui-small" : size == 2 ? "openui-xsmall" : size == 3 ? "openui-large" : nullptr;
     set_classes(button.GetHandle(),
                 {"suggested-action", "destructive-action", "flat", "openui-danger-text", "openui-accent-text",

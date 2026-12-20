@@ -36,9 +36,7 @@ constexpr auto opening_duration = std::chrono::milliseconds(150);
 constexpr int opening_frame_ms = 16;
 constexpr double opening_rise = 0.02;
 
-wxColour backdrop_colour() {
-    return with_alpha(*wxBLACK, calm_palette().dark ? backdrop_dark : backdrop_light);
-}
+wxColour backdrop_colour() { return with_alpha(*wxBLACK, calm_palette().dark ? backdrop_dark : backdrop_light); }
 
 } // namespace
 
@@ -140,8 +138,8 @@ ModalControl::ModalControl(wxWindow* parent, wxWindow& host) : DisplayPanel(pare
     close_ = new wxBitmapButton(card_, wxID_CLOSE, vector_icon("x", close_icon, palette.sub), wxDefaultPosition,
                                 FromDIP(wxSize(close_size, close_size)), wxBORDER_NONE);
     close_->SetToolTip("Close");
-    content_ = new Display<wxScrolledWindow>(card_, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-                                             wxVSCROLL | wxTAB_TRAVERSAL);
+    content_ =
+        new Display<wxScrolledWindow>(card_, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
     content_->SetBackgroundColour(palette.surface);
     content_->SetScrollRate(0, FromDIP(16));
     children_ = new wxBoxSizer(wxVERTICAL);
@@ -193,9 +191,7 @@ ModalControl::~ModalControl() {
     if (overlay_ && !overlay_->IsBeingDeleted()) overlay_->Destroy();
 }
 
-wxWindow* ModalControl::card() const {
-    return card_;
-}
+wxWindow* ModalControl::card() const { return card_; }
 
 bool ModalControl::Show(bool show) {
     // The placeholder itself is never shown; hiding it (on removal) also hides the dialog.
@@ -203,9 +199,7 @@ bool ModalControl::Show(bool show) {
     return wxPanel::Show(false);
 }
 
-bool ModalControl::showing() const {
-    return overlay_ && overlay_->IsShown();
-}
+bool ModalControl::showing() const { return overlay_ && overlay_->IsShown(); }
 
 void ModalControl::on_host_size(wxSizeEvent& event) {
     event.Skip();
@@ -279,9 +273,7 @@ void ModalControl::fit() {
     overlay_->Refresh();
 }
 
-ModalBackdrop* ModalControl::backdrop() const {
-    return static_cast<ModalBackdrop*>(overlay_.get());
-}
+ModalBackdrop* ModalControl::backdrop() const { return static_cast<ModalBackdrop*>(overlay_.get()); }
 
 void ModalControl::place_card() {
     const auto rise = static_cast<int>(std::lround((1 - arrived_) * opening_rise * card_rect_.height));

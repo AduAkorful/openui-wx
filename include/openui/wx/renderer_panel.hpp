@@ -176,8 +176,8 @@ public:
     [[nodiscard]] std::vector<ToolRequest> poll_tools(SessionId session);
     [[nodiscard]] UpdateResult confirm_mutation(SessionId session, std::uint64_t id, bool approved);
     // On success, result holds a JSON value. On failure it is ignored.
-    [[nodiscard]] UpdateResult complete_tool(SessionId session, std::uint64_t id,
-                                             bool success, std::string_view result);
+    [[nodiscard]] UpdateResult complete_tool(SessionId session, std::uint64_t id, bool success,
+                                             std::string_view result);
 
     void set_action_handler(std::function<void(const ActionEvent&)> handler);
 

@@ -67,7 +67,10 @@ void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
         rect.y -= flag & wxTOP ? border : 0;
         rect.width += (flag & wxLEFT ? border : 0) + (flag & wxRIGHT ? border : 0);
         rect.height += (flag & wxTOP ? border : 0) + (flag & wxBOTTOM ? border : 0);
-        if (horizontal) rect.x += offset; else rect.y += offset;
+        if (horizontal)
+            rect.x += offset;
+        else
+            rect.y += offset;
         item->SetDimension(rect.GetPosition(), rect.GetSize());
     }
 }

@@ -10,10 +10,10 @@ void Workbench::export_trace() {
     if (dialog.ShowModal() != wxID_OK) return;
     const auto& events = trace_.events();
     const auto& sample = events[std::min<std::size_t>(1, events.size() - 1)];
-    const auto message = "Save a metadata summary to:\n" + dialog.GetPath() +
-        "\n\nIncludes sequence, session and revision IDs, relative times, event kinds, results, and counts."
-        "\nOmits source, prompts, and form state. The summary cannot be replayed." +
-        "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result));
+    const auto message = "Save a metadata summary to:\n" + dialog.GetPath()
+        + "\n\nIncludes sequence, session and revision IDs, relative times, event kinds, results, and counts."
+          "\nOmits source, prompts, and form state. The summary cannot be replayed."
+        + "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result));
     wxMessageDialog confirmation(this, message, "Review trace export", wxOK | wxCANCEL);
     confirmation.SetOKLabel("Export summary");
     if (confirmation.ShowModal() != wxID_OK) return;
@@ -27,22 +27,22 @@ void Workbench::export_trace() {
 void Workbench::export_replay_file() {
     if (capturing_ || !trace_.can_export_replay()) return;
     wxFileDialog dialog(this, "Export replay file", {}, "openui-trace.ouwxtrace",
-                        "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace",
-                        wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+                        "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     if (dialog.ShowModal() != wxID_OK) return;
     const auto& events = trace_.events();
     const auto& sample = events[std::min<std::size_t>(1, events.size() - 1)];
     const wxString inputs = trace_.includes_text_input()
         ? "\nAlso includes typed text, control IDs, focus and caret positions, and runtime state fingerprints."
         : wxString{};
-    const auto message = "Save a replay file to:\n" + dialog.GetPath() +
-        "\n\nIncludes raw source bytes, event results, revisions, component types and parent indexes, and diagnostic codes."
-        "\nAvailable renderer measurements include runtime and native reconciliation durations and widget operations with session-local IDs." +
-        inputs + "\nExport only non-sensitive sessions. Recorded source and opted-in text are stored verbatim." +
-        "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result)) +
-        display(" · ") + wxString::Format("%zu source bytes", sample.bytes.size());
-    wxMessageDialog confirmation(this, message, "Export unredacted source?",
-                                 wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
+    const auto message = "Save a replay file to:\n" + dialog.GetPath()
+        + "\n\nIncludes raw source bytes, event results, revisions, component types and parent indexes, and diagnostic "
+          "codes."
+          "\nAvailable renderer measurements include runtime and native reconciliation durations and widget operations "
+          "with session-local IDs."
+        + inputs + "\nExport only non-sensitive sessions. Recorded source and opted-in text are stored verbatim."
+        + "\n\nSample event: " + display(trace_name(sample.kind)) + " · " + display(trace_result(sample.result))
+        + display(" · ") + wxString::Format("%zu source bytes", sample.bytes.size());
+    wxMessageDialog confirmation(this, message, "Export unredacted source?", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
     confirmation.SetYesNoLabels("Export source", "Cancel");
     if (confirmation.ShowModal() != wxID_YES) return;
     SetStatusText(trace_.write_replay(dialog.GetPath()) ? "Replay file exported." : "Could not save the replay file.");
@@ -52,8 +52,7 @@ void Workbench::export_failing_prefix() {
     if (current_mode_ != Mode::trace || !first_trace_difference_) return;
     const auto count = first_trace_difference_->event;
     wxFileDialog destination(this, "Export failing prefix", {}, "failing-prefix.ouwxtrace",
-                             "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace",
-                             wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+                             "OpenUI WX replay files (*.ouwxtrace)|*.ouwxtrace", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     if (destination.ShowModal() != wxID_OK) return;
     const auto path = destination.GetPath();
     if (review_failing_prefix(count, path) && !save_failing_prefix(path, count)) {
@@ -82,8 +81,9 @@ bool Workbench::review_failing_prefix(std::size_t count, const wxString& path) {
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* description = new wxStaticText(&review, wxID_ANY,
-        wxString::Format("Export events 1 through %zu to ", count) + path +
-        "\nSource and typed values are saved verbatim. Select an event and page through its payload to review it.");
+                                         wxString::Format("Export events 1 through %zu to ", count) + path
+                                             + "\nSource and typed values are saved verbatim. Select an event and page "
+                                               "through its payload to review it.");
     description->Wrap(FromDIP(650));
     layout->Add(description, 0, wxEXPAND | wxALL, FromDIP(8));
 
@@ -93,8 +93,8 @@ bool Workbench::review_failing_prefix(std::size_t count, const wxString& path) {
     auto* preview = readonly_text(&review, "Included event preview");
     auto* preview_column = new wxBoxSizer(wxVERTICAL);
     auto* pagination = new wxBoxSizer(wxHORIZONTAL);
-    pagination->Add(new wxStaticText(&review, wxID_ANY, "Payload page"), 0,
-                    wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    pagination->Add(new wxStaticText(&review, wxID_ANY, "Payload page"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
+                    FromDIP(6));
     auto* page = new wxSpinCtrl(&review, wxID_ANY, {}, wxDefaultPosition, FromDIP(wxSize(90, -1)),
                                 wxSP_ARROW_KEYS | wxTE_PROCESS_ENTER, 1, 1, 1, "payload-page");
     auto* page_count = new wxStaticText(&review, wxID_ANY, "of 1");
@@ -126,8 +126,8 @@ bool Workbench::review_failing_prefix(std::size_t count, const wxString& path) {
         if (event.kind == TraceKind::text_position && !event.input_key.empty()) {
             text += wxString::Format("Caret  %llu", static_cast<unsigned long long>(event.caret));
         } else if (has_source_bytes(event.kind) || event.kind == TraceKind::text_edit) {
-            const auto offset = std::min(event.bytes.size(),
-                static_cast<std::size_t>(page->GetValue() - 1) * trace_preview_bytes);
+            const auto offset =
+                std::min(event.bytes.size(), static_cast<std::size_t>(page->GetValue() - 1) * trace_preview_bytes);
             const auto bytes = std::string_view(event.bytes).substr(offset, trace_preview_bytes);
             text += wxString::Format("Bytes [%zu, %zu) of %zu\n", offset, offset + bytes.size(), event.bytes.size());
             text += bytes.empty() ? wxString("(Empty)") : escaped_trace_bytes(bytes);
@@ -139,7 +139,8 @@ bool Workbench::review_failing_prefix(std::size_t count, const wxString& path) {
         const auto selection = rows->GetSelection();
         if (selection == wxNOT_FOUND) return;
         const auto size = trace_.events()[static_cast<std::size_t>(selection)].bytes.size();
-        const auto pages = static_cast<int>(std::max<std::size_t>(1, (size + trace_preview_bytes - 1) / trace_preview_bytes));
+        const auto pages =
+            static_cast<int>(std::max<std::size_t>(1, (size + trace_preview_bytes - 1) / trace_preview_bytes));
         page->SetRange(1, pages);
         page->SetValue(1);
         page->Enable(pages > 1);

@@ -29,7 +29,8 @@ char fold(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a
 
 bool same(std::string_view a, std::string_view b, bool folded) {
     if (!folded) return a == b;
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return fold(x) == fold(y); });
+    return a.size() == b.size()
+        && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return fold(x) == fold(y); });
 }
 
 bool contains(Words words, std::string_view word, bool folded = false) {
@@ -46,21 +47,21 @@ struct Grammar {
     Words function_after{}; // a word after one of these is a function name
     bool slash_comments = true;
     bool hash_comments = false;
-    bool calls = true;           // a word before `(` is a function
-    bool caps_constants = false; // an all-capitals word is a constant
-    bool capital_classes = false;// a capitalised word is a class name
-    bool templates = false;      // backtick strings with `${}` interpolation
-    char interpolation = 0;      // '$' for "${}" in double-quoted strings, '#' for "#{}"
-    bool calls_first = false;    // a word before `(` is a function even after `class`
-    bool regexes = false;        // `/.../flags` literals
-    bool raw_backticks = false;  // backtick strings without interpolation
-    bool triple_strings = false; // """ and ''' strings, with f-string interpolation
-    bool chars = false;          // 'x' is a character literal; otherwise ' delimits strings
-    bool lifetimes = false;      // 'a is a lifetime
-    bool macros = false;         // word! is a macro
-    bool attributes = false;     // #[...] is an attribute
-    bool annotations = false;    // @name is an annotation
-    bool preprocessor = false;   // # directives
+    bool calls = true;            // a word before `(` is a function
+    bool caps_constants = false;  // an all-capitals word is a constant
+    bool capital_classes = false; // a capitalised word is a class name
+    bool templates = false;       // backtick strings with `${}` interpolation
+    char interpolation = 0;       // '$' for "${}" in double-quoted strings, '#' for "#{}"
+    bool calls_first = false;     // a word before `(` is a function even after `class`
+    bool regexes = false;         // `/.../flags` literals
+    bool raw_backticks = false;   // backtick strings without interpolation
+    bool triple_strings = false;  // """ and ''' strings, with f-string interpolation
+    bool chars = false;           // 'x' is a character literal; otherwise ' delimits strings
+    bool lifetimes = false;       // 'a is a lifetime
+    bool macros = false;          // word! is a macro
+    bool attributes = false;      // #[...] is an attribute
+    bool annotations = false;     // @name is an annotation
+    bool preprocessor = false;    // # directives
     bool dollar_variables = false;
     bool php_delimiters = false; // <?php and ?>
     bool colon_operator = true;  // `:` is an operator rather than punctuation
@@ -69,164 +70,346 @@ struct Grammar {
 // Prism's word lists, by language. Where a list is long only the words likely in an answer's
 // snippet are kept; a word missing here is drawn in the surrounding colour, as Prism draws
 // any word it does not know.
-constexpr std::string_view js_keywords[] = {"as", "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger",
-    "default", "delete", "do", "else", "enum", "export", "extends", "finally", "for", "from", "function", "get", "if",
-    "implements", "import", "in", "instanceof", "interface", "let", "new", "null", "of", "package", "private", "protected",
-    "public", "return", "set", "static", "super", "switch", "this", "throw", "try", "typeof", "undefined", "var", "void",
-    "while", "with", "yield"};
-constexpr std::string_view js_control[] = {"as", "default", "export", "from", "import", "await", "break", "catch", "continue",
-    "do", "else", "finally", "for", "if", "return", "switch", "throw", "try", "while", "yield"};
-constexpr std::string_view js_classes[] = {"Array", "ArrayBuffer", "BigInt", "Boolean", "DataView", "Date", "Error", "Function",
-    "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise", "Proxy", "Reflect", "RegExp", "Set", "String", "Symbol",
-    "WeakMap", "WeakSet", "WebAssembly", "console"};
-constexpr std::string_view js_constants[] = {"document", "localStorage", "location", "navigator", "performance",
-    "sessionStorage", "window"};
-constexpr std::string_view ts_keywords[] = {"abstract", "as", "asserts", "async", "await", "break", "case", "catch", "class",
-    "const", "constructor", "continue", "debugger", "declare", "default", "delete", "do", "else", "enum", "export",
-    "extends", "finally", "for", "from", "function", "get", "if", "implements", "import", "in", "infer", "instanceof",
-    "interface", "is", "keyof", "let", "module", "namespace", "new", "null", "of", "package", "private", "protected",
-    "public", "readonly", "require", "return", "satisfies", "set", "static", "super", "switch", "this", "throw", "try",
-    "type", "typeof", "undefined", "var", "void", "while", "with", "yield"};
-constexpr std::string_view ts_builtins[] = {"Array", "Function", "Promise", "any", "boolean", "console", "never", "number",
-    "string", "symbol", "unknown"};
+constexpr std::string_view js_keywords[] = {
+    "as",        "async",   "await",    "break", "case",   "catch",      "class",   "const",     "continue",
+    "debugger",  "default", "delete",   "do",    "else",   "enum",       "export",  "extends",   "finally",
+    "for",       "from",    "function", "get",   "if",     "implements", "import",  "in",        "instanceof",
+    "interface", "let",     "new",      "null",  "of",     "package",    "private", "protected", "public",
+    "return",    "set",     "static",   "super", "switch", "this",       "throw",   "try",       "typeof",
+    "undefined", "var",     "void",     "while", "with",   "yield"};
+constexpr std::string_view js_control[] = {"as",     "default",  "export", "from", "import",  "await", "break",
+                                           "catch",  "continue", "do",     "else", "finally", "for",   "if",
+                                           "return", "switch",   "throw",  "try",  "while",   "yield"};
+constexpr std::string_view js_classes[] = {
+    "Array", "ArrayBuffer", "BigInt", "Boolean", "DataView", "Date",        "Error",  "Function", "Intl",
+    "JSON",  "Map",         "Math",   "Number",  "Object",   "Promise",     "Proxy",  "Reflect",  "RegExp",
+    "Set",   "String",      "Symbol", "WeakMap", "WeakSet",  "WebAssembly", "console"};
+constexpr std::string_view js_constants[] = {"document",    "localStorage",   "location", "navigator",
+                                             "performance", "sessionStorage", "window"};
+constexpr std::string_view ts_keywords[] = {
+    "abstract",  "as",      "asserts",     "async",      "await",    "break",     "case",    "catch",
+    "class",     "const",   "constructor", "continue",   "debugger", "declare",   "default", "delete",
+    "do",        "else",    "enum",        "export",     "extends",  "finally",   "for",     "from",
+    "function",  "get",     "if",          "implements", "import",   "in",        "infer",   "instanceof",
+    "interface", "is",      "keyof",       "let",        "module",   "namespace", "new",     "null",
+    "of",        "package", "private",     "protected",  "public",   "readonly",  "require", "return",
+    "satisfies", "set",     "static",      "super",      "switch",   "this",      "throw",   "try",
+    "type",      "typeof",  "undefined",   "var",        "void",     "while",     "with",    "yield"};
+constexpr std::string_view ts_builtins[] = {"Array", "Function", "Promise", "any",    "boolean", "console",
+                                            "never", "number",   "string",  "symbol", "unknown"};
 constexpr std::string_view js_class_after[] = {"class", "extends", "implements", "instanceof", "interface", "new"};
-constexpr std::string_view ts_class_after[] = {"class", "extends", "implements", "instanceof", "interface", "new", "type"};
+constexpr std::string_view ts_class_after[] = {"class",     "extends", "implements", "instanceof",
+                                               "interface", "new",     "type"};
 constexpr std::string_view js_function_after[] = {"function"};
 constexpr std::string_view true_false[] = {"false", "true"};
 
-constexpr std::string_view python_keywords[] = {"and", "as", "assert", "async", "await", "break", "case", "class", "continue",
-    "def", "del", "elif", "else", "except", "exec", "finally", "for", "from", "global", "if", "import", "in", "is",
-    "lambda", "match", "nonlocal", "not", "or", "pass", "print", "raise", "return", "try", "while", "with", "yield"};
-constexpr std::string_view python_builtins[] = {"__import__", "abs", "all", "any", "ascii", "bin", "bool", "bytearray", "bytes",
-    "callable", "chr", "classmethod", "compile", "complex", "delattr", "dict", "dir", "divmod", "enumerate", "eval",
-    "filter", "float", "format", "frozenset", "getattr", "globals", "hasattr", "hash", "help", "hex", "id", "input",
-    "int", "isinstance", "issubclass", "iter", "len", "list", "locals", "map", "max", "memoryview", "min", "next",
-    "object", "oct", "open", "ord", "pow", "property", "range", "repr", "reversed", "round", "set", "setattr", "slice",
-    "sorted", "staticmethod", "str", "sum", "super", "tuple", "type", "vars", "zip"};
+constexpr std::string_view python_keywords[] = {
+    "and",    "as",   "assert", "async", "await",  "break",  "case",    "class",    "continue",
+    "def",    "del",  "elif",   "else",  "except", "exec",   "finally", "for",      "from",
+    "global", "if",   "import", "in",    "is",     "lambda", "match",   "nonlocal", "not",
+    "or",     "pass", "print",  "raise", "return", "try",    "while",   "with",     "yield"};
+constexpr std::string_view python_builtins[] = {
+    "__import__", "abs",        "all",          "any",         "ascii",    "bin",     "bool",    "bytearray",
+    "bytes",      "callable",   "chr",          "classmethod", "compile",  "complex", "delattr", "dict",
+    "dir",        "divmod",     "enumerate",    "eval",        "filter",   "float",   "format",  "frozenset",
+    "getattr",    "globals",    "hasattr",      "hash",        "help",     "hex",     "id",      "input",
+    "int",        "isinstance", "issubclass",   "iter",        "len",      "list",    "locals",  "map",
+    "max",        "memoryview", "min",          "next",        "object",   "oct",     "open",    "ord",
+    "pow",        "property",   "range",        "repr",        "reversed", "round",   "set",     "setattr",
+    "slice",      "sorted",     "staticmethod", "str",         "sum",      "super",   "tuple",   "type",
+    "vars",       "zip"};
 constexpr std::string_view python_booleans[] = {"False", "None", "True"};
 constexpr std::string_view class_word[] = {"class"};
 constexpr std::string_view def_word[] = {"def"};
 
-constexpr std::string_view c_keywords[] = {"asm", "auto", "break", "case", "char", "const", "continue", "default", "do",
-    "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "return",
-    "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "typeof", "union", "unsigned", "void",
-    "volatile", "while", "_Bool", "_Static_assert"};
-constexpr std::string_view c_constants[] = {"EOF", "NULL", "stderr", "stdin", "stdout", "__FILE__", "__LINE__", "__func__"};
-constexpr std::string_view cpp_keywords[] = {"alignas", "alignof", "asm", "auto", "bool", "break", "case", "catch", "char",
-    "char16_t", "char32_t", "char8_t", "class", "co_await", "co_return", "co_yield", "concept", "const", "const_cast",
-    "consteval", "constexpr", "constinit", "continue", "decltype", "default", "delete", "do", "double", "dynamic_cast",
-    "else", "enum", "explicit", "export", "extern", "final", "float", "for", "friend", "goto", "if", "import", "inline",
-    "int", "int16_t", "int32_t", "int64_t", "int8_t", "long", "module", "mutable", "namespace", "new", "noexcept",
-    "nullptr", "operator", "override", "private", "protected", "public", "register", "reinterpret_cast", "requires",
-    "return", "short", "signed", "sizeof", "static", "static_assert", "static_cast", "struct", "switch", "template",
-    "this", "thread_local", "throw", "try", "typedef", "typeid", "typename", "uint16_t", "uint32_t", "uint64_t",
-    "uint8_t", "union", "unsigned", "using", "virtual", "void", "volatile", "wchar_t", "while"};
+constexpr std::string_view c_keywords[] = {
+    "asm",    "auto",     "break",  "case",   "char",          "const",  "continue", "default",
+    "do",     "double",   "else",   "enum",   "extern",        "float",  "for",      "goto",
+    "if",     "inline",   "int",    "long",   "register",      "return", "short",    "signed",
+    "sizeof", "static",   "struct", "switch", "typedef",       "typeof", "union",    "unsigned",
+    "void",   "volatile", "while",  "_Bool",  "_Static_assert"};
+constexpr std::string_view c_constants[] = {"EOF",    "NULL",     "stderr",   "stdin",
+                                            "stdout", "__FILE__", "__LINE__", "__func__"};
+constexpr std::string_view cpp_keywords[] = {"alignas",
+                                             "alignof",
+                                             "asm",
+                                             "auto",
+                                             "bool",
+                                             "break",
+                                             "case",
+                                             "catch",
+                                             "char",
+                                             "char16_t",
+                                             "char32_t",
+                                             "char8_t",
+                                             "class",
+                                             "co_await",
+                                             "co_return",
+                                             "co_yield",
+                                             "concept",
+                                             "const",
+                                             "const_cast",
+                                             "consteval",
+                                             "constexpr",
+                                             "constinit",
+                                             "continue",
+                                             "decltype",
+                                             "default",
+                                             "delete",
+                                             "do",
+                                             "double",
+                                             "dynamic_cast",
+                                             "else",
+                                             "enum",
+                                             "explicit",
+                                             "export",
+                                             "extern",
+                                             "final",
+                                             "float",
+                                             "for",
+                                             "friend",
+                                             "goto",
+                                             "if",
+                                             "import",
+                                             "inline",
+                                             "int",
+                                             "int16_t",
+                                             "int32_t",
+                                             "int64_t",
+                                             "int8_t",
+                                             "long",
+                                             "module",
+                                             "mutable",
+                                             "namespace",
+                                             "new",
+                                             "noexcept",
+                                             "nullptr",
+                                             "operator",
+                                             "override",
+                                             "private",
+                                             "protected",
+                                             "public",
+                                             "register",
+                                             "reinterpret_cast",
+                                             "requires",
+                                             "return",
+                                             "short",
+                                             "signed",
+                                             "sizeof",
+                                             "static",
+                                             "static_assert",
+                                             "static_cast",
+                                             "struct",
+                                             "switch",
+                                             "template",
+                                             "this",
+                                             "thread_local",
+                                             "throw",
+                                             "try",
+                                             "typedef",
+                                             "typeid",
+                                             "typename",
+                                             "uint16_t",
+                                             "uint32_t",
+                                             "uint64_t",
+                                             "uint8_t",
+                                             "union",
+                                             "unsigned",
+                                             "using",
+                                             "virtual",
+                                             "void",
+                                             "volatile",
+                                             "wchar_t",
+                                             "while"};
 constexpr std::string_view cpp_class_after[] = {"class", "struct", "enum", "union", "typename", "concept"};
 constexpr std::string_view c_class_after[] = {"struct", "enum", "union"};
 
-constexpr std::string_view java_keywords[] = {"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
-    "class", "const", "continue", "default", "do", "double", "else", "enum", "exports", "extends", "final", "finally",
-    "float", "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "module", "native",
-    "new", "null", "package", "permits", "private", "protected", "public", "record", "requires", "return", "sealed",
-    "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try",
-    "var", "void", "volatile", "while", "yield"};
-constexpr std::string_view java_class_after[] = {"class", "extends", "implements", "interface", "new", "enum", "record",
-    "throws"};
+constexpr std::string_view java_keywords[] = {
+    "abstract", "assert",    "boolean",  "break",        "byte",     "case",   "catch",      "char",      "class",
+    "const",    "continue",  "default",  "do",           "double",   "else",   "enum",       "exports",   "extends",
+    "final",    "finally",   "float",    "for",          "goto",     "if",     "implements", "import",    "instanceof",
+    "int",      "interface", "long",     "module",       "native",   "new",    "null",       "package",   "permits",
+    "private",  "protected", "public",   "record",       "requires", "return", "sealed",     "short",     "static",
+    "strictfp", "super",     "switch",   "synchronized", "this",     "throw",  "throws",     "transient", "try",
+    "var",      "void",      "volatile", "while",        "yield"};
+constexpr std::string_view java_class_after[] = {"class", "extends", "implements", "interface",
+                                                 "new",   "enum",    "record",     "throws"};
 
-constexpr std::string_view csharp_keywords[] = {"abstract", "as", "async", "await", "base", "bool", "break", "byte", "case",
-    "catch", "char", "checked", "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
-    "enum", "event", "explicit", "extern", "finally", "fixed", "float", "for", "foreach", "get", "goto", "if",
-    "implicit", "in", "init", "int", "interface", "internal", "is", "lock", "long", "namespace", "new", "null",
-    "object", "operator", "out", "override", "params", "private", "protected", "public", "readonly", "record", "ref",
-    "return", "sbyte", "sealed", "set", "short", "sizeof", "static", "string", "struct", "switch", "this", "throw",
-    "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "var", "virtual", "void", "volatile",
-    "where", "while", "yield"};
+constexpr std::string_view csharp_keywords[] = {
+    "abstract",  "as",        "async",    "await",    "base",   "bool",     "break",     "byte",     "case",
+    "catch",     "char",      "checked",  "class",    "const",  "continue", "decimal",   "default",  "delegate",
+    "do",        "double",    "else",     "enum",     "event",  "explicit", "extern",    "finally",  "fixed",
+    "float",     "for",       "foreach",  "get",      "goto",   "if",       "implicit",  "in",       "init",
+    "int",       "interface", "internal", "is",       "lock",   "long",     "namespace", "new",      "null",
+    "object",    "operator",  "out",      "override", "params", "private",  "protected", "public",   "readonly",
+    "record",    "ref",       "return",   "sbyte",    "sealed", "set",      "short",     "sizeof",   "static",
+    "string",    "struct",    "switch",   "this",     "throw",  "try",      "typeof",    "uint",     "ulong",
+    "unchecked", "unsafe",    "ushort",   "using",    "var",    "virtual",  "void",      "volatile", "where",
+    "while",     "yield"};
 constexpr std::string_view csharp_class_after[] = {"class", "struct", "interface", "enum", "record", "new"};
 
-constexpr std::string_view go_keywords[] = {"break", "case", "chan", "const", "continue", "default", "defer", "else",
-    "fallthrough", "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return",
-    "select", "struct", "switch", "type", "var"};
+constexpr std::string_view go_keywords[] = {"break",  "case",        "chan", "const",   "continue", "default", "defer",
+                                            "else",   "fallthrough", "for",  "func",    "go",       "goto",    "if",
+                                            "import", "interface",   "map",  "package", "range",    "return",  "select",
+                                            "struct", "switch",      "type", "var"};
 constexpr std::string_view go_booleans[] = {"_", "false", "iota", "nil", "true"};
-constexpr std::string_view go_builtins[] = {"append", "bool", "byte", "cap", "close", "complex", "complex128", "complex64",
-    "copy", "delete", "error", "float32", "float64", "imag", "int", "int16", "int32", "int64", "int8", "len", "make",
-    "new", "panic", "print", "println", "real", "recover", "rune", "string", "uint", "uint16", "uint32", "uint64",
-    "uint8", "uintptr"};
+constexpr std::string_view go_builtins[] = {
+    "append", "bool",   "byte",    "cap",     "close",  "complex", "complex128", "complex64", "copy",
+    "delete", "error",  "float32", "float64", "imag",   "int",     "int16",      "int32",     "int64",
+    "int8",   "len",    "make",    "new",     "panic",  "print",   "println",    "real",      "recover",
+    "rune",   "string", "uint",    "uint16",  "uint32", "uint64",  "uint8",      "uintptr"};
 
-constexpr std::string_view rust_keywords[] = {"Self", "abstract", "as", "async", "await", "become", "box", "break", "const",
-    "continue", "crate", "do", "dyn", "else", "enum", "extern", "final", "fn", "for", "if", "impl", "in", "let", "loop",
-    "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
-    "super", "trait", "try", "type", "typeof", "union", "unsafe", "unsized", "use", "virtual", "where", "while",
-    "yield", "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize", "str", "u8", "u16", "u32",
-    "u64", "u128", "usize"};
+constexpr std::string_view rust_keywords[] = {
+    "Self",  "abstract", "as",    "async",  "await",   "become", "box",     "break", "const", "continue",
+    "crate", "do",       "dyn",   "else",   "enum",    "extern", "final",   "fn",    "for",   "if",
+    "impl",  "in",       "let",   "loop",   "macro",   "match",  "mod",     "move",  "mut",   "override",
+    "priv",  "pub",      "ref",   "return", "self",    "static", "struct",  "super", "trait", "try",
+    "type",  "typeof",   "union", "unsafe", "unsized", "use",    "virtual", "where", "while", "yield",
+    "bool",  "char",     "f32",   "f64",    "i8",      "i16",    "i32",     "i64",   "i128",  "isize",
+    "str",   "u8",       "u16",   "u32",    "u64",     "u128",   "usize"};
 constexpr std::string_view rust_class_after[] = {"struct", "enum", "trait", "type", "union", "impl"};
 constexpr std::string_view rust_function_after[] = {"fn"};
 
-constexpr std::string_view kotlin_keywords[] = {"abstract", "actual", "annotation", "as", "break", "by", "catch", "class",
-    "companion", "const", "constructor", "continue", "crossinline", "data", "do", "dynamic", "else", "enum", "expect",
-    "external", "final", "finally", "for", "fun", "get", "if", "import", "in", "infix", "init", "inline", "inner",
-    "interface", "internal", "is", "lateinit", "noinline", "null", "object", "open", "operator", "out", "override",
-    "package", "private", "protected", "public", "reified", "return", "sealed", "set", "super", "suspend", "tailrec",
-    "this", "throw", "to", "try", "typealias", "val", "var", "vararg", "when", "where", "while"};
+constexpr std::string_view kotlin_keywords[] = {
+    "abstract",  "actual",   "annotation",  "as",       "break",       "by",        "catch",  "class",
+    "companion", "const",    "constructor", "continue", "crossinline", "data",      "do",     "dynamic",
+    "else",      "enum",     "expect",      "external", "final",       "finally",   "for",    "fun",
+    "get",       "if",       "import",      "in",       "infix",       "init",      "inline", "inner",
+    "interface", "internal", "is",          "lateinit", "noinline",    "null",      "object", "open",
+    "operator",  "out",      "override",    "package",  "private",     "protected", "public", "reified",
+    "return",    "sealed",   "set",         "super",    "suspend",     "tailrec",   "this",   "throw",
+    "to",        "try",      "typealias",   "val",      "var",         "vararg",    "when",   "where",
+    "while"};
 constexpr std::string_view kotlin_function_after[] = {"fun"};
 
-constexpr std::string_view swift_keywords[] = {"Any", "Self", "actor", "as", "associatedtype", "async", "await", "break",
-    "case", "catch", "class", "continue", "convenience", "default", "defer", "deinit", "didSet", "do", "dynamic", "else",
-    "enum", "extension", "fallthrough", "fileprivate", "final", "for", "func", "get", "guard", "if", "import", "in",
-    "indirect", "infix", "init", "inout", "internal", "is", "lazy", "let", "mutating", "open", "operator", "optional",
-    "override", "private", "protocol", "public", "repeat", "required", "rethrows", "return", "self", "set", "some",
-    "static", "struct", "subscript", "super", "switch", "throw", "throws", "try", "typealias", "var", "weak", "where",
-    "while", "willSet"};
+constexpr std::string_view swift_keywords[] = {
+    "Any",      "Self",      "actor",    "as",       "associatedtype", "async",     "await",       "break",
+    "case",     "catch",     "class",    "continue", "convenience",    "default",   "defer",       "deinit",
+    "didSet",   "do",        "dynamic",  "else",     "enum",           "extension", "fallthrough", "fileprivate",
+    "final",    "for",       "func",     "get",      "guard",          "if",        "import",      "in",
+    "indirect", "infix",     "init",     "inout",    "internal",       "is",        "lazy",        "let",
+    "mutating", "open",      "operator", "optional", "override",       "private",   "protocol",    "public",
+    "repeat",   "required",  "rethrows", "return",   "self",           "set",       "some",        "static",
+    "struct",   "subscript", "super",    "switch",   "throw",          "throws",    "try",         "typealias",
+    "var",      "weak",      "where",    "while",    "willSet"};
 constexpr std::string_view swift_booleans[] = {"false", "nil", "true"};
 constexpr std::string_view swift_function_after[] = {"func"};
 
-constexpr std::string_view php_keywords[] = {"abstract", "and", "array", "as", "break", "callable", "case", "catch", "class",
-    "clone", "const", "continue", "declare", "default", "die", "do", "echo", "else", "elseif", "empty", "enum", "eval",
-    "exit", "extends", "final", "finally", "fn", "for", "foreach", "function", "global", "goto", "if", "implements",
-    "include", "include_once", "instanceof", "insteadof", "interface", "isset", "list", "match", "namespace", "never",
-    "new", "or", "parent", "print", "private", "protected", "public", "readonly", "require", "require_once", "return",
-    "self", "static", "switch", "throw", "trait", "try", "unset", "use", "var", "while", "xor", "yield", "null", "bool",
-    "float", "int", "iterable", "mixed", "object", "string", "void"};
+constexpr std::string_view php_keywords[] = {
+    "abstract",   "and",       "array",     "as",      "break",     "callable", "case",       "catch",   "class",
+    "clone",      "const",     "continue",  "declare", "default",   "die",      "do",         "echo",    "else",
+    "elseif",     "empty",     "enum",      "eval",    "exit",      "extends",  "final",      "finally", "fn",
+    "for",        "foreach",   "function",  "global",  "goto",      "if",       "implements", "include", "include_once",
+    "instanceof", "insteadof", "interface", "isset",   "list",      "match",    "namespace",  "never",   "new",
+    "or",         "parent",    "print",     "private", "protected", "public",   "readonly",   "require", "require_once",
+    "return",     "self",      "static",    "switch",  "throw",     "trait",    "try",        "unset",   "use",
+    "var",        "while",     "xor",       "yield",   "null",      "bool",     "float",      "int",     "iterable",
+    "mixed",      "object",    "string",    "void"};
 
-constexpr std::string_view ruby_keywords[] = {"BEGIN", "END", "alias", "and", "begin", "break", "case", "class", "def",
-    "define_method", "defined", "do", "each", "else", "elsif", "end", "ensure", "extend", "for", "if", "in", "include",
-    "module", "new", "next", "nil", "not", "or", "prepend", "private", "protected", "public", "raise", "redo",
-    "require", "rescue", "retry", "return", "self", "super", "then", "throw", "undef", "unless", "until", "when",
-    "while", "yield"};
+constexpr std::string_view ruby_keywords[] = {
+    "BEGIN",     "END",     "alias",  "and",    "begin",   "break",  "case",   "class",  "def",     "define_method",
+    "defined",   "do",      "each",   "else",   "elsif",   "end",    "ensure", "extend", "for",     "if",
+    "in",        "include", "module", "new",    "next",    "nil",    "not",    "or",     "prepend", "private",
+    "protected", "public",  "raise",  "redo",   "require", "rescue", "retry",  "return", "self",    "super",
+    "then",      "throw",   "undef",  "unless", "until",   "when",   "while",  "yield"};
 constexpr std::string_view ruby_class_after[] = {"class", "module"};
 
-constexpr Grammar javascript_grammar{.keywords = js_keywords, .control = js_control, .booleans = true_false,
-    .classes = js_classes, .constants = js_constants, .class_after = js_class_after,
-    .function_after = js_function_after, .caps_constants = true, .capital_classes = true, .templates = true,
-    .regexes = true};
-constexpr Grammar typescript_grammar{.keywords = ts_keywords, .booleans = true_false, .builtins = ts_builtins,
-    .class_after = ts_class_after, .function_after = js_function_after, .caps_constants = true, .templates = true,
-    .regexes = true, .annotations = true};
-constexpr Grammar python_grammar{.keywords = python_keywords, .booleans = python_booleans, .builtins = python_builtins,
-    .class_after = class_word, .function_after = def_word, .slash_comments = false, .hash_comments = true,
-    .calls = false, .triple_strings = true, .annotations = true, .colon_operator = false};
-constexpr Grammar c_grammar{.keywords = c_keywords, .booleans = true_false, .constants = c_constants,
-    .class_after = c_class_after, .chars = true, .preprocessor = true};
-constexpr Grammar cpp_grammar{.keywords = cpp_keywords, .booleans = true_false, .constants = c_constants,
-    .class_after = cpp_class_after, .chars = true, .preprocessor = true};
-constexpr Grammar java_grammar{.keywords = java_keywords, .booleans = true_false, .class_after = java_class_after,
-    .caps_constants = true, .capital_classes = true, .chars = true, .annotations = true};
-constexpr Grammar csharp_grammar{.keywords = csharp_keywords, .booleans = true_false, .class_after = csharp_class_after,
-    .chars = true, .annotations = false, .preprocessor = true};
-constexpr Grammar go_grammar{.keywords = go_keywords, .booleans = go_booleans, .builtins = go_builtins,
-    .raw_backticks = true, .chars = true};
-constexpr Grammar rust_grammar{.keywords = rust_keywords, .booleans = true_false, .class_after = rust_class_after,
-    .function_after = rust_function_after, .caps_constants = true, .capital_classes = true, .chars = true,
-    .lifetimes = true, .macros = true, .attributes = true};
-constexpr Grammar kotlin_grammar{.keywords = kotlin_keywords, .booleans = true_false, .class_after = class_word,
-    .function_after = kotlin_function_after, .interpolation = '$', .calls_first = true, .chars = true,
-    .annotations = true};
-constexpr Grammar swift_grammar{.keywords = swift_keywords, .booleans = swift_booleans, .class_after = class_word,
-    .function_after = swift_function_after, .capital_classes = true, .annotations = true};
-constexpr Grammar php_grammar{.keywords = php_keywords, .booleans = true_false, .class_after = class_word,
-    .hash_comments = true, .dollar_variables = true, .php_delimiters = true};
-constexpr Grammar ruby_grammar{.keywords = ruby_keywords, .booleans = true_false, .class_after = ruby_class_after,
-    .function_after = def_word, .slash_comments = false, .hash_comments = true, .calls = false,
-    .interpolation = '#'};
+constexpr Grammar javascript_grammar{.keywords = js_keywords,
+                                     .control = js_control,
+                                     .booleans = true_false,
+                                     .classes = js_classes,
+                                     .constants = js_constants,
+                                     .class_after = js_class_after,
+                                     .function_after = js_function_after,
+                                     .caps_constants = true,
+                                     .capital_classes = true,
+                                     .templates = true,
+                                     .regexes = true};
+constexpr Grammar typescript_grammar{.keywords = ts_keywords,
+                                     .booleans = true_false,
+                                     .builtins = ts_builtins,
+                                     .class_after = ts_class_after,
+                                     .function_after = js_function_after,
+                                     .caps_constants = true,
+                                     .templates = true,
+                                     .regexes = true,
+                                     .annotations = true};
+constexpr Grammar python_grammar{.keywords = python_keywords,
+                                 .booleans = python_booleans,
+                                 .builtins = python_builtins,
+                                 .class_after = class_word,
+                                 .function_after = def_word,
+                                 .slash_comments = false,
+                                 .hash_comments = true,
+                                 .calls = false,
+                                 .triple_strings = true,
+                                 .annotations = true,
+                                 .colon_operator = false};
+constexpr Grammar c_grammar{.keywords = c_keywords,
+                            .booleans = true_false,
+                            .constants = c_constants,
+                            .class_after = c_class_after,
+                            .chars = true,
+                            .preprocessor = true};
+constexpr Grammar cpp_grammar{.keywords = cpp_keywords,
+                              .booleans = true_false,
+                              .constants = c_constants,
+                              .class_after = cpp_class_after,
+                              .chars = true,
+                              .preprocessor = true};
+constexpr Grammar java_grammar{.keywords = java_keywords,
+                               .booleans = true_false,
+                               .class_after = java_class_after,
+                               .caps_constants = true,
+                               .capital_classes = true,
+                               .chars = true,
+                               .annotations = true};
+constexpr Grammar csharp_grammar{.keywords = csharp_keywords,
+                                 .booleans = true_false,
+                                 .class_after = csharp_class_after,
+                                 .chars = true,
+                                 .annotations = false,
+                                 .preprocessor = true};
+constexpr Grammar go_grammar{
+    .keywords = go_keywords, .booleans = go_booleans, .builtins = go_builtins, .raw_backticks = true, .chars = true};
+constexpr Grammar rust_grammar{.keywords = rust_keywords,
+                               .booleans = true_false,
+                               .class_after = rust_class_after,
+                               .function_after = rust_function_after,
+                               .caps_constants = true,
+                               .capital_classes = true,
+                               .chars = true,
+                               .lifetimes = true,
+                               .macros = true,
+                               .attributes = true};
+constexpr Grammar kotlin_grammar{.keywords = kotlin_keywords,
+                                 .booleans = true_false,
+                                 .class_after = class_word,
+                                 .function_after = kotlin_function_after,
+                                 .interpolation = '$',
+                                 .calls_first = true,
+                                 .chars = true,
+                                 .annotations = true};
+constexpr Grammar swift_grammar{.keywords = swift_keywords,
+                                .booleans = swift_booleans,
+                                .class_after = class_word,
+                                .function_after = swift_function_after,
+                                .capital_classes = true,
+                                .annotations = true};
+constexpr Grammar php_grammar{.keywords = php_keywords,
+                              .booleans = true_false,
+                              .class_after = class_word,
+                              .hash_comments = true,
+                              .dollar_variables = true,
+                              .php_delimiters = true};
+constexpr Grammar ruby_grammar{.keywords = ruby_keywords,
+                               .booleans = true_false,
+                               .class_after = ruby_class_after,
+                               .function_after = def_word,
+                               .slash_comments = false,
+                               .hash_comments = true,
+                               .calls = false,
+                               .interpolation = '#'};
 
 constexpr Grammar json_grammar{.family = Family::json};
 constexpr Grammar shell_grammar{.family = Family::shell};
@@ -309,9 +492,7 @@ private:
     }
 
     char at(std::size_t i) const { return i < code_.size() ? code_[i] : '\0'; }
-    std::size_t line_end(std::size_t i, std::size_t end) const {
-        return std::min(code_.find('\n', i), end);
-    }
+    std::size_t line_end(std::size_t i, std::size_t end) const { return std::min(code_.find('\n', i), end); }
     std::size_t word_end(std::size_t i, std::size_t end) const {
         while (i < end && word_char(code_[i])) ++i;
         return i;
@@ -342,9 +523,12 @@ private:
 // The end of a string opened by `quote` at i, past the closing quote or at the line's end.
 std::size_t Lexer::quoted_end(std::size_t i, std::size_t end, char quote, bool multiline) const {
     for (++i; i < end; ++i) {
-        if (code_[i] == '\\') ++i;
-        else if (code_[i] == quote) return i + 1;
-        else if (code_[i] == '\n' && !multiline) return i;
+        if (code_[i] == '\\')
+            ++i;
+        else if (code_[i] == quote)
+            return i + 1;
+        else if (code_[i] == '\n' && !multiline)
+            return i;
     }
     return std::min(i, end);
 }
@@ -353,7 +537,9 @@ std::size_t Lexer::number_end(std::size_t i, std::size_t end) const {
     const auto start = i;
     while (i < end) {
         const char c = code_[i];
-        if (word_char(c) || (c == '.' && at(i + 1) != '.' && i > start && !(i + 1 < end && word_start(code_[i + 1]) && !digit(code_[i - 1]))))
+        if (word_char(c)
+            || (c == '.' && at(i + 1) != '.' && i > start
+                && !(i + 1 < end && word_start(code_[i + 1]) && !digit(code_[i - 1]))))
             ++i;
         else if (c == '.' && i == start)
             ++i;
@@ -372,8 +558,10 @@ void Lexer::string(const Grammar& grammar, std::size_t start, std::size_t close,
     // brace, Ruby `#{`, JavaScript templates and Kotlin `${`.
     std::string_view opener;
     CodeToken mark = CodeToken::interpolation_mark;
-    if (grammar.templates && quote == '`') opener = "${";
-    else if (grammar.interpolation == '$' && quote == '"') opener = "${";
+    if (grammar.templates && quote == '`')
+        opener = "${";
+    else if (grammar.interpolation == '$' && quote == '"')
+        opener = "${";
     else if (grammar.interpolation == '#' && quote == '"') {
         opener = "#{";
         mark = CodeToken::punctuation;
@@ -465,8 +653,10 @@ void Lexer::clike(const Grammar& g, std::size_t begin, std::size_t end, CodeToke
             int nest = 0;
             auto j = i + 1;
             for (; j < end; ++j) {
-                if (code_[j] == '[') ++nest;
-                else if (code_[j] == ']' && --nest == 0) break;
+                if (code_[j] == '[')
+                    ++nest;
+                else if (code_[j] == ']' && --nest == 0)
+                    break;
             }
             const auto next = std::min(j + 1, end);
             emit(i, next, CodeToken::attr_name);
@@ -525,10 +715,14 @@ void Lexer::clike(const Grammar& g, std::size_t begin, std::size_t end, CodeToke
             auto j = i + 1;
             bool in_class = false;
             for (; j < end && code_[j] != '\n'; ++j) {
-                if (code_[j] == '\\') ++j;
-                else if (code_[j] == '[') in_class = true;
-                else if (code_[j] == ']') in_class = false;
-                else if (code_[j] == '/' && !in_class) break;
+                if (code_[j] == '\\')
+                    ++j;
+                else if (code_[j] == '[')
+                    in_class = true;
+                else if (code_[j] == ']')
+                    in_class = false;
+                else if (code_[j] == '/' && !in_class)
+                    break;
             }
             if (j < end && code_[j] == '/') {
                 const auto next = word_end(j + 1, end);
@@ -563,21 +757,33 @@ void Lexer::clike(const Grammar& g, std::size_t begin, std::size_t end, CodeToke
             const auto word = code_.substr(i, next - i);
             const auto after = skip_blank(next, end);
             CodeToken token = base;
-            if (g.calls_first && at(after) == '(') token = CodeToken::function;
-            else if (!word_before.empty() && contains(g.class_after, word_before)) token = CodeToken::class_name;
-            else if (!word_before.empty() && contains(g.function_after, word_before)) token = CodeToken::function;
-            else if (contains(g.booleans, word)) token = CodeToken::boolean;
-            else if (contains(g.control, word)) token = CodeToken::control;
-            else if (contains(g.keywords, word)) token = CodeToken::keyword;
-            else if (contains(g.builtins, word)) token = CodeToken::builtin;
-            else if (g.macros && at(next) == '!' && at(next + 1) != '=') token = CodeToken::property;
-            else if (g.calls && at(after) == '(') token = CodeToken::function;
-            else if (contains(g.classes, word)) token = CodeToken::class_name;
-            else if (contains(g.constants, word)) token = CodeToken::constant;
+            if (g.calls_first && at(after) == '(')
+                token = CodeToken::function;
+            else if (!word_before.empty() && contains(g.class_after, word_before))
+                token = CodeToken::class_name;
+            else if (!word_before.empty() && contains(g.function_after, word_before))
+                token = CodeToken::function;
+            else if (contains(g.booleans, word))
+                token = CodeToken::boolean;
+            else if (contains(g.control, word))
+                token = CodeToken::control;
+            else if (contains(g.keywords, word))
+                token = CodeToken::keyword;
+            else if (contains(g.builtins, word))
+                token = CodeToken::builtin;
+            else if (g.macros && at(next) == '!' && at(next + 1) != '=')
+                token = CodeToken::property;
+            else if (g.calls && at(after) == '(')
+                token = CodeToken::function;
+            else if (contains(g.classes, word))
+                token = CodeToken::class_name;
+            else if (contains(g.constants, word))
+                token = CodeToken::constant;
             else if (g.caps_constants && upper(word.front()) && word.size() > 1
                      && word.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string_view::npos)
                 token = CodeToken::constant;
-            else if (g.capital_classes && upper(word.front()) && word.size() > 1) token = CodeToken::class_name;
+            else if (g.capital_classes && upper(word.front()) && word.size() > 1)
+                token = CodeToken::class_name;
             const auto stop = token == CodeToken::property && g.macros ? next + 1 : next;
             emit(i, stop, token);
             previous_word = word;
@@ -639,34 +845,40 @@ void Lexer::json(std::size_t begin, std::size_t end) {
         } else if (word_start(c)) {
             const auto next = word_end(i, end);
             const auto word = code_.substr(i, next - i);
-            emit(i, next, word == "true" || word == "false" ? CodeToken::boolean
-                          : word == "null"                  ? CodeToken::keyword
-                                                            : CodeToken::plain);
+            emit(i, next,
+                 word == "true" || word == "false" ? CodeToken::boolean
+                     : word == "null"              ? CodeToken::keyword
+                                                   : CodeToken::plain);
             i = next;
         } else {
-            emit(i, i + 1, c == ':' ? CodeToken::operator_
-                           : std::string_view("{}[],").find(c) != std::string_view::npos ? CodeToken::punctuation
-                                                                                          : CodeToken::plain);
+            emit(i, i + 1,
+                 c == ':'                                                          ? CodeToken::operator_
+                     : std::string_view("{}[],").find(c) != std::string_view::npos ? CodeToken::punctuation
+                                                                                   : CodeToken::plain);
             ++i;
         }
     }
 }
 
-constexpr std::string_view shell_keywords[] = {"if", "then", "else", "elif", "fi", "for", "while", "in", "case", "esac",
-    "function", "select", "do", "done", "until"};
-constexpr std::string_view shell_builtins[] = {".", ":", "alias", "bind", "break", "builtin", "caller", "cd", "command",
-    "continue", "declare", "echo", "enable", "eval", "exec", "exit", "export", "getopts", "hash", "help", "let",
-    "local", "logout", "mapfile", "printf", "pwd", "read", "readarray", "readonly", "return", "set", "shift",
-    "shopt", "source", "test", "times", "trap", "type", "typeset", "ulimit", "umask", "unalias", "unset"};
-constexpr std::string_view shell_commands[] = {"apt", "apt-get", "awk", "basename", "bash", "brew", "bzip2", "cargo", "cat",
-    "chmod", "chown", "cmake", "cp", "curl", "cut", "date", "df", "diff", "dirname", "docker", "du", "env", "file",
-    "find", "git", "grep", "gunzip", "gzip", "head", "hostname", "kill", "less", "ln", "ls", "make", "man", "mkdir",
-    "mv", "nano", "node", "npm", "npx", "ping", "pip", "ps", "python", "python3", "rm", "rmdir", "rsync", "scp", "sed",
-    "sh", "sleep", "sort", "ssh", "sudo", "tail", "tar", "tee", "top", "touch", "tr", "uname", "uniq", "unzip",
-    "vim", "wc", "wget", "which", "whoami", "xargs", "yarn", "zip"};
-constexpr std::string_view shell_environment[] = {"BASH", "BASHOPTS", "BASH_VERSION", "COLUMNS", "EDITOR", "EUID", "HOME",
-    "HOSTNAME", "HOSTTYPE", "IFS", "LANG", "LINES", "LOGNAME", "OLDPWD", "OSTYPE", "PATH", "PPID", "PS1", "PWD",
-    "RANDOM", "SHELL", "SHLVL", "TERM", "UID", "USER"};
+constexpr std::string_view shell_keywords[] = {"if",   "then", "else",     "elif",   "fi", "for",  "while", "in",
+                                               "case", "esac", "function", "select", "do", "done", "until"};
+constexpr std::string_view shell_builtins[] = {
+    ".",      ":",       "alias",  "bind", "break", "builtin",   "caller",   "cd",     "command", "continue", "declare",
+    "echo",   "enable",  "eval",   "exec", "exit",  "export",    "getopts",  "hash",   "help",    "let",      "local",
+    "logout", "mapfile", "printf", "pwd",  "read",  "readarray", "readonly", "return", "set",     "shift",    "shopt",
+    "source", "test",    "times",  "trap", "type",  "typeset",   "ulimit",   "umask",  "unalias", "unset"};
+constexpr std::string_view shell_commands[] = {
+    "apt",   "apt-get", "awk",     "basename", "bash",   "brew",  "bzip2", "cargo",    "cat",    "chmod", "chown",
+    "cmake", "cp",      "curl",    "cut",      "date",   "df",    "diff",  "dirname",  "docker", "du",    "env",
+    "file",  "find",    "git",     "grep",     "gunzip", "gzip",  "head",  "hostname", "kill",   "less",  "ln",
+    "ls",    "make",    "man",     "mkdir",    "mv",     "nano",  "node",  "npm",      "npx",    "ping",  "pip",
+    "ps",    "python",  "python3", "rm",       "rmdir",  "rsync", "scp",   "sed",      "sh",     "sleep", "sort",
+    "ssh",   "sudo",    "tail",    "tar",      "tee",    "top",   "touch", "tr",       "uname",  "uniq",  "unzip",
+    "vim",   "wc",      "wget",    "which",    "whoami", "xargs", "yarn",  "zip"};
+constexpr std::string_view shell_environment[] = {
+    "BASH", "BASHOPTS", "BASH_VERSION", "COLUMNS", "EDITOR", "EUID",   "HOME", "HOSTNAME", "HOSTTYPE",
+    "IFS",  "LANG",     "LINES",        "LOGNAME", "OLDPWD", "OSTYPE", "PATH", "PPID",     "PS1",
+    "PWD",  "RANDOM",   "SHELL",        "SHLVL",   "TERM",   "UID",    "USER"};
 
 void Lexer::shell(std::size_t begin, std::size_t end) {
     // Prism's shell words count only where a command could stand: after space or `;|&(`.
@@ -690,7 +902,8 @@ void Lexer::shell(std::size_t begin, std::size_t end) {
             return j + 2;
         }
         auto next = word_end(j + 1, stop);
-        if (next == j + 1 && j + 1 < stop && std::string_view("#?$!@*-0123456789").find(code_[j + 1]) != std::string_view::npos)
+        if (next == j + 1 && j + 1 < stop
+            && std::string_view("#?$!@*-0123456789").find(code_[j + 1]) != std::string_view::npos)
             next = j + 2;
         const auto name = code_.substr(j + 1, next - j - 1);
         emit(j, next, contains(shell_environment, name) ? CodeToken::constant : CodeToken::variable);
@@ -716,7 +929,8 @@ void Lexer::shell(std::size_t begin, std::size_t end) {
             auto j = i;
             while (j < close) {
                 const auto dollar = code_.find('$', j);
-                if (dollar == std::string_view::npos || dollar + 1 >= close || !(word_start(code_[dollar + 1]) || code_[dollar + 1] == '{')) {
+                if (dollar == std::string_view::npos || dollar + 1 >= close
+                    || !(word_start(code_[dollar + 1]) || code_[dollar + 1] == '{')) {
                     emit(j, close, CodeToken::string);
                     break;
                 }
@@ -733,20 +947,27 @@ void Lexer::shell(std::size_t begin, std::size_t end) {
             i = next;
         } else if (word_start(c) || digit(c) || c == '.') {
             auto next = i;
-            while (next < end && (word_char(code_[next]) || code_[next] == '-' || code_[next] == '.' || code_[next] == '/'))
+            while (next < end
+                   && (word_char(code_[next]) || code_[next] == '-' || code_[next] == '.' || code_[next] == '/'))
                 ++next;
             const auto word = code_.substr(i, next - i);
             CodeToken token = CodeToken::plain;
             const bool command = separated(i) && terminated(next);
             if (separated(i) && at(next) == '=' && word.find_first_of("-/") == std::string_view::npos)
                 token = contains(shell_environment, word) ? CodeToken::constant : CodeToken::variable;
-            else if (separated(i) && (previous == "for" || previous == "select") && word.find_first_of("-/.") == std::string_view::npos)
+            else if (separated(i) && (previous == "for" || previous == "select")
+                     && word.find_first_of("-/.") == std::string_view::npos)
                 token = CodeToken::variable;
-            else if (command && contains(shell_keywords, word)) token = CodeToken::keyword;
-            else if (command && contains(shell_builtins, word)) token = CodeToken::class_name;
-            else if (command && contains(shell_commands, word)) token = CodeToken::function;
-            else if (command && (word == "true" || word == "false")) token = CodeToken::boolean;
-            else if (separated(i) && word.find_first_not_of("0123456789.,") == std::string_view::npos && digit(word.front()))
+            else if (command && contains(shell_keywords, word))
+                token = CodeToken::keyword;
+            else if (command && contains(shell_builtins, word))
+                token = CodeToken::class_name;
+            else if (command && contains(shell_commands, word))
+                token = CodeToken::function;
+            else if (command && (word == "true" || word == "false"))
+                token = CodeToken::boolean;
+            else if (separated(i) && word.find_first_not_of("0123456789.,") == std::string_view::npos
+                     && digit(word.front()))
                 token = CodeToken::number;
             emit(i, next, token);
             previous = word;
@@ -800,9 +1021,11 @@ void Lexer::css(std::size_t begin, std::size_t end, CodeToken base) {
             auto next = j + 1;
             while (next < stop && (word_char(code_[next]) || code_[next] == '-')) ++next;
             const auto word = code_.substr(j, next - j);
-            emit(j, next, at(next) == '(' ? CodeToken::function
-                        : word == "and" || word == "not" || word == "only" || word == "or" ? CodeToken::keyword
-                        : word.starts_with("--") ? CodeToken::variable : base);
+            emit(j, next,
+                 at(next) == '('                                                        ? CodeToken::function
+                     : word == "and" || word == "not" || word == "only" || word == "or" ? CodeToken::keyword
+                     : word.starts_with("--")                                           ? CodeToken::variable
+                                                                                        : base);
             return next;
         }
         if (c == '"' || c == '\'') {
@@ -907,7 +1130,8 @@ void Lexer::markup(std::size_t begin, std::size_t end) {
                 continue;
             }
         }
-        if (rest.front() == '<' && (word_start(at(i + 1)) || at(i + 1) == '/' || at(i + 1) == '!' || at(i + 1) == '?')) {
+        if (rest.front() == '<'
+            && (word_start(at(i + 1)) || at(i + 1) == '/' || at(i + 1) == '!' || at(i + 1) == '?')) {
             const bool closing = at(i + 1) == '/';
             if (at(i + 1) == '!' || at(i + 1) == '?') { // a doctype or declaration
                 const auto close = past('>', i, end);
@@ -950,7 +1174,8 @@ void Lexer::markup(std::size_t begin, std::size_t end) {
                     }
                 } else {
                     auto stop = j;
-                    while (stop < end && !blank(code_[stop]) && std::string_view("\n=>/").find(code_[stop]) == std::string_view::npos)
+                    while (stop < end && !blank(code_[stop])
+                           && std::string_view("\n=>/").find(code_[stop]) == std::string_view::npos)
                         ++stop;
                     if (stop == j) ++stop;
                     emit(j, stop, CodeToken::attr_name);
@@ -963,8 +1188,10 @@ void Lexer::markup(std::size_t begin, std::size_t end) {
             // A script or style element's content is that language's code.
             if (!closing && (tag == "script" || tag == "style")) {
                 const auto finish = std::min(code_.find("</" + std::string(tag), i), end);
-                if (tag == "script") clike(javascript_grammar, i, finish, CodeToken::plain);
-                else css(i, finish);
+                if (tag == "script")
+                    clike(javascript_grammar, i, finish, CodeToken::plain);
+                else
+                    css(i, finish);
                 i = finish;
             }
             continue;
@@ -976,22 +1203,28 @@ void Lexer::markup(std::size_t begin, std::size_t end) {
     }
 }
 
-constexpr std::string_view sql_keywords[] = {"ADD", "ALL", "ALTER", "ANALYZE", "ANY", "AS", "ASC", "AUTO_INCREMENT", "BEGIN",
-    "BIGINT", "BINARY", "BIT", "BLOB", "BOOL", "BOOLEAN", "BY", "CALL", "CASCADE", "CASE", "CHAR", "CHARACTER", "CHECK",
-    "COLLATE", "COLUMN", "COLUMNS", "COMMENT", "COMMIT", "CONSTRAINT", "CREATE", "CROSS", "CURRENT_DATE",
-    "CURRENT_TIMESTAMP", "CURSOR", "DATABASE", "DATE", "DATETIME", "DECIMAL", "DECLARE", "DEFAULT", "DELETE", "DESC",
-    "DESCRIBE", "DISTINCT", "DO", "DOUBLE", "DROP", "ELSE", "END", "ENUM", "ESCAPE", "EXCEPT", "EXEC", "EXECUTE",
-    "EXISTS", "EXPLAIN", "FETCH", "FIRST", "FLOAT", "FOR", "FOREIGN", "FROM", "FULL", "FUNCTION", "GRANT", "GROUP",
-    "HAVING", "IF", "INDEX", "INNER", "INSERT", "INT", "INTEGER", "INTERSECT", "INTERVAL", "INTO", "JOIN", "KEY",
-    "LEFT", "LIMIT", "LOCK", "MERGE", "NATURAL", "NO", "OFFSET", "ON", "OPEN", "ORDER", "OUTER", "OVER", "PARTITION",
-    "PRIMARY", "PROCEDURE", "REFERENCES", "REPLACE", "RETURN", "RETURNS", "REVOKE", "RIGHT", "ROLLBACK", "ROW", "ROWS",
-    "SCHEMA", "SELECT", "SET", "SMALLINT", "TABLE", "TEMPORARY", "TEXT", "THEN", "TIME", "TIMESTAMP", "TO", "TOP",
-    "TRANSACTION", "TRIGGER", "TRUNCATE", "UNION", "UNIQUE", "UNSIGNED", "UPDATE", "USE", "USING", "VALUES",
-    "VARCHAR", "VIEW", "WHEN", "WHERE", "WHILE", "WINDOW", "WITH"};
-constexpr std::string_view sql_functions[] = {"AVG", "COUNT", "FIRST", "FORMAT", "LAST", "LCASE", "LEN", "MAX", "MID", "MIN",
-    "MOD", "NOW", "ROUND", "SUM", "UCASE"};
-constexpr std::string_view sql_operators[] = {"AND", "BETWEEN", "DIV", "ILIKE", "IN", "IS", "LIKE", "NOT", "OR", "REGEXP",
-    "RLIKE", "XOR"};
+constexpr std::string_view sql_keywords[] = {
+    "ADD",       "ALL",         "ALTER",     "ANALYZE",    "ANY",        "AS",      "ASC",          "AUTO_INCREMENT",
+    "BEGIN",     "BIGINT",      "BINARY",    "BIT",        "BLOB",       "BOOL",    "BOOLEAN",      "BY",
+    "CALL",      "CASCADE",     "CASE",      "CHAR",       "CHARACTER",  "CHECK",   "COLLATE",      "COLUMN",
+    "COLUMNS",   "COMMENT",     "COMMIT",    "CONSTRAINT", "CREATE",     "CROSS",   "CURRENT_DATE", "CURRENT_TIMESTAMP",
+    "CURSOR",    "DATABASE",    "DATE",      "DATETIME",   "DECIMAL",    "DECLARE", "DEFAULT",      "DELETE",
+    "DESC",      "DESCRIBE",    "DISTINCT",  "DO",         "DOUBLE",     "DROP",    "ELSE",         "END",
+    "ENUM",      "ESCAPE",      "EXCEPT",    "EXEC",       "EXECUTE",    "EXISTS",  "EXPLAIN",      "FETCH",
+    "FIRST",     "FLOAT",       "FOR",       "FOREIGN",    "FROM",       "FULL",    "FUNCTION",     "GRANT",
+    "GROUP",     "HAVING",      "IF",        "INDEX",      "INNER",      "INSERT",  "INT",          "INTEGER",
+    "INTERSECT", "INTERVAL",    "INTO",      "JOIN",       "KEY",        "LEFT",    "LIMIT",        "LOCK",
+    "MERGE",     "NATURAL",     "NO",        "OFFSET",     "ON",         "OPEN",    "ORDER",        "OUTER",
+    "OVER",      "PARTITION",   "PRIMARY",   "PROCEDURE",  "REFERENCES", "REPLACE", "RETURN",       "RETURNS",
+    "REVOKE",    "RIGHT",       "ROLLBACK",  "ROW",        "ROWS",       "SCHEMA",  "SELECT",       "SET",
+    "SMALLINT",  "TABLE",       "TEMPORARY", "TEXT",       "THEN",       "TIME",    "TIMESTAMP",    "TO",
+    "TOP",       "TRANSACTION", "TRIGGER",   "TRUNCATE",   "UNION",      "UNIQUE",  "UNSIGNED",     "UPDATE",
+    "USE",       "USING",       "VALUES",    "VARCHAR",    "VIEW",       "WHEN",    "WHERE",        "WHILE",
+    "WINDOW",    "WITH"};
+constexpr std::string_view sql_functions[] = {"AVG", "COUNT", "FIRST", "FORMAT", "LAST",  "LCASE", "LEN",  "MAX",
+                                              "MID", "MIN",   "MOD",   "NOW",    "ROUND", "SUM",   "UCASE"};
+constexpr std::string_view sql_operators[] = {"AND",  "BETWEEN", "DIV", "ILIKE",  "IN",    "IS",
+                                              "LIKE", "NOT",     "OR",  "REGEXP", "RLIKE", "XOR"};
 constexpr std::string_view sql_booleans[] = {"FALSE", "NULL", "TRUE"};
 
 void Lexer::sql(std::size_t begin, std::size_t end) {
@@ -1027,16 +1260,18 @@ void Lexer::sql(std::size_t begin, std::size_t end) {
         } else if (word_start(c)) {
             const auto next = word_end(i, end);
             const auto word = code_.substr(i, next - i);
-            emit(i, next, contains(sql_functions, word, true) && at(skip_blank(next, end)) == '(' ? CodeToken::function
-                          : contains(sql_booleans, word, true)  ? CodeToken::boolean
-                          : contains(sql_operators, word, true) ? CodeToken::operator_
-                          : contains(sql_keywords, word, true)  ? CodeToken::keyword
-                                                                : CodeToken::plain);
+            emit(i, next,
+                 contains(sql_functions, word, true) && at(skip_blank(next, end)) == '(' ? CodeToken::function
+                     : contains(sql_booleans, word, true)                                ? CodeToken::boolean
+                     : contains(sql_operators, word, true)                               ? CodeToken::operator_
+                     : contains(sql_keywords, word, true)                                ? CodeToken::keyword
+                                                                                         : CodeToken::plain);
             i = next;
         } else {
-            emit(i, i + 1, std::string_view("+-*/=%^~&|!<>").find(c) != std::string_view::npos ? CodeToken::operator_
-                           : std::string_view(";[]().,").find(c) != std::string_view::npos    ? CodeToken::punctuation
-                                                                                              : CodeToken::plain);
+            emit(i, i + 1,
+                 std::string_view("+-*/=%^~&|!<>").find(c) != std::string_view::npos ? CodeToken::operator_
+                     : std::string_view(";[]().,").find(c) != std::string_view::npos ? CodeToken::punctuation
+                                                                                     : CodeToken::plain);
             ++i;
         }
     }
@@ -1067,7 +1302,8 @@ void Lexer::yaml(std::size_t begin, std::size_t end) {
         // A comment starts at '#' after space; strings may hold one.
         auto comment = stop;
         for (auto j = i; j < stop; ++j) {
-            if (code_[j] == '"' || code_[j] == '\'') j = quoted_end(j, stop, code_[j], false) - 1;
+            if (code_[j] == '"' || code_[j] == '\'')
+                j = quoted_end(j, stop, code_[j], false) - 1;
             else if (code_[j] == '#' && (j == line || blank(code_[j - 1]))) {
                 comment = j;
                 break;
@@ -1075,7 +1311,8 @@ void Lexer::yaml(std::size_t begin, std::size_t end) {
         }
         auto colon = std::string_view::npos;
         for (auto j = i; j < comment; ++j) {
-            if (code_[j] == '"' || code_[j] == '\'') j = quoted_end(j, comment, code_[j], false) - 1;
+            if (code_[j] == '"' || code_[j] == '\'')
+                j = quoted_end(j, comment, code_[j], false) - 1;
             else if (code_[j] == ':' && (j + 1 == comment || blank(code_[j + 1]))) {
                 colon = j;
                 break;
@@ -1099,18 +1336,24 @@ void Lexer::yaml(std::size_t begin, std::size_t end) {
             return out;
         }();
         CodeToken token = CodeToken::plain;
-        if (!scalar.empty() && (scalar.front() == '"' || scalar.front() == '\'')) token = CodeToken::string;
-        else if (lower == "true" || lower == "false") token = CodeToken::important; // Prism's "boolean important"
-        else if (lower == "null" || lower == "~") token = CodeToken::important;
-        else if (!scalar.empty() && (scalar.front() == '&' || scalar.front() == '*')) token = CodeToken::important;
-        else if (!scalar.empty() && scalar.starts_with("!")) token = CodeToken::tag;
+        if (!scalar.empty() && (scalar.front() == '"' || scalar.front() == '\''))
+            token = CodeToken::string;
+        else if (lower == "true" || lower == "false")
+            token = CodeToken::important; // Prism's "boolean important"
+        else if (lower == "null" || lower == "~")
+            token = CodeToken::important;
+        else if (!scalar.empty() && (scalar.front() == '&' || scalar.front() == '*'))
+            token = CodeToken::important;
+        else if (!scalar.empty() && scalar.starts_with("!"))
+            token = CodeToken::tag;
         else if (!scalar.empty() && scalar.find_first_not_of("0123456789.+-_eE") == std::string_view::npos
                  && scalar.find_first_of("0123456789") != std::string_view::npos)
             token = CodeToken::number;
         if (!scalar.empty() && std::string_view("[{").find(scalar.front()) != std::string_view::npos) {
             for (auto j = first; j < last; ++j)
-                emit(j, j + 1, std::string_view("[]{},").find(code_[j]) != std::string_view::npos ? CodeToken::punctuation
-                                                                                                   : CodeToken::plain);
+                emit(j, j + 1,
+                     std::string_view("[]{},").find(code_[j]) != std::string_view::npos ? CodeToken::punctuation
+                                                                                        : CodeToken::plain);
         } else {
             emit(first, last, token);
         }
@@ -1128,8 +1371,10 @@ void Lexer::diff(std::size_t begin, std::size_t end) {
         CodeToken token = CodeToken::plain;
         if (text.starts_with("+++") || text.starts_with("---") || text.starts_with("***") || text.starts_with("@@"))
             token = CodeToken::plain;
-        else if (text.starts_with('+') || text.starts_with('>')) token = CodeToken::inserted;
-        else if (text.starts_with('-') || text.starts_with('<')) token = CodeToken::deleted;
+        else if (text.starts_with('+') || text.starts_with('>'))
+            token = CodeToken::inserted;
+        else if (text.starts_with('-') || text.starts_with('<'))
+            token = CodeToken::deleted;
         emit(line, stop, token);
         line = stop;
     }
@@ -1195,8 +1440,8 @@ constexpr CodeTheme make_light() {
         set(token, amber);
     set(CodeToken::keyword, purple);
     set(CodeToken::control, purple);
-    for (const auto token : {CodeToken::property, CodeToken::tag, CodeToken::deleted, CodeToken::important,
-                             CodeToken::symbol})
+    for (const auto token :
+         {CodeToken::property, CodeToken::tag, CodeToken::deleted, CodeToken::important, CodeToken::symbol})
         set(token, red);
     for (const auto token : {CodeToken::variable, CodeToken::operator_, CodeToken::function}) set(token, blue);
     set(CodeToken::punctuation, text);
@@ -1241,7 +1486,8 @@ std::uint32_t code_colour(const CodeTheme& theme, CodeToken token, std::string_v
     if (colour != CodeTheme::inherit) return colour;
     // Upstream styles the code element by its exact language class, so only these names
     // (not their aliases) take the script or style colour.
-    if (language == "javascript" || language == "jsx" || language == "typescript" || language == "tsx") return theme.script;
+    if (language == "javascript" || language == "jsx" || language == "typescript" || language == "tsx")
+        return theme.script;
     if (language == "css") return theme.style;
     return theme.text;
 }

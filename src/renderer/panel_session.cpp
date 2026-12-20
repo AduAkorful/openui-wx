@@ -136,8 +136,8 @@ UpdateResult RendererPanel::Impl::edit_source(SessionId session, std::string_vie
     if (finished != StreamStatus::finished) return result_of(finished);
 
     sync_clock();
-    const auto result = detail::ouwx_runtime_edit(runtime_.get(), detail::view(patch.source()),
-                                                   options_.source_byte_limit);
+    const auto result =
+        detail::ouwx_runtime_edit(runtime_.get(), detail::view(patch.source()), options_.source_byte_limit);
     if (result == 2) return UpdateResult::byte_limit;
     if (result == 3) return UpdateResult::busy;
     if (result != 1) return runtime_failure();
@@ -166,8 +166,8 @@ detail::Session* RendererPanel::Impl::create_runtime() {
         auto& specs = properties.emplace_back();
         specs.reserve(definition.properties.size());
         for (const auto& property : definition.properties) {
-            specs.push_back({detail::view(property.name), static_cast<std::uint32_t>(property.type),
-                             property.required});
+            specs.push_back(
+                {detail::view(property.name), static_cast<std::uint32_t>(property.type), property.required});
         }
         components.push_back({detail::view(definition.name), specs.data(), specs.size()});
     }
@@ -205,9 +205,7 @@ std::uint64_t RendererPanel::Impl::elapsed_millis() const {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
 }
 
-void RendererPanel::Impl::sync_clock() {
-    detail::ouwx_runtime_set_clock(runtime_.get(), elapsed_millis());
-}
+void RendererPanel::Impl::sync_clock() { detail::ouwx_runtime_set_clock(runtime_.get(), elapsed_millis()); }
 
 void RendererPanel::Impl::relayout() {
     panel_.InvalidateBestSize();

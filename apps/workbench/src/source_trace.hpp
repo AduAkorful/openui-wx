@@ -51,7 +51,7 @@ struct SourceEvent {
 };
 
 std::optional<StreamMetrics> stream_metrics_of(TraceKind kind, wx::UpdateResult result,
-                                                const wx::RendererPanel& renderer);
+                                               const wx::RendererPanel& renderer);
 std::string_view trace_name(TraceKind kind);
 std::string_view trace_result(wx::UpdateResult result);
 Structure structure_of(const wx::RendererPanel& renderer);
@@ -61,8 +61,8 @@ std::uint64_t state_fingerprint(const wx::RendererPanel& renderer);
 class SourceTrace {
 public:
     void start(const wx::RendererPanel& renderer, bool includes_text_input = false);
-    void record(TraceKind kind, std::string_view bytes, wx::UpdateResult result,
-                const wx::RendererPanel& renderer, std::string_view input_key = {}, std::uint64_t caret = 0);
+    void record(TraceKind kind, std::string_view bytes, wx::UpdateResult result, const wx::RendererPanel& renderer,
+                std::string_view input_key = {}, std::uint64_t caret = 0);
 
     const std::vector<SourceEvent>& events() const noexcept { return events_; }
     bool includes_text_input() const noexcept { return includes_text_input_; }

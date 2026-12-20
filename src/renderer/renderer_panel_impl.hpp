@@ -5,26 +5,26 @@
 
 #include "openui/wx/renderer_panel.hpp"
 
-#include "openui/wx/utf8_stream.hpp"
-#include "runtime_ffi.hpp"
 #include "charts/chart_control.hpp"
-#include "controls/markdown_control.hpp"
-#include "controls/media_controls.hpp"
-#include "controls/list_controls.hpp"
 #include "controls/calm_controls.hpp"
 #include "controls/card_controls.hpp"
-#include "controls/code_view.hpp"
-#include "controls/modal_control.hpp"
-#include "controls/relayout.hpp"
-#include "layout/flex_layout.hpp"
-#include "controls/date_range_control.hpp"
 #include "controls/choice_items.hpp"
+#include "controls/code_view.hpp"
+#include "controls/date_range_control.hpp"
+#include "controls/editable_table_control.hpp"
+#include "controls/list_controls.hpp"
+#include "controls/markdown_control.hpp"
+#include "controls/media_controls.hpp"
+#include "controls/modal_control.hpp"
 #include "controls/range_slider.hpp"
+#include "controls/relayout.hpp"
 #include "controls/table_grid.hpp"
 #include "controls/text_lines.hpp"
 #include "controls/toggle_controls.hpp"
-#include "controls/editable_table_control.hpp"
+#include "layout/flex_layout.hpp"
+#include "openui/wx/utf8_stream.hpp"
 #include "platform/gtk_accessibility.hpp"
+#include "runtime_ffi.hpp"
 #include "theme/vector_icons.hpp"
 
 #include <wx/bmpbuttn.h>
@@ -35,18 +35,18 @@
 #include <wx/dataview.h>
 #include <wx/datectrl.h>
 #include <wx/dateevt.h>
-#include <wx/notebook.h>
-#include <wx/statbmp.h>
-#include <wx/scrolwin.h>
-#include <wx/slider.h>
-#include <wx/statline.h>
-#include <wx/sizer.h>
 #include <wx/dialog.h>
-#include <wx/wrapsizer.h>
+#include <wx/notebook.h>
+#include <wx/scrolwin.h>
+#include <wx/sizer.h>
+#include <wx/slider.h>
+#include <wx/statbmp.h>
+#include <wx/statline.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/thread.h>
 #include <wx/weakref.h>
+#include <wx/wrapsizer.h>
 
 #include <algorithm>
 #include <chrono>
@@ -71,8 +71,7 @@ inline std::uint64_t elapsed_ns(ProfileClock::time_point start) {
 inline constexpr int max_input_length = 16 * 1024;
 
 inline wxString display_text(detail::Text text) {
-    return text.size ? wxString::FromUTF8(reinterpret_cast<const char*>(text.data), text.size)
-                     : wxString{};
+    return text.size ? wxString::FromUTF8(reinterpret_cast<const char*>(text.data), text.size) : wxString{};
 }
 
 struct Widget {
@@ -142,24 +141,27 @@ inline const char* stream_code(StreamStatus status) {
 } // namespace detail
 
 // The panel implementation refers to these internal names unqualified.
+using detail::ApplyGuard;
+using detail::display_text;
+using detail::elapsed_ns;
 using detail::IngestMode;
+using detail::max_input_length;
+using detail::no_parent;
 using detail::NodeKind;
 using detail::NodeView;
-using detail::no_parent;
 using detail::ProfileClock;
-using detail::elapsed_ns;
-using detail::max_input_length;
-using detail::display_text;
-using detail::Widget;
 using detail::record_change;
-using detail::ApplyGuard;
 using detail::result_of;
 using detail::stream_code;
+using detail::Widget;
 
 class RendererPanel::Impl {
 public:
     Impl(RendererPanel& panel, RendererOptions options, InspectionMode inspection, NativeComponentRegistry registry)
-        : panel_(panel), options_(std::move(options)), inspection_mode_(inspection), registry_(std::move(registry)),
+        : panel_(panel),
+          options_(std::move(options)),
+          inspection_mode_(inspection),
+          registry_(std::move(registry)),
           viewport_(new wxScrolledWindow(&panel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                          wxHSCROLL | wxVSCROLL | wxTAB_TRAVERSAL)),
           layout_(new wxBoxSizer(wxVERTICAL)) {
@@ -243,8 +245,7 @@ private:
     void remove(Widget& widget);
     void clear_widgets();
 
-    Widget create(wxWindow* parent, wxSizer* owner, wxNotebook* book_owner,
-                  NodeView node, const std::string& key);
+    Widget create(wxWindow* parent, wxSizer* owner, wxNotebook* book_owner, NodeView node, const std::string& key);
 
     bool is_current(const std::string& key, const wxWindow* window) const;
     static wxArrayString choices(const detail::NativeRows& data, const wxString& placeholder);
@@ -277,8 +278,7 @@ private:
     wxScrolledWindow* viewport_;
     wxBoxSizer* layout_;
     std::unique_ptr<Utf8Stream> stream_;
-    std::unique_ptr<detail::Session, decltype(&detail::ouwx_runtime_drop)> runtime_{
-        nullptr, detail::ouwx_runtime_drop};
+    std::unique_ptr<detail::Session, decltype(&detail::ouwx_runtime_drop)> runtime_{nullptr, detail::ouwx_runtime_drop};
     std::unordered_map<std::string, Widget> widgets_;
     std::vector<std::string> order_;
     // How many body rows each table grid has created, by the grid's key.

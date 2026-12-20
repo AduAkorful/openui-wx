@@ -181,8 +181,8 @@ void ChartTooltip::paint() {
     const double width = size.x - 2.0 * margin;
     const double height = size.y - 2.0 * margin;
     const double corner = FromDIP(radius);
-    paint_raised(*gc, {static_cast<double>(margin), static_cast<double>(margin), width, height}, corner, palette.surface,
-                 palette, GetDPIScaleFactor());
+    paint_raised(*gc, {static_cast<double>(margin), static_cast<double>(margin), width, height}, corner,
+                 palette.surface, palette, GetDPIScaleFactor());
     gc->SetPen(wxPen(palette.line, 1));
     gc->SetBrush(*wxTRANSPARENT_BRUSH);
     gc->DrawRoundedRectangle(margin + 0.5, margin + 0.5, width - 1, height - 1, corner);

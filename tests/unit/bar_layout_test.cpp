@@ -33,10 +33,8 @@ int main() {
     check(bars.slots == 2 && bars.segments.size() == 7, "grouped slots, zero and missing samples");
     check(bars.low == -2 && bars.high == 2, "stack domain uses separate signed sums without overflow");
     const auto& segments = bars.segments;
-    check(segments[0].from == 0 && segments[0].to == 1 && segments[0].slot == 0,
-          "first positive starts at zero");
-    check(segments[1].from == 0 && segments[1].to == -1 && segments[1].category == 1,
-          "second category starts at zero");
+    check(segments[0].from == 0 && segments[0].to == 1 && segments[0].slot == 0, "first positive starts at zero");
+    check(segments[1].from == 0 && segments[1].to == -1 && segments[1].category == 1, "second category starts at zero");
     check(segments[2].from == 0 && segments[2].to == -1 && segments[2].slot == 1,
           "another group has independent totals");
     check(segments[3].from == 1 && segments[3].to == 2, "positive stack accumulates");

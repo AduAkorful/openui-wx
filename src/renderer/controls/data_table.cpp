@@ -8,9 +8,7 @@
 namespace openui::wx::detail {
 namespace {
 
-std::size_t row_count(const NativeRows& rows) {
-    return rows.empty() ? 0 : rows.size() - 1;
-}
+std::size_t row_count(const NativeRows& rows) { return rows.empty() ? 0 : rows.size() - 1; }
 
 void append_row(wxDataViewListCtrl& table, const std::vector<NativeCell>& row) {
     wxVector<wxVariant> values;
@@ -48,8 +46,8 @@ bool update_table(wxDataViewListCtrl& table, const NativeRows& previous, const N
         table.ClearColumns();
         if (!current.empty()) {
             for (const auto& cell : current.front()) {
-                table.AppendTextColumn(cell.text, wxDATAVIEW_CELL_INERT, table.FromDIP(120),
-                                       wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE);
+                table.AppendTextColumn(cell.text, wxDATAVIEW_CELL_INERT, table.FromDIP(120), wxALIGN_LEFT,
+                                       wxDATAVIEW_COL_RESIZABLE);
             }
         }
     }

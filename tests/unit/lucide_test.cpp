@@ -27,9 +27,7 @@ void check(bool condition, const std::string& message) {
     }
 }
 
-bool near(PathPoint point, double x, double y) {
-    return std::abs(point.x - x) < 1e-6 && std::abs(point.y - y) < 1e-6;
-}
+bool near(PathPoint point, double x, double y) { return std::abs(point.x - x) < 1e-6 && std::abs(point.y - y) < 1e-6; }
 
 std::vector<PathStep> path(std::string_view data) {
     auto steps = parse_svg_path(data);
@@ -43,7 +41,8 @@ void parses_path_data() {
     // Numbers run together as SVG allows, and pairs after a move are lines.
     auto steps = path("M1 2 3 4l.5.5-1-1");
     check(steps.size() == 4 && steps[0].op == PathOp::move && steps[1].op == PathOp::line
-              && near(steps[1].points[0], 3, 4) && near(steps[2].points[0], 3.5, 4.5) && near(steps[3].points[0], 2.5, 3.5),
+              && near(steps[1].points[0], 3, 4) && near(steps[2].points[0], 3.5, 4.5)
+              && near(steps[3].points[0], 2.5, 3.5),
           "implicit lines or run-together numbers were misread");
     steps = path("m14 12 4 4 4-4");
     check(steps.size() == 3 && near(steps[1].points[0], 18, 16) && near(steps[2].points[0], 22, 12),
@@ -66,7 +65,8 @@ void parses_path_data() {
           "an arc did not pass through its top or end where asked");
     // Flags run into the coordinates after them, as in "0 014 0".
     steps = path("M0 0a2 2 0 014 0");
-    check(near(end_of(steps.back()), 4, 0) && std::abs(steps[1].points[2].y + 2) < 1e-6, "compact arc flags were misread");
+    check(near(end_of(steps.back()), 4, 0) && std::abs(steps[1].points[2].y + 2) < 1e-6,
+          "compact arc flags were misread");
     // Radii too small to reach the end grow until they do.
     steps = path("M0 0A1 1 0 0 0 10 0");
     check(near(end_of(steps.back()), 10, 0) && std::abs(end_of(steps[1]).y - 5) < 1e-6, "short arc radii did not grow");
@@ -76,7 +76,8 @@ void parses_path_data() {
 }
 
 void parses_shapes() {
-    auto shapes = parse_icon_shapes("c 12 12 10;Fc 1 1 .5;r 0 0 10 10 2 2;r 3 3 4 4 0 0;l 1 2 3 4;y 1,2 3,4 5,6;g 1 2 3 4 5 6");
+    auto shapes =
+        parse_icon_shapes("c 12 12 10;Fc 1 1 .5;r 0 0 10 10 2 2;r 3 3 4 4 0 0;l 1 2 3 4;y 1,2 3,4 5,6;g 1 2 3 4 5 6");
     check(shapes.has_value() && shapes->size() == 7, "icon elements did not parse");
     const auto& all = *shapes;
     check(all[0].steps.size() == 6 && !all[0].filled && near(all[0].steps[0].points[0], 22, 12)
@@ -106,9 +107,10 @@ void resolves_names_as_upstream() {
     check(lucide_name_count() == std::size(lucide_names) && lucide_icons_version() == "0.575.0",
           "the table is not lucide-react 0.575.0's");
     // Lucide renamed check-circle to circle-check-big, and check-circle-2 to circle-check.
-    check(same("check-circle", "circle-check-big") && same("check-circle-2", "circle-check") && !same("check-circle", "circle-check")
-              && same("CheckCircle", "circle-check-big") && same("Check-Circle", "circle-check-big")
-              && same("check_circle", "circle-check-big") && same(" check circle ", "circle-check-big"),
+    check(same("check-circle", "circle-check-big") && same("check-circle-2", "circle-check")
+              && !same("check-circle", "circle-check") && same("CheckCircle", "circle-check-big")
+              && same("Check-Circle", "circle-check-big") && same("check_circle", "circle-check-big")
+              && same(" check circle ", "circle-check-big"),
           "aliases, PascalCase, underscores or spaces did not resolve");
     check(same("dollar-circle-sign", "circle-dollar-sign"), "another order of an icon's words did not resolve");
     // Where two icons share their words, the exact name wins, and otherwise the later one.
@@ -126,13 +128,15 @@ void resolves_names_as_upstream() {
     check(lucide_fallback_name(" Finance ") == "dollar-sign" && lucide_fallback_name("") == "circle-dot"
               && lucide_fallback_name("unheard-of") == "circle-dot",
           "category fallbacks differ from upstream's");
-    for (const auto category : {"accessibility", "account", "animals", "arrows", "brands", "buildings", "charts",
-                                "communication", "connectivity", "cursors", "design", "development", "devices", "emoji",
-                                "files", "finance", "food-beverage", "gaming", "home", "layout", "mail", "math",
-                                "medical", "multimedia", "nature", "navigation", "notifications", "people",
-                                "photography", "science", "seasons", "security", "shapes", "shopping", "social",
-                                "sports", "sustainability", "text", "time", "tools", "transportation", "travel",
-                                "weather", "none"}) {
+    for (const auto category :
+         {"accessibility",  "account",       "animals",       "arrows",   "brands",         "buildings",
+          "charts",         "communication", "connectivity",  "cursors",  "design",         "development",
+          "devices",        "emoji",         "files",         "finance",  "food-beverage",  "gaming",
+          "home",           "layout",        "mail",          "math",     "medical",        "multimedia",
+          "nature",         "navigation",    "notifications", "people",   "photography",    "science",
+          "seasons",        "security",      "shapes",        "shopping", "social",         "sports",
+          "sustainability", "text",          "time",          "tools",    "transportation", "travel",
+          "weather",        "none"}) {
         check(lucide_icon(lucide_fallback_name(category)).has_value(),
               "the fallback for " + std::string(category) + " is not an icon");
     }

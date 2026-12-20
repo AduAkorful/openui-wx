@@ -8,9 +8,9 @@ namespace {
 
 using Kind = MarkdownBlock::Kind;
 
-constexpr int heading_margin = 18;      // h margin-bottom
-constexpr int heading_text_margin = 8;  // h:has(+p) margin-bottom
-constexpr int paragraph_margin = 18;    // p:has(+p) margin-bottom
+constexpr int heading_margin = 18;       // h margin-bottom
+constexpr int heading_text_margin = 8;   // h:has(+p) margin-bottom
+constexpr int paragraph_margin = 18;     // p:has(+p) margin-bottom
 constexpr int paragraph_list_margin = 8; // p:has(+ul), p:has(+ol)
 constexpr int code_margin = 8;
 constexpr int rule_margin = 48;

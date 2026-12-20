@@ -27,9 +27,10 @@ void Workbench::make_trace_page(wxNotebook& tabs) {
     layout->Add(trace_arm_, 0, wxALL, FromDIP(6));
     trace_input_opt_in_ = new wxCheckBox(page, wxID_ANY, "Include text edits, focus, and caret");
     layout->Add(trace_input_opt_in_, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
-    layout->Add(new wxStaticText(page, wxID_ANY,
-                "Use non-sensitive source. Capture stays in memory.\nSummary export omits source and state."),
-                0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+    layout->Add(
+        new wxStaticText(page, wxID_ANY,
+                         "Use non-sensitive source. Capture stays in memory.\nSummary export omits source and state."),
+        0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
     trace_rows_ = new wxListBox(page, wxID_ANY);
     trace_rows_->SetName("trace-events");
     layout->Add(trace_rows_, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
@@ -72,8 +73,7 @@ void Workbench::make_trace_page(wxNotebook& tabs) {
     trace_speed_->Bind(wxEVT_CHOICE, [this](wxCommandEvent& event) {
         const auto speed = event.GetSelection();
         if (speed == wxNOT_FOUND) return;
-        trace_clock_.set_speed(trace_speeds[static_cast<std::size_t>(speed)].factor,
-                               TracePlaybackClock::Clock::now());
+        trace_clock_.set_speed(trace_speeds[static_cast<std::size_t>(speed)].factor, TracePlaybackClock::Clock::now());
         if (trace_clock_.running()) advance_trace_seek();
     });
     trace_previous_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
@@ -82,8 +82,10 @@ void Workbench::make_trace_page(wxNotebook& tabs) {
     trace_next_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { next_trace_event(); });
     trace_rows_->Bind(wxEVT_LISTBOX, [this](wxCommandEvent& event) {
         if (event.GetSelection() != wxNOT_FOUND) {
-            if (current_mode_ == Mode::trace) seek_trace(static_cast<std::size_t>(event.GetSelection()) + 1);
-            else refresh_renderer_profile();
+            if (current_mode_ == Mode::trace)
+                seek_trace(static_cast<std::size_t>(event.GetSelection()) + 1);
+            else
+                refresh_renderer_profile();
         }
     });
     trace_export_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { export_trace(); });
@@ -133,13 +135,14 @@ void Workbench::make_trace_differences_page(wxNotebook& tabs) {
 }
 
 void Workbench::refresh_trace_difference() {
-    const auto* mismatch = current_mode_ != Mode::trace ? nullptr
+    const auto* mismatch = current_mode_ != Mode::trace                              ? nullptr
         : last_trace_difference_ && last_trace_difference_->event == trace_position_ ? &*last_trace_difference_
-        : first_trace_difference_ ? &*first_trace_difference_ : nullptr;
+        : first_trace_difference_                                                    ? &*first_trace_difference_
+                                                                                     : nullptr;
     trace_export_prefix_->Enable(current_mode_ == Mode::trace && first_trace_difference_.has_value());
     if (!mismatch) {
-        trace_difference_event_->SetLabel(current_mode_ == Mode::trace
-            ? "No differences through the current event." : "Replay a trace to inspect differences.");
+        trace_difference_event_->SetLabel(current_mode_ == Mode::trace ? "No differences through the current event."
+                                                                       : "Replay a trace to inspect differences.");
         show_text(*trace_difference_source_, {});
         show_text(*trace_expected_, {});
         show_text(*trace_replayed_, {});
@@ -163,20 +166,21 @@ void Workbench::refresh_trace_difference() {
     const auto state = [&](std::uint64_t hash) -> std::optional<std::uint64_t> {
         return trace_.includes_text_input() ? std::optional(hash) : std::nullopt;
     };
-    show_text(*trace_expected_, trace_comparison_side(expected.result, expected.structure, expected.details,
-                                                      mismatch->details, state(expected.state_fingerprint), true));
-    show_text(*trace_replayed_, trace_comparison_side(mismatch->result, mismatch->structure, mismatch->details,
-                                                      expected.details, state(mismatch->state_fingerprint),
-                                                      mismatch->clock_set));
+    show_text(*trace_expected_,
+              trace_comparison_side(expected.result, expected.structure, expected.details, mismatch->details,
+                                    state(expected.state_fingerprint), true));
+    show_text(*trace_replayed_,
+              trace_comparison_side(mismatch->result, mismatch->structure, mismatch->details, expected.details,
+                                    state(mismatch->state_fingerprint), mismatch->clock_set));
 }
 
 void Workbench::refresh_trace() {
     const auto& events = trace_.events();
     for (auto i = static_cast<std::size_t>(trace_rows_->GetCount()); i < events.size(); ++i) {
         const auto& event = events[i];
-        trace_rows_->Append(wxString::Format("%zu  +%llu ms  ", i + 1,
-            static_cast<unsigned long long>(event.elapsed_ms)) + display(trace_name(event.kind)) +
-            "  " + display(trace_result(event.result)));
+        trace_rows_->Append(
+            wxString::Format("%zu  +%llu ms  ", i + 1, static_cast<unsigned long long>(event.elapsed_ms))
+            + display(trace_name(event.kind)) + "  " + display(trace_result(event.result)));
     }
     const bool replaying = current_mode_ == Mode::trace;
     trace_replay_->Enable(!capturing_ && !events.empty());
@@ -194,8 +198,8 @@ void Workbench::refresh_trace() {
     trace_open_->Enable(!capturing_);
     wxString status;
     if (replaying) {
-        status = wxString::Format("Event %zu of %zu. %zu differences.", trace_position_, events.size(),
-                                  trace_differences_);
+        status =
+            wxString::Format("Event %zu of %zu. %zu differences.", trace_position_, events.size(), trace_differences_);
         if (seeking) status += wxString::Format("\nSeeking to event %zu", trace_target_);
         if (trace_focus_unavailable_) status += "\nThe recorded text control could not receive focus.";
         if (first_trace_difference_) {
@@ -236,9 +240,7 @@ void Workbench::reset_trace_renderer() {
                            : "Trace replay could not start the renderer.");
 }
 
-void Workbench::next_trace_event() {
-    seek_trace(trace_position_ + 1);
-}
+void Workbench::next_trace_event() { seek_trace(trace_position_ + 1); }
 
 void Workbench::seek_trace(std::size_t boundary) {
     if (current_mode_ != Mode::trace || !session_ || boundary == 0 || boundary > trace_.events().size()) return;
@@ -283,8 +285,8 @@ void Workbench::advance_trace_seek() {
     }
     int delay = trace_position_ < trace_target_ ? 1 : 0;
     if (trace_clock_.running() && trace_position_ < events.size() && !delay) {
-        const auto remaining = trace_clock_.remaining(events[trace_position_].elapsed_ms,
-                                                      TracePlaybackClock::Clock::now());
+        const auto remaining =
+            trace_clock_.remaining(events[trace_position_].elapsed_ms, TracePlaybackClock::Clock::now());
         delay = static_cast<int>(std::clamp(std::ceil(remaining), 1.0L, 60000.0L));
     }
     if (delay && !trace_timer_.StartOnce(delay)) {
@@ -322,9 +324,10 @@ void Workbench::advance_trace_seek() {
                 finish_workbench_verification(*this, 1);
                 return;
             }
-            if (!input || input != wxWindow::FindFocus() || input->GetValue() != "Axda" ||
-                input->GetInsertionPoint() != 2 || renderer_->inspection()->state_json.find("Axda") == std::string::npos ||
-                input->IsEditable() || !send || send->IsEnabled()) {
+            if (!input || input != wxWindow::FindFocus() || input->GetValue() != "Axda"
+                || input->GetInsertionPoint() != 2
+                || renderer_->inspection()->state_json.find("Axda") == std::string::npos || input->IsEditable() || !send
+                || send->IsEnabled()) {
                 std::cerr << "The reopened form did not restore its value, runtime state, focus, and caret.\n";
                 finish_workbench_verification(*this, 1);
                 return;
@@ -345,9 +348,7 @@ void Workbench::apply_trace_event() {
     auto result = UpdateResult::applied;
     switch (event.kind) {
     case TraceKind::begin: break;
-    case TraceKind::text_edit:
-        result = renderer_->replay_text_edit(session_, event.input_key, event.bytes);
-        break;
+    case TraceKind::text_edit: result = renderer_->replay_text_edit(session_, event.input_key, event.bytes); break;
     case TraceKind::text_position:
         if (event.input_key.empty()) {
             if (!renderer_->focused_text_input_key().empty()) {
@@ -365,8 +366,7 @@ void Workbench::apply_trace_event() {
         break;
     default: result = update_stream(event.kind, event.bytes); break;
     }
-    if (result == UpdateResult::applied &&
-        (event.kind == TraceKind::append || event.kind == TraceKind::batch)) {
+    if (result == UpdateResult::applied && (event.kind == TraceKind::append || event.kind == TraceKind::batch)) {
         received_->append(event.bytes);
     }
     replayed_metrics_ = stream_metrics_of(event.kind, result, *renderer_);
@@ -380,8 +380,8 @@ void Workbench::apply_trace_event() {
     const auto state = trace_.includes_text_input() ? state_fingerprint(*renderer_) : 0;
     if (!clock_set || result != event.result || structure != event.structure || state != event.state_fingerprint) {
         ++trace_differences_;
-        last_trace_difference_ = TraceDifference{trace_position_, result, structure, state, clock_set,
-                                                   structure_details_of(*renderer_)};
+        last_trace_difference_ =
+            TraceDifference{trace_position_, result, structure, state, clock_set, structure_details_of(*renderer_)};
         if (!first_trace_difference_) first_trace_difference_ = last_trace_difference_;
     }
 }

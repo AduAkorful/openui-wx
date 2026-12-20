@@ -1,8 +1,8 @@
 // Creating and removing the native widget for each projected node.
 
-#include "renderer_panel_impl.hpp"
 #include "controls/display_panel.hpp"
 #include "controls/plain_text.hpp"
+#include "renderer_panel_impl.hpp"
 #include "theme/elevation.hpp"
 
 namespace openui::wx {
@@ -34,8 +34,8 @@ void RendererPanel::Impl::clear_widgets() {
     panel_.Layout();
 }
 
-Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook* book_owner,
-              NodeView node, const std::string& key) {
+Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook* book_owner, NodeView node,
+                                   const std::string& key) {
     Widget widget;
     widget.kind = node.kind;
     widget.owner = owner;
@@ -114,7 +114,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     case NodeKind::native: {
         const auto component = detail::copy(node.component);
         const auto definition = std::find_if(registry_.begin(), registry_.end(),
-            [&component](const auto& entry) { return component == entry.name; });
+                                             [&component](const auto& entry) { return component == entry.name; });
         auto* mount = new detail::DisplayPanel(parent);
         auto* layout = new wxBoxSizer(wxVERTICAL);
         mount->SetSizer(layout);
@@ -127,8 +127,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
                 // The mount owns any children allocated before the factory failed.
             }
         }
-        if (!widget.native_child || widget.native_child->GetParent() != mount
-            || mount->GetChildren().GetCount() != 1) {
+        if (!widget.native_child || widget.native_child->GetParent() != mount || mount->GetChildren().GetCount() != 1) {
             mount->DestroyChildren();
             widget.native_failed = true;
             widget.native_child = new detail::PlainText(mount, wxID_ANY, "Custom component unavailable");
@@ -251,9 +250,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.notebook = new wxNotebook(parent, wxID_ANY);
         widget.window = widget.notebook;
         break;
-    case NodeKind::chart:
-        widget.window = new detail::Chart(parent);
-        break;
+    case NodeKind::chart: widget.window = new detail::Chart(parent); break;
     case NodeKind::slider: {
         auto* slider = new detail::MarkedSlider(parent, node.aux, node.extent);
         slider->Bind(wxEVT_SLIDER, [this, key, slider, lifetime](wxCommandEvent&) {
@@ -271,8 +268,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     case NodeKind::date: {
-        auto* date = new wxDatePickerCtrl(parent, wxID_ANY, wxDefaultDateTime,
-                                           wxDefaultPosition, wxDefaultSize, wxDP_DROPDOWN | wxDP_ALLOWNONE);
+        auto* date = new wxDatePickerCtrl(parent, wxID_ANY, wxDefaultDateTime, wxDefaultPosition, wxDefaultSize,
+                                          wxDP_DROPDOWN | wxDP_ALLOWNONE);
         date->Bind(wxEVT_DATE_CHANGED, [this, key, date, lifetime](wxDateEvent&) {
             if (lifetime.expired() || !is_current(key, date)) return;
             const auto value = date->GetValue();
@@ -282,8 +279,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     case NodeKind::accordion_page: {
-        auto* page = new wxCollapsiblePane(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
-                                            wxCP_NO_TLW_RESIZE);
+        auto* page =
+            new wxCollapsiblePane(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize, wxCP_NO_TLW_RESIZE);
         auto* pane = page->GetPane();
         widget.child_parent = pane;
         widget.children = new wxBoxSizer(wxVERTICAL);
@@ -373,9 +370,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = item;
         break;
     }
-    case NodeKind::metric:
-        widget.window = new detail::MetricControl(parent, node.flags & detail::metric_inline);
-        break;
+    case NodeKind::metric: widget.window = new detail::MetricControl(parent, node.flags & detail::metric_inline); break;
     case NodeKind::media: {
         auto* media = new detail::MediaControl(parent);
         media->set_on_link([this, key, media, lifetime](const std::string& url) {
@@ -384,9 +379,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = media;
         break;
     }
-    case NodeKind::gallery:
-        widget.window = new detail::GalleryControl(parent);
-        break;
+    case NodeKind::gallery: widget.window = new detail::GalleryControl(parent); break;
     case NodeKind::markdown: {
         auto* markdown = new detail::MarkdownView(parent, {});
         markdown->set_on_link([this, key, markdown, lifetime](const std::string& url) {
@@ -401,12 +394,12 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     }
-    if (replay_ && (node.kind == NodeKind::button || node.kind == NodeKind::choice ||
-                   node.kind == NodeKind::radio || node.kind == NodeKind::check ||
-                   node.kind == NodeKind::switch_item || node.kind == NodeKind::chip ||
-                   node.kind == NodeKind::option_card ||
-                   node.kind == NodeKind::slider || node.kind == NodeKind::slider_range || node.kind == NodeKind::date ||
-                   node.kind == NodeKind::date_range)) {
+    if (replay_
+        && (node.kind == NodeKind::button || node.kind == NodeKind::choice || node.kind == NodeKind::radio
+            || node.kind == NodeKind::check || node.kind == NodeKind::switch_item || node.kind == NodeKind::chip
+            || node.kind == NodeKind::option_card || node.kind == NodeKind::slider
+            || node.kind == NodeKind::slider_range || node.kind == NodeKind::date
+            || node.kind == NodeKind::date_range)) {
         widget.window->Disable();
     }
     // Content inside a clickable row or card passes its clicks and hover to it.
@@ -444,8 +437,8 @@ detail::NativeRows RendererPanel::Impl::read_data(std::size_t index, std::size_t
         values.reserve(count);
         for (std::size_t column = 0; column < count; ++column) {
             const auto cell = detail::ouwx_runtime_cell(runtime_.get(), index, row, column);
-            values.push_back({display_text(cell.text),
-                              std::isfinite(cell.number) ? std::optional{cell.number} : std::nullopt});
+            values.push_back(
+                {display_text(cell.text), std::isfinite(cell.number) ? std::optional{cell.number} : std::nullopt});
         }
     }
     return data;

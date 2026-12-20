@@ -38,9 +38,7 @@ UpdateResult RendererPanel::append_chunk(SessionId session, std::string_view byt
     return impl_->ingest(session, bytes, IngestMode::append);
 }
 
-UpdateResult RendererPanel::finish_stream(SessionId session) {
-    return impl_->ingest(session, {}, IngestMode::finish);
-}
+UpdateResult RendererPanel::finish_stream(SessionId session) { return impl_->ingest(session, {}, IngestMode::finish); }
 
 UpdateResult RendererPanel::cancel_stream(SessionId session) { return impl_->cancel(session); }
 
@@ -52,16 +50,13 @@ UpdateResult RendererPanel::apply_edit(SessionId session, std::string_view patch
     return impl_->edit_source(session, patch);
 }
 
-std::vector<ToolRequest> RendererPanel::poll_tools(SessionId session) {
-    return impl_->poll(session);
-}
+std::vector<ToolRequest> RendererPanel::poll_tools(SessionId session) { return impl_->poll(session); }
 
 UpdateResult RendererPanel::confirm_mutation(SessionId session, std::uint64_t id, bool approved) {
     return impl_->confirm(session, id, approved);
 }
 
-UpdateResult RendererPanel::complete_tool(SessionId session, std::uint64_t id, bool success,
-                                         std::string_view result) {
+UpdateResult RendererPanel::complete_tool(SessionId session, std::uint64_t id, bool success, std::string_view result) {
     return impl_->complete(session, id, success, result);
 }
 

@@ -9,9 +9,9 @@ std::string provider_model(const ProviderSettings& provider) {
     const auto* model = std::getenv(provider.model_variable);
     if (!model || !*model) return provider.default_model;
     std::string result(model);
-    if (result.size() > 256 || !std::all_of(result.begin(), result.end(), [](unsigned char byte) {
-            return byte > 32 && byte < 127;
-        })) return {};
+    if (result.size() > 256
+        || !std::all_of(result.begin(), result.end(), [](unsigned char byte) { return byte > 32 && byte < 127; }))
+        return {};
     return result;
 }
 
@@ -29,9 +29,9 @@ std::string provider_key(const ProviderSettings& provider) {
     const auto* key = std::getenv(provider.key_variable);
     if (!key) return {};
     std::string result(key);
-    if (result.size() > 4096 || !std::all_of(result.begin(), result.end(), [](unsigned char byte) {
-            return byte > 32 && byte < 127;
-        })) return {};
+    if (result.size() > 4096
+        || !std::all_of(result.begin(), result.end(), [](unsigned char byte) { return byte > 32 && byte < 127; }))
+        return {};
     return result;
 }
 
@@ -40,7 +40,8 @@ wxString provider_problem(const ProviderSettings& provider) {
     if (provider.service == ResponsesService::local) {
         if (provider_model(provider).empty()) {
             return wxString::Format("Set %s to a model your local server provides (for Ollama, a name from "
-                                    "\"ollama list\") before launching.", provider.model_variable);
+                                    "\"ollama list\") before launching.",
+                                    provider.model_variable);
         }
         if (provider_endpoint(provider).empty()) {
             return wxString::Format("%s must be an https URL, or http on localhost.", provider.url_variable);

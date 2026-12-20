@@ -51,7 +51,7 @@ The `dev` preset builds the SDK, the Workbench and all tests in `build/dev` with
 
 ### C++
 
-- C++20, formatted with the repository's `.clang-format`. Format the lines you change; do not reformat unrelated code in the same change.
+- C++20, formatted with the repository's `.clang-format` by clang-format 21.1. Run `python3 tools/format.py` before committing; `python3 tools/format.py --check` lists any source it would change. `pip install clang-format==21.1.8` provides the release.
 - The renderer is single-threaded: every `RendererPanel` call runs on the wxWidgets GUI thread. Keep that contract in new APIs and document any borrowed references and their lifetimes in the header.
 - Public headers export only what hosts need. Implementation types belong in `src/renderer/` and must not appear in `include/`.
 - Treat OpenUI Lang source as untrusted input. Bound sizes, reject what cannot be validated, and report the problem as a diagnostic rather than failing silently.

@@ -189,13 +189,9 @@ int TableGrid::row_height() const {
     return std::max(1, (shown_height() - header + rows / 2) / rows);
 }
 
-int TableGrid::shown_height() const {
-    return bands_.empty() ? 0 : bands_.back().window->GetRect().GetBottom() + 1;
-}
+int TableGrid::shown_height() const { return bands_.empty() ? 0 : bands_.back().window->GetRect().GetBottom() + 1; }
 
-void TableGrid::size_placeholder() {
-    placeholder_->AssignSpacer(0, int(pending_) * row_height());
-}
+void TableGrid::size_placeholder() { placeholder_->AssignSpacer(0, int(pending_) * row_height()); }
 
 void TableGrid::reveal() {
     if (reveal_asked_ || !on_reveal_) return;

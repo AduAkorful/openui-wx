@@ -39,8 +39,10 @@ std::string flat(const MarkdownInline& spans) {
             key = flags;
         }
         for (const char c : span.text) {
-            if (c == '\n') text += "⏎";
-            else text += c;
+            if (c == '\n')
+                text += "⏎";
+            else
+                text += c;
         }
     }
     flush();
@@ -51,8 +53,10 @@ std::string json(std::string_view text) {
     std::string out = "\"";
     for (const char c : text) {
         if (c == '"' || c == '\\') out += '\\';
-        if (c == '\n') out += "\\n";
-        else out += c;
+        if (c == '\n')
+            out += "\\n";
+        else
+            out += c;
     }
     return out + "\"";
 }
@@ -63,12 +67,16 @@ std::string dump(const std::vector<MarkdownBlock>& blocks) {
         const auto pad = "d" + std::to_string(block.depth) + " q" + std::to_string(block.quote) + " ";
         switch (block.kind) {
         case MarkdownBlock::Kind::paragraph: out += pad + "p: " + flat(block.spans); break;
-        case MarkdownBlock::Kind::heading: out += pad + "h" + std::to_string(block.level) + ": " + flat(block.spans); break;
+        case MarkdownBlock::Kind::heading:
+            out += pad + "h" + std::to_string(block.level) + ": " + flat(block.spans);
+            break;
         case MarkdownBlock::Kind::rule: out += pad + "hr"; break;
         case MarkdownBlock::Kind::code: out += pad + "code[" + block.language + "]: " + json(block.code); break;
         case MarkdownBlock::Kind::item:
             out += pad + "item " + (block.number ? std::to_string(block.number) + "." : "•") + " "
-                + (block.task == MarkdownTask::done ? "[x] " : block.task == MarkdownTask::open ? "[ ] " : "");
+                + (block.task == MarkdownTask::done       ? "[x] "
+                       : block.task == MarkdownTask::open ? "[ ] "
+                                                          : "");
             if (!block.spans.empty()) out += "\n" + pad + "p: " + flat(block.spans);
             break;
         case MarkdownBlock::Kind::table: {
@@ -76,8 +84,10 @@ std::string dump(const std::vector<MarkdownBlock>& blocks) {
             for (std::size_t i = 0; i < block.table.align.size(); ++i) {
                 if (i) out += ',';
                 const auto align = block.table.align[i];
-                out += align == MarkdownAlign::left ? "\"left\"" : align == MarkdownAlign::center ? "\"center\""
-                     : align == MarkdownAlign::right ? "\"right\"" : "null";
+                out += align == MarkdownAlign::left  ? "\"left\""
+                    : align == MarkdownAlign::center ? "\"center\""
+                    : align == MarkdownAlign::right  ? "\"right\""
+                                                     : "null";
             }
             out += "]";
             for (const auto& row : block.table.rows) {
@@ -112,7 +122,8 @@ int main() {
         const auto actual = dump(parse_markdown(sample.source, {sample.gfm, sample.gfm}));
         if (actual != sample.expected) {
             std::cerr << "case \"" << sample.name << "\" differs from upstream's parser\n--- expected\n"
-                      << sample.expected << "\n--- actual\n" << actual << "\n";
+                      << sample.expected << "\n--- actual\n"
+                      << actual << "\n";
             ++failures;
         }
     }
@@ -120,18 +131,20 @@ int main() {
     // Image syntax and raw HTML stay literal text, where upstream would load or inject them.
     const auto inert = parse_markdown("![Alt](file:///secret)\n\n<script>alert(1)</script>", {true, true});
     check(inert.size() == 2 && plain_text(inert[0].spans) == "![Alt](file:///secret)"
-          && plain_text(inert[1].spans) == "<script>alert(1)</script>", "image and raw HTML syntax remain literal");
+              && plain_text(inert[1].spans) == "<script>alert(1)</script>",
+          "image and raw HTML syntax remain literal");
     const auto links = parse_markdown("[a](HTTPS://one.example)[b](https://two.example) [mail](mailto:x@example.com)");
     check(links.size() == 1 && links[0].spans.size() == 3 && links[0].spans[0].link == "HTTPS://one.example"
-          && links[0].spans[1].link == "https://two.example" && links[0].spans[2].format == md_plain
-          && plain_text(links[0].spans).ends_with(" mail (mailto:x@example.com)"),
+              && links[0].spans[1].link == "https://two.example" && links[0].spans[2].format == md_plain
+              && plain_text(links[0].spans).ends_with(" mail (mailto:x@example.com)"),
           "adjacent links stay apart and other schemes stay inert with their address shown");
     // Card text is one inline run, as upstream's InlineMarkdownRenderer flattens its blocks.
     check(flat(inline_markdown("**Revenue** up\nby *5%*")) == "[b:Revenue] up⏎by [i:5%]",
           "inline Markdown keeps its formatting and line breaks");
     check(flat(inline_markdown("# Title\n\n- one\n- two")) == "Title one two",
           "inline Markdown runs headings and list items together without markers");
-    check(flat(inline_markdown("See [docs](https://example.com) and `code`")) == "See [@https://example.com:docs] and [c:code]",
+    check(flat(inline_markdown("See [docs](https://example.com) and `code`"))
+              == "See [@https://example.com:docs] and [c:code]",
           "inline Markdown keeps links and code");
     check(inline_markdown("").empty() && flat(inline_markdown("+12%")) == "+12%", "plain card text stays as written");
     const auto windows = parse_markdown("One\r\n\r\nTwo\r\rThree");
@@ -152,12 +165,14 @@ int main() {
     }
     const auto table = parse_markdown(wide + "\n" + rule + "\n" + wide, {true, false});
     check(table.size() == 1 && table[0].kind == MarkdownBlock::Kind::table && table[0].table.align.size() == 64
-          && table[0].table.rows.size() == 2 && table[0].table.rows[1].size() == 64, "table columns are bounded");
+              && table[0].table.rows.size() == 2 && table[0].table.rows[1].size() == 64,
+          "table columns are bounded");
     std::string tall = "| a | b | c | d |\n|---|---|---|---|\n";
     for (int i = 0; i < 300; ++i) tall += "| 1 | 2 | 3 | 4 |\n";
     const auto rows = parse_markdown(tall + "\nAfter", {true, false});
-    check(rows.size() == 3 && rows[0].table.rows.size() == 256 && plain_text(rows[1].spans) == "[Table row limit reached]"
-          && rows[1].kind == MarkdownBlock::Kind::paragraph && plain_text(rows[2].spans) == "After",
+    check(rows.size() == 3 && rows[0].table.rows.size() == 256
+              && plain_text(rows[1].spans) == "[Table row limit reached]"
+              && rows[1].kind == MarkdownBlock::Kind::paragraph && plain_text(rows[2].spans) == "After",
           "table cells are bounded and the cut is shown");
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

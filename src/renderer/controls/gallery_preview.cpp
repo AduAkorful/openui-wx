@@ -123,10 +123,10 @@ GalleryPreview::GalleryPreview(wxWindow* parent, std::vector<GalleryImage> image
     for (std::size_t i = 0; i < images_.size(); ++i) {
         const auto& image = images_[i];
         const auto thumbnail = image.thumbnail.IsOk()
-                                   ? round_corners(image.thumbnail, FromDIP(6) * image.thumbnail.GetScaleFactor())
-                                   : wxBitmap{};
-        auto* frame = new Thumbnail(strip_, thumbnail,
-                                    image.alt.empty() ? wxString::Format("Image %zu", i + 1) : image.alt);
+            ? round_corners(image.thumbnail, FromDIP(6) * image.thumbnail.GetScaleFactor())
+            : wxBitmap{};
+        auto* frame =
+            new Thumbnail(strip_, thumbnail, image.alt.empty() ? wxString::Format("Image %zu", i + 1) : image.alt);
         frame->Bind(wxEVT_LEFT_UP, [this, i](wxMouseEvent&) { select(i); });
         thumbs->Add(frame, 0, wxRIGHT, FromDIP(4));
         frames_.push_back(frame);
@@ -152,12 +152,19 @@ GalleryPreview::GalleryPreview(wxWindow* parent, std::vector<GalleryImage> image
     SetEscapeId(wxID_CLOSE);
     SetAffirmativeId(wxID_CLOSE);
 
-    previous_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (selected_ > 0) select(selected_ - 1); });
-    next_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (selected_ + 1 < images_.size()) select(selected_ + 1); });
+    previous_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        if (selected_ > 0) select(selected_ - 1);
+    });
+    next_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        if (selected_ + 1 < images_.size()) select(selected_ + 1);
+    });
     Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
-        if (event.GetKeyCode() == WXK_LEFT && selected_ > 0) select(selected_ - 1);
-        else if (event.GetKeyCode() == WXK_RIGHT && selected_ + 1 < images_.size()) select(selected_ + 1);
-        else event.Skip();
+        if (event.GetKeyCode() == WXK_LEFT && selected_ > 0)
+            select(selected_ - 1);
+        else if (event.GetKeyCode() == WXK_RIGHT && selected_ + 1 < images_.size())
+            select(selected_ + 1);
+        else
+            event.Skip();
     });
     select(std::min(selected, images_.empty() ? 0 : images_.size() - 1));
     Fit();

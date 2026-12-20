@@ -48,8 +48,9 @@ std::string captions(const std::vector<double>& values) {
 void d3_ticks() {
     const auto expect = [](double start, double stop, double count, const std::string& expected) {
         const auto actual = join(ticks(start, stop, count));
-        check(actual == expected, "ticks(" + std::to_string(start) + ", " + std::to_string(stop) + ", "
-                                      + std::to_string(count) + ") gave " + actual + ", d3 gives " + expected);
+        check(actual == expected,
+              "ticks(" + std::to_string(start) + ", " + std::to_string(stop) + ", " + std::to_string(count) + ") gave "
+                  + actual + ", d3 gives " + expected);
     };
     expect(0, 22, 10, "0,2,4,6,8,10,12,14,16,18,20,22");
     expect(0, 22, 5, "0,5,10,15,20");
@@ -75,8 +76,9 @@ void d3_ticks() {
 void d3_nice() {
     const auto expect = [](double start, double stop, double from, double to) {
         const auto [low, high] = nice(start, stop);
-        check(low == from && high == to, "nice(" + std::to_string(start) + ", " + std::to_string(stop) + ") gave "
-                                             + join({low, high}) + ", d3 gives " + join({from, to}));
+        check(low == from && high == to,
+              "nice(" + std::to_string(start) + ", " + std::to_string(stop) + ") gave " + join({low, high})
+                  + ", d3 gives " + join({from, to}));
     };
     expect(0, 22, 0, 22);
     expect(0, 3.1e6, 0, 3.5e6);
@@ -117,10 +119,11 @@ void upstream_captions() {
     check(tick_number(1000) == "1.0K" && tick_number(1200) == "1.2K" && tick_number(22000) == "22K"
               && tick_number(-3.4e6) == "-3.4M" && tick_number(2.5e9) == "2.5B" && tick_number(4e13) == "40T",
           "numberTickFormatter units");
-    check(shortest_number(0.5) == "0.5" && shortest_number(-0.0) == "0" && shortest_number(0.1 + 0.2) == "0.30000000000000004"
-              && shortest_number(500000) == "500000" && shortest_number(-1.5e21) == "-1.5e+21"
-              && shortest_number(1e21) == "1e+21" && shortest_number(1.25e-7) == "1.25e-7"
-              && shortest_number(0.000001) == "0.000001" && shortest_number(123.456) == "123.456",
+    check(shortest_number(0.5) == "0.5" && shortest_number(-0.0) == "0"
+              && shortest_number(0.1 + 0.2) == "0.30000000000000004" && shortest_number(500000) == "500000"
+              && shortest_number(-1.5e21) == "-1.5e+21" && shortest_number(1e21) == "1e+21"
+              && shortest_number(1.25e-7) == "1.25e-7" && shortest_number(0.000001) == "0.000001"
+              && shortest_number(123.456) == "123.456",
           "String(value)");
 }
 
@@ -131,8 +134,9 @@ std::string fitted(double start, double stop, double width, bool edge_align) {
         [](const wxString& caption) { return 7.0 * static_cast<double>(caption.length()); });
     std::string text;
     for (const auto& tick : placed) {
-        const auto anchor = tick.left == tick.x ? "start" : tick.left + 7.0 * tick.caption.length() == tick.x ? "end"
-                                                                                                                 : "middle";
+        const auto anchor = tick.left == tick.x                 ? "start"
+            : tick.left + 7.0 * tick.caption.length() == tick.x ? "end"
+                                                                : "middle";
         text += (text.empty() ? "" : ",") + tick.caption.ToStdString() + ":" + anchor;
     }
     return text;

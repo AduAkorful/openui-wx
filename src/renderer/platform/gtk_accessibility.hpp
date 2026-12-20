@@ -23,9 +23,7 @@ public:
         return api;
     }
 
-    _AtkObject* object(GtkWidget* widget) const {
-        return widget && accessible_ ? accessible_(widget) : nullptr;
-    }
+    _AtkObject* object(GtkWidget* widget) const { return widget && accessible_ ? accessible_(widget) : nullptr; }
 
     bool set_name(GtkWidget* widget, const wxString& name) const {
         auto* object = this->object(widget);
@@ -83,7 +81,8 @@ public:
     }
 
 private:
-    template <class Function> static Function resolve(const char* name) {
+    template <class Function>
+    static Function resolve(const char* name) {
         return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
     }
 

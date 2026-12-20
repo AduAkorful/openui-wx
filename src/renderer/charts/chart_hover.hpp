@@ -48,8 +48,7 @@ inline bool contains(const std::vector<CurvePoint>& polygon, CurvePoint point) {
     for (std::size_t index = 0, previous = polygon.size() - 1; index < polygon.size(); previous = index++) {
         const auto& a = polygon[index];
         const auto& b = polygon[previous];
-        if ((a.y > point.y) != (b.y > point.y)
-            && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) {
+        if ((a.y > point.y) != (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) {
             inside = !inside;
         }
     }
@@ -114,7 +113,7 @@ inline wxString tooltip_number(double value) {
         }
         const double shown = std::floor(scaled * 10) / 10;
         text = (shown == std::floor(shown) ? wxString::FromCDouble(shown, 0) : wxString::FromCDouble(shown, 1))
-             + units[unit];
+            + units[unit];
     }
     return negative && text != "0" ? "-" + text : text;
 }
@@ -137,13 +136,14 @@ inline wxString shortest_number(double value) {
     if (length <= point && point <= 21) {
         written = digits + std::string(static_cast<std::size_t>(point - length), '0');
     } else if (0 < point && point <= 21) {
-        written = digits.substr(0, static_cast<std::size_t>(point)) + "." + digits.substr(static_cast<std::size_t>(point));
+        written =
+            digits.substr(0, static_cast<std::size_t>(point)) + "." + digits.substr(static_cast<std::size_t>(point));
     } else if (-6 < point && point <= 0) {
         written = "0." + std::string(static_cast<std::size_t>(-point), '0') + digits;
     } else {
         const int exponent = point - 1;
-        written = digits.substr(0, 1) + (length > 1 ? "." + digits.substr(1) : "") + "e"
-                + (exponent < 0 ? "-" : "+") + std::to_string(std::abs(exponent));
+        written = digits.substr(0, 1) + (length > 1 ? "." + digits.substr(1) : "") + "e" + (exponent < 0 ? "-" : "+")
+            + std::to_string(std::abs(exponent));
     }
     return wxString::FromAscii((value < 0 ? "-" + written : written).c_str());
 }

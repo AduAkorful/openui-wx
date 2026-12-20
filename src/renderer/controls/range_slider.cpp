@@ -23,8 +23,7 @@ constexpr int mark_dip = 5;
 
 } // namespace
 
-MarkedSlider::MarkedSlider(wxWindow* parent, int value, int steps)
-    : wxSlider(parent, wxID_ANY, value, 0, steps) {
+MarkedSlider::MarkedSlider(wxWindow* parent, int value, int steps) : wxSlider(parent, wxID_ANY, value, 0, steps) {
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
         place_marks();
         event.Skip();
@@ -175,8 +174,8 @@ void RangeSlider::press(wxMouseEvent& event) {
     const double to_low = std::abs(event.GetX() - x_of(low_));
     const double to_high = std::abs(event.GetX() - x_of(high_));
     // When the thumbs meet, the side the pointer is on decides which one moves.
-    const bool upper = to_high < to_low || (to_high == to_low && tick > high_) ||
-                       (low_ == high_ && event.GetX() > x_of(high_));
+    const bool upper =
+        to_high < to_low || (to_high == to_low && tick > high_) || (low_ == high_ && event.GetX() > x_of(high_));
     dragging_ = true;
     if (!HasCapture()) CaptureMouse();
     move(upper, tick);

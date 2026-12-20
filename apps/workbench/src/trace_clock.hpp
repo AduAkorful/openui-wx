@@ -17,7 +17,7 @@ struct TraceSpeed {
 
 inline constexpr std::array trace_speeds{
     TraceSpeed{"0.25×", 0.25L}, TraceSpeed{"0.5×", 0.5L}, TraceSpeed{"1×", 1.0L},
-    TraceSpeed{"2×", 2.0L}, TraceSpeed{"4×", 4.0L},
+    TraceSpeed{"2×", 2.0L},     TraceSpeed{"4×", 4.0L},
 };
 inline constexpr int normal_trace_speed = 2;
 
@@ -56,9 +56,8 @@ public:
 
 private:
     long double elapsed(Clock::time_point now) const {
-        return elapsed_ms_ + (started_
-            ? std::chrono::duration<long double, std::milli>(now - *started_).count() * speed_
-            : 0);
+        return elapsed_ms_
+            + (started_ ? std::chrono::duration<long double, std::milli>(now - *started_).count() * speed_ : 0);
     }
 
     std::optional<Clock::time_point> started_;

@@ -1,8 +1,8 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
-#include "openui/wx/renderer_panel.hpp"
 #include "../../src/renderer/platform/gtk_accessibility.hpp"
+#include "openui/wx/renderer_panel.hpp"
 
 #ifndef __WXGTK__
 #error The wxPython embedding proof requires wxGTK.
@@ -176,8 +176,9 @@ wxWindow* make_widget(const WeakCallbackOwner& owner, Py_ssize_t index, wxWindow
     void* pointer = nullptr;
     if (!wxPyConvertWrappedPtr(child.get(), &pointer, "wxWindow") || !pointer) callback_failed();
     auto* window = static_cast<wxWindow*>(pointer);
-    if (window->IsTopLevel() || window->IsBeingDeleted() || window->GetParent() != parent ||
-        parent->GetChildren().GetCount() != 1) callback_failed();
+    if (window->IsTopLevel() || window->IsBeingDeleted() || window->GetParent() != parent
+        || parent->GetChildren().GetCount() != 1)
+        callback_failed();
     parent->SetClientObject(new PythonWidget(std::move(child)));
     return window;
 }
@@ -197,19 +198,18 @@ void update_widget(const WeakCallbackOwner& owner, Py_ssize_t index, wxWindow& c
         if (!value) callback_failed();
         PyTuple_SET_ITEM(props.get(), static_cast<Py_ssize_t>(i), value);
     }
-    PyRef result(PyObject_CallMethod(target.get(), "_update_native_widget", "nOO", index,
-                                     control.get(), props.get()), Py_DecRef);
+    PyRef result(PyObject_CallMethod(target.get(), "_update_native_widget", "nOO", index, control.get(), props.get()),
+                 Py_DecRef);
     if (!result) callback_failed();
 }
 
-bool add_components(openui::wx::NativeComponentRegistry& registry, PyObject* schemas,
-                    const WeakCallbackOwner& owner) {
+bool add_components(openui::wx::NativeComponentRegistry& registry, PyObject* schemas, const WeakCallbackOwner& owner) {
     for (Py_ssize_t index = 0; index < PyTuple_GET_SIZE(schemas); ++index) {
         const char* name;
         Py_ssize_t name_size;
         PyObject* properties;
-        if (!PyArg_ParseTuple(PyTuple_GET_ITEM(schemas, index), "s#O!", &name, &name_size,
-                              &PyTuple_Type, &properties)) return false;
+        if (!PyArg_ParseTuple(PyTuple_GET_ITEM(schemas, index), "s#O!", &name, &name_size, &PyTuple_Type, &properties))
+            return false;
 
         openui::wx::NativeComponent entry;
         entry.name.assign(name, static_cast<std::size_t>(name_size));
@@ -218,15 +218,16 @@ bool add_components(openui::wx::NativeComponentRegistry& registry, PyObject* sch
             Py_ssize_t size;
             int kind;
             PyObject* required;
-            if (!PyArg_ParseTuple(PyTuple_GET_ITEM(properties, prop), "s#iO!", &key, &size, &kind,
-                                  &PyBool_Type, &required)) return false;
+            if (!PyArg_ParseTuple(PyTuple_GET_ITEM(properties, prop), "s#iO!", &key, &size, &kind, &PyBool_Type,
+                                  &required))
+                return false;
             using Type = openui::wx::NativePropertyType;
             if (kind < static_cast<int>(Type::string) || kind > static_cast<int>(Type::boolean)) {
                 PyErr_SetString(PyExc_ValueError, "Unknown native property type.");
                 return false;
             }
-            entry.properties.push_back({std::string(key, static_cast<std::size_t>(size)),
-                                        static_cast<Type>(kind), required == Py_True});
+            entry.properties.push_back(
+                {std::string(key, static_cast<std::size_t>(size)), static_cast<Type>(kind), required == Py_True});
         }
         entry.create = [owner, index](wxWindow* parent) { return make_widget(owner, index, parent); };
         entry.update = [owner, index](wxWindow& child, std::span<const openui::wx::NativeValue> values) {
@@ -243,8 +244,9 @@ PyObject* attach(PyObject*, PyObject* args) {
     PyObject* queries;
     PyObject* mutations;
     PyObject* schemas;
-    if (!PyArg_ParseTuple(args, "OO!O!O!", &parent_object, &PyTuple_Type, &queries,
-                          &PyTuple_Type, &mutations, &PyTuple_Type, &schemas)) return nullptr;
+    if (!PyArg_ParseTuple(args, "OO!O!O!", &parent_object, &PyTuple_Type, &queries, &PyTuple_Type, &mutations,
+                          &PyTuple_Type, &schemas))
+        return nullptr;
     return guarded([&]() -> PyObject* {
         void* pointer = nullptr;
         if (!wxPyConvertWrappedPtr(parent_object, &pointer, "wxPanel") || !pointer) {
@@ -258,8 +260,8 @@ PyObject* attach(PyObject*, PyObject* args) {
         }
 
         openui::wx::RendererOptions options;
-        if (!add_tools(options, queries, ToolKind::query) ||
-            !add_tools(options, mutations, ToolKind::mutation)) return nullptr;
+        if (!add_tools(options, queries, ToolKind::query) || !add_tools(options, mutations, ToolKind::mutation))
+            return nullptr;
 
         auto mount = std::make_shared<Mount>();
         auto handle = std::make_unique<MountHandle>(MountHandle{mount, {}});
@@ -275,13 +277,11 @@ PyObject* attach(PyObject*, PyObject* args) {
         handle.release();
 
         auto sizer = std::make_unique<wxBoxSizer>(wxVERTICAL);
-        auto panel = std::make_unique<RendererPanel>(&parent, std::move(options),
-                                                     openui::wx::InspectionMode::enabled, std::move(registry));
+        auto panel = std::make_unique<RendererPanel>(&parent, std::move(options), openui::wx::InspectionMode::enabled,
+                                                     std::move(registry));
         panel->SetClientObject(new MountLifetime(mount));
         mount->window = panel.get();
-        panel->set_action_handler([mount](const ActionEvent& action) {
-            mount->action = action;
-        });
+        panel->set_action_handler([mount](const ActionEvent& action) { mount->action = action; });
         sizer->Add(panel.get(), 1, wxEXPAND);
         parent.SetSizer(sizer.release());
         panel.release();
@@ -306,8 +306,8 @@ PyObject* register_image(PyObject*, PyObject* args) {
             if (!PyErr_Occurred()) PyErr_SetString(PyExc_TypeError, "Expected a live wx.Bitmap.");
             return nullptr;
         }
-        return PyBool_FromLong(mount->renderer().register_image(
-            std::string_view(name, static_cast<std::size_t>(size)), *static_cast<wxBitmap*>(pointer)));
+        return PyBool_FromLong(mount->renderer().register_image(std::string_view(name, static_cast<std::size_t>(size)),
+                                                                *static_cast<wxBitmap*>(pointer)));
     });
 }
 
@@ -350,9 +350,7 @@ PyObject* end_stream(PyObject*, PyObject* args) {
     if (PyErr_Occurred()) return nullptr;
     auto* mount = active_mount(capsule);
     if (!mount) return nullptr;
-    return guarded([&] {
-        return PyLong_FromLong(static_cast<long>((mount->renderer().*operation)(session)));
-    });
+    return guarded([&] { return PyLong_FromLong(static_cast<long>((mount->renderer().*operation)(session))); });
 }
 
 PyObject* alive(PyObject*, PyObject* capsule) {
@@ -375,12 +373,12 @@ PyObject* poll_tools(PyObject*, PyObject* args) {
         PyRef requests(PyList_New(0), Py_DecRef);
         if (!requests) return nullptr;
         for (const auto& request : mount->renderer().poll_tools(session)) {
-            PyRef row(Py_BuildValue("(Ks#s#OO)",
-                static_cast<unsigned long long>(request.id),
-                request.name.data(), static_cast<Py_ssize_t>(request.name.size()),
-                request.arguments_json.data(), static_cast<Py_ssize_t>(request.arguments_json.size()),
-                request.kind == ToolKind::mutation ? Py_True : Py_False,
-                request.confirmed ? Py_True : Py_False), Py_DecRef);
+            PyRef row(Py_BuildValue("(Ks#s#OO)", static_cast<unsigned long long>(request.id), request.name.data(),
+                                    static_cast<Py_ssize_t>(request.name.size()), request.arguments_json.data(),
+                                    static_cast<Py_ssize_t>(request.arguments_json.size()),
+                                    request.kind == ToolKind::mutation ? Py_True : Py_False,
+                                    request.confirmed ? Py_True : Py_False),
+                      Py_DecRef);
             if (!row || PyList_Append(requests.get(), row.get()) < 0) return nullptr;
         }
         return requests.release();
@@ -438,7 +436,8 @@ PyObject* diagnostics(PyObject*, PyObject* capsule) {
     if (!result) return nullptr;
     for (const auto& entry : entries) {
         PyRef row(Py_BuildValue("(s#s#)", entry.code.data(), static_cast<Py_ssize_t>(entry.code.size()),
-            entry.statement.data(), static_cast<Py_ssize_t>(entry.statement.size())), Py_DecRef);
+                                entry.statement.data(), static_cast<Py_ssize_t>(entry.statement.size())),
+                  Py_DecRef);
         if (!row || PyList_Append(result.get(), row.get()) < 0) return nullptr;
     }
     return result.release();
@@ -458,12 +457,12 @@ PyObject* take_action(PyObject*, PyObject* capsule) {
     if (!mount) return nullptr;
     if (!mount->action) Py_RETURN_NONE;
     const auto& action = *mount->action;
-    auto* result = Py_BuildValue("{s:K,s:s#,s:s#,s:s#,s:s#}",
-        "session", static_cast<unsigned long long>(action.session),
-        "statement", action.statement.data(), static_cast<Py_ssize_t>(action.statement.size()),
-        "message", action.message.data(), static_cast<Py_ssize_t>(action.message.size()),
-        "form_name", action.form_name.data(), static_cast<Py_ssize_t>(action.form_name.size()),
-        "form_json", action.form_json.data(), static_cast<Py_ssize_t>(action.form_json.size()));
+    auto* result =
+        Py_BuildValue("{s:K,s:s#,s:s#,s:s#,s:s#}", "session", static_cast<unsigned long long>(action.session),
+                      "statement", action.statement.data(), static_cast<Py_ssize_t>(action.statement.size()), "message",
+                      action.message.data(), static_cast<Py_ssize_t>(action.message.size()), "form_name",
+                      action.form_name.data(), static_cast<Py_ssize_t>(action.form_name.size()), "form_json",
+                      action.form_json.data(), static_cast<Py_ssize_t>(action.form_json.size()));
     if (result) mount->action.reset();
     return result;
 }
@@ -473,9 +472,7 @@ struct CloseLibrary {
 };
 using Library = std::unique_ptr<void, CloseLibrary>;
 
-Library loaded_library(const char* filename) {
-    return Library(dlopen(filename, RTLD_NOW | RTLD_NOLOAD));
-}
+Library loaded_library(const char* filename) { return Library(dlopen(filename, RTLD_NOW | RTLD_NOLOAD)); }
 
 Library library_containing(const void* address) {
     Dl_info info{};
@@ -498,13 +495,13 @@ int verify_wx_build(PyObject*) {
     // stable series; the shared-library identity check below confirms one loaded build.
     constexpr std::string_view series = "wxWidgets " wxSTRINGIZE(wxMAJOR_VERSION) "." wxSTRINGIZE(wxMINOR_VERSION) ".";
     Py_ssize_t version_size = 0;
-    const char* version_text = PyUnicode_Check(version.get()) ?
-        PyUnicode_AsUTF8AndSize(version.get(), &version_size) : nullptr;
+    const char* version_text =
+        PyUnicode_Check(version.get()) ? PyUnicode_AsUTF8AndSize(version.get(), &version_size) : nullptr;
     if (!version_text && PyErr_Occurred()) return -1;
     if (!version_text || !std::string_view(version_text, static_cast<std::size_t>(version_size)).starts_with(series)) {
         PyErr_SetString(PyExc_ImportError,
-            "wxPython must use a wxWidgets version from the " wxSTRINGIZE(wxMAJOR_VERSION) "."
-            wxSTRINGIZE(wxMINOR_VERSION) " series used to build OpenUI.");
+                        "wxPython must use a wxWidgets version from the " wxSTRINGIZE(wxMAJOR_VERSION) "." wxSTRINGIZE(
+                            wxMINOR_VERSION) " series used to build OpenUI.");
         return -1;
     }
     PyRef core(PyImport_ImportModule("wx._core"), Py_DecRef);
@@ -515,15 +512,14 @@ int verify_wx_build(PyObject*) {
     if (!filename) return -1;
     const auto phoenix = loaded_library(filename);
     const auto bridge = library_containing(reinterpret_cast<const void*>(&verify_wx_build));
-    const auto renderer = bridge ?
-        library_containing(dlsym(bridge.get(), "_ZN6openui2wx13RendererPanel12begin_streamEv")) :
-        Library();
+    const auto renderer =
+        bridge ? library_containing(dlsym(bridge.get(), "_ZN6openui2wx13RendererPanel12begin_streamEv")) : Library();
     // Check a wxGTK core dependency symbol and the wxBase app singleton
     // against the three ELF dependency trees before converting a wx object.
-    if (!phoenix || !bridge || !renderer ||
-        !same_symbol(phoenix, bridge, renderer, "_ZN12wxWindowBase9FindFocusEv") ||
-        !same_symbol(phoenix, bridge, renderer, "_ZN16wxAppConsoleBase14ms_appInstanceE")) {
-        PyErr_SetString(PyExc_ImportError, "wxPython and OpenUI must load the same shared wxGTK core and base libraries.");
+    if (!phoenix || !bridge || !renderer || !same_symbol(phoenix, bridge, renderer, "_ZN12wxWindowBase9FindFocusEv")
+        || !same_symbol(phoenix, bridge, renderer, "_ZN16wxAppConsoleBase14ms_appInstanceE")) {
+        PyErr_SetString(PyExc_ImportError,
+                        "wxPython and OpenUI must load the same shared wxGTK core and base libraries.");
         return -1;
     }
     return wxPyGetAPIPtr() ? 0 : -1;
@@ -547,8 +543,10 @@ PyObject* set_accessible_name(PyObject*, PyObject* args) {
     return guarded([&]() -> PyObject* {
 #if defined(__WXGTK3__)
         auto* window = static_cast<wxWindow*>(pointer);
-        return PyBool_FromLong(!window->IsBeingDeleted() && openui::wx::detail::set_gtk_accessible_name(
-            window->GetConnectWidget(), wxString::FromUTF8(name, static_cast<std::size_t>(size))));
+        return PyBool_FromLong(
+            !window->IsBeingDeleted()
+            && openui::wx::detail::set_gtk_accessible_name(window->GetConnectWidget(),
+                                                           wxString::FromUTF8(name, static_cast<std::size_t>(size))));
 #else
         Py_RETURN_FALSE;
 #endif
@@ -585,6 +583,4 @@ PyModuleDef module = {
 
 } // namespace
 
-PyMODINIT_FUNC PyInit__openui_wx() {
-    return PyModuleDef_Init(&module);
-}
+PyMODINIT_FUNC PyInit__openui_wx() { return PyModuleDef_Init(&module); }

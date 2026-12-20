@@ -7,8 +7,8 @@
 #include "theme/calm_theme.hpp"
 #include "theme/vector_icons.hpp"
 
-#include <wx/dcclient.h>
 #include <wx/brush.h>
+#include <wx/dcclient.h>
 #include <wx/graphics.h>
 #include <wx/pen.h>
 #include <wx/settings.h>
@@ -107,7 +107,9 @@ bool EntityListControl::update(const NativeRows& rows, bool small) {
 }
 
 ListItemControl::ListItemControl(wxWindow* parent)
-    : ClickSurface(parent), row_(new wxBoxSizer(wxHORIZONTAL)), title_(new PlainText(this, wxID_ANY, {})),
+    : ClickSurface(parent),
+      row_(new wxBoxSizer(wxHORIZONTAL)),
+      title_(new PlainText(this, wxID_ANY, {})),
       subtitle_(new PlainText(this, wxID_ANY, {})) {
     // The padding leaves room for the focus ring around the row.
     const int pad = FromDIP(4);
@@ -256,8 +258,12 @@ void ListItemControl::paint(wxGraphicsContext& gc, const CalmPalette& palette) {
 }
 
 MetricControl::MetricControl(wxWindow* parent, bool inline_metric)
-    : DisplayPanel(parent), body_(parent->GetFont()), value_(new MarkdownLabel(this)),
-      previous_(new MarkdownLabel(this)), trend_(new MarkdownLabel(this)), subtext_(new MarkdownLabel(this)) {
+    : DisplayPanel(parent),
+      body_(parent->GetFont()),
+      value_(new MarkdownLabel(this)),
+      previous_(new MarkdownLabel(this)),
+      trend_(new MarkdownLabel(this)),
+      subtext_(new MarkdownLabel(this)) {
     auto* outer = new wxBoxSizer(wxVERTICAL);
     auto* row = new wxBoxSizer(wxHORIZONTAL);
     // Upstream keeps 6 pixels between the row's parts, 4 on one line, and lines the parts up

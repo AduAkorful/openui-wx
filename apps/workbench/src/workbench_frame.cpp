@@ -4,8 +4,11 @@
 namespace openui::workbench {
 
 Workbench::Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
-    : wxFrame(nullptr, wxID_ANY, "OpenUI WX Workbench"), playback_(this), inspector_timer_(this),
-      trace_timer_(this), replay_interval_(chunk_interval) {
+    : wxFrame(nullptr, wxID_ANY, "OpenUI WX Workbench"),
+      playback_(this),
+      inspector_timer_(this),
+      trace_timer_(this),
+      replay_interval_(chunk_interval) {
     SetSize(FromDIP(wxSize(1050, 740)));
     SetMinClientSize(FromDIP(wxSize(720, 510)));
     CreateStatusBar();
@@ -18,15 +21,17 @@ Workbench::Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* controls = new wxBoxSizer(wxHORIZONTAL);
     mode_ = new wxStaticText(surface, wxID_ANY, "Offline replay");
-    controls->Add(mode_, 1,
-                  wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
-    play_ = new wxButton(surface, wxID_ANY, "Play", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-play");
-    step_ = new wxButton(surface, wxID_ANY, "Step", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-step");
-    auto* restart = new wxButton(surface, wxID_ANY, "Restart replay", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-restart");
+    controls->Add(mode_, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
+    play_ =
+        new wxButton(surface, wxID_ANY, "Play", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-play");
+    step_ =
+        new wxButton(surface, wxID_ANY, "Step", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "replay-step");
+    auto* restart = new wxButton(surface, wxID_ANY, "Restart replay", wxDefaultPosition, wxDefaultSize, 0,
+                                 wxDefaultValidator, "replay-restart");
     controls->Add(play_, 0, wxRIGHT, FromDIP(6));
     controls->Add(step_, 0, wxRIGHT, FromDIP(6));
-    stop_ = new wxButton(surface, wxID_ANY, "Stop local stream", wxDefaultPosition, wxDefaultSize,
-                         0, wxDefaultValidator, "local-stop");
+    stop_ = new wxButton(surface, wxID_ANY, "Stop local stream", wxDefaultPosition, wxDefaultSize, 0,
+                         wxDefaultValidator, "local-stop");
     controls->Add(stop_, 0, wxRIGHT, FromDIP(6));
     controls->Add(restart);
     layout->Add(controls, 0, wxEXPAND | wxALL, FromDIP(10));
@@ -97,20 +102,29 @@ Workbench::Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
     step_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { advance(); });
     const wxAcceleratorEntry step_key(wxACCEL_NORMAL, WXK_F6, step_->GetId());
     SetAcceleratorTable(wxAcceleratorTable(1, &step_key));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        if (step_->IsEnabled()) advance();
-    }, step_->GetId());
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            if (step_->IsEnabled()) advance();
+        },
+        step_->GetId());
     stop_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { stop_local(); });
     restart->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { restart_replay(false); });
-    Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-        if (playback_.IsRunning()) advance();
-    }, playback_.GetId());
-    Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+    Bind(
+        wxEVT_TIMER,
+        [this](wxTimerEvent&) {
+            if (playback_.IsRunning()) advance();
+        },
+        playback_.GetId());
+    Bind(
+        wxEVT_TIMER,
+        [this](wxTimerEvent&) {
 #ifdef OPENUIWX_WORKBENCH_RESPONSES
-        poll_generation();
+            poll_generation();
 #endif
-        refresh_inspectors();
-    }, inspector_timer_.GetId());
+            refresh_inspectors();
+        },
+        inspector_timer_.GetId());
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { advance_trace_seek(); }, trace_timer_.GetId());
 }
 
@@ -169,8 +183,8 @@ void Workbench::begin_preview(Mode mode) {
 void Workbench::make_local_editor(wxNotebook& tabs) {
     auto* page = new wxPanel(&tabs);
     auto* layout = new wxBoxSizer(wxVERTICAL);
-    editor_ = new wxTextCtrl(page, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                             wxTE_MULTILINE | wxTE_DONTWRAP, wxDefaultValidator, "local-source-editor");
+    editor_ = new wxTextCtrl(page, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_DONTWRAP,
+                             wxDefaultValidator, "local-source-editor");
     auto font = editor_->GetFont();
     font.SetFamily(wxFONTFAMILY_TELETYPE);
     editor_->SetFont(font);
@@ -181,18 +195,17 @@ void Workbench::make_local_editor(wxNotebook& tabs) {
     layout->Add(editor_, 1, wxEXPAND | wxALL, FromDIP(6));
 
     auto* controls = new wxBoxSizer(wxHORIZONTAL);
-    auto* run = new wxButton(page, wxID_ANY, "Run", wxDefaultPosition, wxDefaultSize,
-                             0, wxDefaultValidator, "local-run");
-    auto* stream = new wxButton(page, wxID_ANY, "Stream", wxDefaultPosition, wxDefaultSize,
-                                0, wxDefaultValidator, "local-stream");
-    chunk_bytes_ = new wxSpinCtrl(page, wxID_ANY, {}, wxDefaultPosition, FromDIP(wxSize(80, -1)),
-                                  wxSP_ARROW_KEYS, 1, max_chunk_bytes, 128, "local-chunk-bytes");
+    auto* run =
+        new wxButton(page, wxID_ANY, "Run", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "local-run");
+    auto* stream =
+        new wxButton(page, wxID_ANY, "Stream", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "local-stream");
+    chunk_bytes_ = new wxSpinCtrl(page, wxID_ANY, {}, wxDefaultPosition, FromDIP(wxSize(80, -1)), wxSP_ARROW_KEYS, 1,
+                                  max_chunk_bytes, 128, "local-chunk-bytes");
     controls->Add(run, 0, wxRIGHT, FromDIP(6));
     controls->Add(stream);
     layout->Add(controls, 0, wxLEFT | wxBOTTOM, FromDIP(6));
     auto* size = new wxBoxSizer(wxHORIZONTAL);
-    size->Add(new wxStaticText(page, wxID_ANY, "Bytes per chunk"), 0,
-              wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
+    size->Add(new wxStaticText(page, wxID_ANY, "Bytes per chunk"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
     size->Add(chunk_bytes_, 0, wxALIGN_CENTER_VERTICAL);
     layout->Add(size, 0, wxLEFT | wxBOTTOM, FromDIP(6));
     page->SetSizer(layout);
@@ -236,7 +249,8 @@ void Workbench::run_local(bool stream) {
 void Workbench::stop_local() {
     if (current_mode_ != Mode::local || playback_state_ != Playback::ready || !session_) return;
     playback_.Stop();
-    playback_state_ = update_stream(TraceKind::cancel) == UpdateResult::applied ? Playback::cancelled : Playback::failed;
+    playback_state_ =
+        update_stream(TraceKind::cancel) == UpdateResult::applied ? Playback::cancelled : Playback::failed;
     update_playback_status();
     refresh_inspectors();
 }

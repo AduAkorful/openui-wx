@@ -80,7 +80,8 @@ bool set_button_markup(GtkWidget* button, const wxString& markup) {
         if (!is_a(widget, container_type())) return nullptr;
         auto* list = children(widget);
         GtkWidget* found = nullptr;
-        for (auto* item = list; item && !found; item = item->next) found = self(self, static_cast<GtkWidget*>(item->data));
+        for (auto* item = list; item && !found; item = item->next)
+            found = self(self, static_cast<GtkWidget*>(item->data));
         free_list(list);
         return found;
     };
@@ -236,12 +237,13 @@ bool ToggleTile::update(const TileSpec& spec, ImageRegistry& images) {
         if (spec.art == "icon") {
             const auto& palette = calm_palette();
             const int size = spec.card ? 28 : 16;
-            auto resolved = resolve_icon(spec.art_source, spec.art_detail, size, spec.on ? palette.accent_ink : palette.ink);
+            auto resolved =
+                resolve_icon(spec.art_source, spec.art_detail, size, spec.on ? palette.accent_ink : palette.ink);
             art = std::move(resolved.art);
             missing_icon = !resolved.found;
         } else if (spec.art == "image") {
-            const auto bitmap = images.cover(spec.art_source.utf8_string(), *this, spec.card ? 120 : 16,
-                                             spec.card ? 68 : 16);
+            const auto bitmap =
+                images.cover(spec.art_source.utf8_string(), *this, spec.card ? 120 : 16, spec.card ? 68 : 16);
             if (bitmap.IsOk()) art = wxBitmapBundle(bitmap);
         }
         unavailable_ = missing_icon || (!spec.art.empty() && !art.IsOk());
@@ -259,7 +261,8 @@ bool ToggleTile::update(const TileSpec& spec, ImageRegistry& images) {
             SetLabelText(spec.subtitle.empty() ? spec.title : spec.title + "\n" + spec.subtitle);
 #if defined(__linux__) && defined(__WXGTK3__)
             auto markup = "<b>" + escape_markup(spec.title) + "</b>";
-            if (!spec.subtitle.empty()) markup += "\n<span size=\"smaller\" alpha=\"72%\">" + escape_markup(spec.subtitle) + "</span>";
+            if (!spec.subtitle.empty())
+                markup += "\n<span size=\"smaller\" alpha=\"72%\">" + escape_markup(spec.subtitle) + "</span>";
             set_button_markup(GetHandle(), markup);
 #endif
         } else {

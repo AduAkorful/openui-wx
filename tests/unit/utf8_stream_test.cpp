@@ -22,8 +22,7 @@ void every_two_chunk_partition() {
         Utf8Stream stream(source.size());
         check(stream.append(source.substr(0, split)) == StreamStatus::open, "valid prefix rejected");
         auto complete = split;
-        while (complete < source.size()
-            && (static_cast<unsigned char>(source[complete]) & 0xc0) == 0x80) {
+        while (complete < source.size() && (static_cast<unsigned char>(source[complete]) & 0xc0) == 0x80) {
             --complete;
         }
         check(stream.source() == source.substr(0, complete), "incomplete scalar was exposed");
@@ -45,8 +44,8 @@ void single_byte_chunks() {
 }
 
 void invalid_sequences_are_atomic() {
-    for (const auto invalid : {"\x80", "\xc0\x80", "\xe0\x9f\x80", "\xed\xa0\x80",
-                               "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5", "\xe2x"}) {
+    for (const auto invalid : {"\x80", "\xc0\x80", "\xe0\x9f\x80", "\xed\xa0\x80", "\xf0\x8f\xbf\xbf",
+                               "\xf4\x90\x80\x80", "\xf5", "\xe2x"}) {
         Utf8Stream stream;
         stream.append("accepted");
         check(stream.append(invalid) == StreamStatus::invalid_utf8, "invalid sequence accepted");

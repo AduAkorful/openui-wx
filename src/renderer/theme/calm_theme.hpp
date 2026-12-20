@@ -30,8 +30,8 @@ struct CalmPalette {
     wxColour sunk;    // recessed panels
     wxColour line;    // hairlines and step connectors
     wxColour ink;
-    wxColour sub;     // secondary text
-    wxColour accent;  // the desktop accent
+    wxColour sub;        // secondary text
+    wxColour accent;     // the desktop accent
     wxColour accent_ink; // the accent, adjusted to read as text or a thin stroke on the surface
     wxColour on_accent;
 
@@ -55,8 +55,7 @@ void paint_raised(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radi
 void paint_rounded(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radius, const wxColour& fill);
 
 enum class CalmIcon { info, success, warning, danger };
-void paint_icon(wxGraphicsContext& gc, CalmIcon icon, const wxRect2DDouble& box, const wxColour& colour,
-                double scale);
+void paint_icon(wxGraphicsContext& gc, CalmIcon icon, const wxRect2DDouble& box, const wxColour& colour, double scale);
 
 // Whether the desktop allows animation (GTK's gtk-enable-animations).
 bool motion_enabled();

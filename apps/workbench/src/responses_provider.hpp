@@ -17,8 +17,17 @@ enum class ResponsesService { openai, openrouter, local };
 [[nodiscard]] std::optional<std::string> local_responses_endpoint(std::string_view base_url);
 
 enum class ProviderStatus {
-    complete, cancelled, connection_error, http_error, timeout, invalid_stream,
-    interrupted, incomplete, refused, failed, output_limit,
+    complete,
+    cancelled,
+    connection_error,
+    http_error,
+    timeout,
+    invalid_stream,
+    interrupted,
+    incomplete,
+    refused,
+    failed,
+    output_limit,
 };
 
 struct ProviderResult {

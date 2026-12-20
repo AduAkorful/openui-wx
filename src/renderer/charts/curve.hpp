@@ -57,7 +57,8 @@ inline std::vector<CurveCommand> trace_curve(const std::vector<CurvePoint>& poin
     if (points.empty()) return commands;
     commands.push_back({Kind::move, {}, {}, points.front()});
     if (curve == ChartCurve::linear) {
-        for (std::size_t index = 1; index < points.size(); ++index) commands.push_back({Kind::line, {}, {}, points[index]});
+        for (std::size_t index = 1; index < points.size(); ++index)
+            commands.push_back({Kind::line, {}, {}, points[index]});
         return commands;
     }
     if (curve == ChartCurve::step) {
@@ -79,8 +80,8 @@ inline std::vector<CurveCommand> trace_curve(const std::vector<CurvePoint>& poin
     int seen = 1;
     const auto hermite = [&](double from_tangent, double to_tangent) {
         const double third = (x1 - x0) / 3;
-        commands.push_back({Kind::cubic, {x0 + third, y0 + third * from_tangent},
-                            {x1 - third, y1 - third * to_tangent}, {x1, y1}});
+        commands.push_back(
+            {Kind::cubic, {x0 + third, y0 + third * from_tangent}, {x1 - third, y1 - third * to_tangent}, {x1, y1}});
     };
     for (std::size_t index = 1; index < points.size(); ++index) {
         const double x = points[index].x;

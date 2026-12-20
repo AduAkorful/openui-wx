@@ -43,29 +43,29 @@ constexpr std::uint64_t runtime_present = 2;
 constexpr std::uint64_t reconciliation_present = 4;
 constexpr std::uint64_t changes_omitted = 8;
 constexpr std::size_t max_file_bytes = metrics_magic.size() + 24
-    + event_limit * (source_fields + input_fields + detail_fields + metrics_fields) * 8
-    + byte_limit + detail_byte_limit + metrics_byte_limit;
+    + event_limit * (source_fields + input_fields + detail_fields + metrics_fields) * 8 + byte_limit + detail_byte_limit
+    + metrics_byte_limit;
 constexpr std::size_t input_key_limit = 4096;
 constexpr std::size_t text_byte_limit = 64 * 1024;
 constexpr std::size_t caret_limit = 16 * 1024;
-constexpr std::array kinds{TraceKind::begin, TraceKind::append, TraceKind::batch, TraceKind::finish,
+constexpr std::array kinds{TraceKind::begin,  TraceKind::append,    TraceKind::batch,        TraceKind::finish,
                            TraceKind::cancel, TraceKind::text_edit, TraceKind::text_position};
 using wx::UpdateResult;
-constexpr std::array results{
-    UpdateResult::applied, UpdateResult::stale_session, UpdateResult::closed, UpdateResult::byte_limit,
-    UpdateResult::invalid_utf8, UpdateResult::truncated_utf8, UpdateResult::runtime_failure,
-    UpdateResult::wrong_thread, UpdateResult::busy, UpdateResult::tool_rejected
-};
+constexpr std::array results{UpdateResult::applied,         UpdateResult::stale_session, UpdateResult::closed,
+                             UpdateResult::byte_limit,      UpdateResult::invalid_utf8,  UpdateResult::truncated_utf8,
+                             UpdateResult::runtime_failure, UpdateResult::wrong_thread,  UpdateResult::busy,
+                             UpdateResult::tool_rejected};
 
 constexpr std::array<std::string_view, 4> widget_operations{"Created", "Updated", "Moved", "Removed"};
 constexpr std::size_t widget_identifier_limit = 128;
 
 bool valid_widget_identifier(std::string_view value) {
     constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
-    return value == "-" || (!value.empty() && value.size() <= widget_identifier_limit &&
-        letters.find(value.front()) != std::string_view::npos &&
-        value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") ==
-            std::string_view::npos);
+    return value == "-"
+        || (!value.empty() && value.size() <= widget_identifier_limit
+            && letters.find(value.front()) != std::string_view::npos
+            && value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")
+                == std::string_view::npos);
 }
 
 bool valid_positive_word(std::string_view value) {
@@ -91,8 +91,8 @@ bool valid_widget_changes(std::string_view changes) {
         if (operation == "Omitted") {
             return valid_positive_word(id) && component == "-" && line == "-" && changes.empty();
         }
-        if (std::ranges::find(widget_operations, operation) == widget_operations.end() ||
-            !valid_positive_word(id) || !valid_widget_identifier(component) || !valid_widget_identifier(line)) {
+        if (std::ranges::find(widget_operations, operation) == widget_operations.end() || !valid_positive_word(id)
+            || !valid_widget_identifier(component) || !valid_widget_identifier(line)) {
             return false;
         }
     }
@@ -105,8 +105,8 @@ bool valid_text(std::string_view value) {
     return input.append(value) == wx::StreamStatus::open && input.finish() == wx::StreamStatus::finished;
 }
 
-bool valid_input_fields(bool includes_text, TraceKind kind, UpdateResult result,
-                        std::uint64_t key_size, std::uint64_t size, std::uint64_t caret) {
+bool valid_input_fields(bool includes_text, TraceKind kind, UpdateResult result, std::uint64_t key_size,
+                        std::uint64_t size, std::uint64_t caret) {
     if (kind != TraceKind::text_edit && kind != TraceKind::text_position) return !key_size && !caret;
     if (!includes_text || result != UpdateResult::applied || key_size > input_key_limit) return false;
     if (kind == TraceKind::text_edit) return key_size && size <= text_byte_limit && !caret;
@@ -114,8 +114,8 @@ bool valid_input_fields(bool includes_text, TraceKind kind, UpdateResult result,
 }
 
 bool terminal(TraceKind kind, UpdateResult result) {
-    return result != UpdateResult::applied ||
-        kind == TraceKind::batch || kind == TraceKind::finish || kind == TraceKind::cancel;
+    return result != UpdateResult::applied || kind == TraceKind::batch || kind == TraceKind::finish
+        || kind == TraceKind::cancel;
 }
 
 template <std::size_t Count>
@@ -164,8 +164,7 @@ void add_fingerprint(std::uint64_t& hash, std::string_view value) {
 
 bool safe_detail_name(std::string_view name) {
     return !name.empty() && name.size() <= 128 && std::ranges::all_of(name, [](unsigned char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-               (c >= '0' && c <= '9') || c == '-' || c == '_';
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
     });
 }
 
@@ -208,8 +207,9 @@ bool matches_details(const StructureDetails& details, const Structure& structure
             std::size_t parent_index = 0;
             const auto end = parent.data() + parent.size();
             const auto parsed = std::from_chars(parent.data(), end, parent_index);
-            if (parsed.ec != std::errc{} || parsed.ptr != end || parent_index >= index ||
-                (parent.size() > 1 && parent.front() == '0')) return false;
+            if (parsed.ec != std::errc{} || parsed.ptr != end || parent_index >= index
+                || (parent.size() > 1 && parent.front() == '0'))
+                return false;
         }
         add_fingerprint(hash, line.substr(0, tab));
         add_fingerprint(hash, parent);
@@ -294,7 +294,7 @@ std::uint64_t state_fingerprint(const wx::RendererPanel& renderer) {
 }
 
 std::optional<StreamMetrics> stream_metrics_of(TraceKind kind, wx::UpdateResult result,
-                                                const wx::RendererPanel& renderer) {
+                                               const wx::RendererPanel& renderer) {
     if (!profiles_stream(kind) || result == UpdateResult::busy || result == UpdateResult::wrong_thread) {
         return std::nullopt;
     }
@@ -334,15 +334,14 @@ void SourceTrace::start(const wx::RendererPanel& renderer, bool includes_text_in
     metrics_bytes_ = 0;
     dropped_ = 0;
     start_ = std::chrono::steady_clock::now();
-    record(TraceKind::begin, {}, session_ ? wx::UpdateResult::applied : wx::UpdateResult::runtime_failure,
-           renderer);
+    record(TraceKind::begin, {}, session_ ? wx::UpdateResult::applied : wx::UpdateResult::runtime_failure, renderer);
 }
 
 void SourceTrace::record(TraceKind kind, std::string_view bytes, wx::UpdateResult result,
                          const wx::RendererPanel& renderer, std::string_view input_key, std::uint64_t caret) {
-    if (dropped_ || events_.size() == event_limit || bytes.size() > byte_limit - bytes_ ||
-        input_key.size() > byte_limit - bytes_ - bytes.size() ||
-        !valid_input_fields(includes_text_input_, kind, result, input_key.size(), bytes.size(), caret)) {
+    if (dropped_ || events_.size() == event_limit || bytes.size() > byte_limit - bytes_
+        || input_key.size() > byte_limit - bytes_ - bytes.size()
+        || !valid_input_fields(includes_text_input_, kind, result, input_key.size(), bytes.size(), caret)) {
         ++dropped_;
         return;
     }
@@ -373,13 +372,14 @@ std::string SourceTrace::summary_jsonl() const {
     json << R"({"format":"openui-wx-trace","version":1,"completeness":"summary","replayable":false,)"
          << R"("clock":"relative_monotonic_ms","scope":")"
          << (includes_text_input_ ? "source_and_text_input" : "source_transport")
-         << R"(","source_included":false,"prefix":)" << (is_prefix_ ? "true" : "false")
-         << R"(,"dropped":)" << dropped_ << "}\n";
+         << R"(","source_included":false,"prefix":)" << (is_prefix_ ? "true" : "false") << R"(,"dropped":)" << dropped_
+         << "}\n";
     for (std::size_t i = 0; i < events_.size(); ++i) {
         const auto& event = events_[i];
         json << "{\"seq\":" << i + 1 << ",\"session\":" << session_ << ",\"revision\":" << event.revision
-             << ",\"elapsed_ms\":" << event.elapsed_ms << ",\"kind\":\"" << trace_name(event.kind)
-             << "\",\"result\":\"" << trace_result(event.result) << "\",\"source_bytes\":" << (event.kind == TraceKind::text_edit ? 0 : event.bytes.size())
+             << ",\"elapsed_ms\":" << event.elapsed_ms << ",\"kind\":\"" << trace_name(event.kind) << "\",\"result\":\""
+             << trace_result(event.result)
+             << "\",\"source_bytes\":" << (event.kind == TraceKind::text_edit ? 0 : event.bytes.size())
              << ",\"component_count\":" << event.structure.components
              << ",\"diagnostic_count\":" << event.structure.diagnostics << "}\n";
     }
@@ -387,8 +387,8 @@ std::string SourceTrace::summary_jsonl() const {
 }
 
 bool SourceTrace::can_export_replay() const {
-    return session_ && !dropped_ && !events_.empty() &&
-        (is_prefix_ || (events_.size() >= 2 && terminal(events_.back().kind, events_.back().result)));
+    return session_ && !dropped_ && !events_.empty()
+        && (is_prefix_ || (events_.size() >= 2 && terminal(events_.back().kind, events_.back().result)));
 }
 
 bool SourceTrace::write_replay(const wxString& path) const {
@@ -396,43 +396,53 @@ bool SourceTrace::write_replay(const wxString& path) const {
 }
 
 bool SourceTrace::write_failing_prefix(const wxString& path, std::size_t last_event) const {
-    return session_ && last_event > 0 && last_event <= events_.size() &&
-        write_events(path, last_event, true);
+    return session_ && last_event > 0 && last_event <= events_.size() && write_events(path, last_event, true);
 }
 
 bool SourceTrace::write_events(const wxString& path, std::size_t count, bool prefix) const {
     const auto flags = (includes_text_input_ ? text_input_flag : 0) | (prefix ? prefix_flag : 0);
     wxTempFile file(path);
-    if (!file.IsOpened() || !write_payload(file, metrics_magic) ||
-        !write_words(file, std::array<std::uint64_t, 3>{session_, count, flags})) return false;
+    if (!file.IsOpened() || !write_payload(file, metrics_magic)
+        || !write_words(file, std::array<std::uint64_t, 3>{session_, count, flags}))
+        return false;
 
     for (std::size_t i = 0; i < count; ++i) {
         const auto& event = events_[i];
         const auto kind = std::ranges::find(kinds, event.kind) - kinds.begin();
         const auto result = std::ranges::find(results, event.result) - results.begin();
-        const std::array<std::uint64_t, source_fields> fields{
-            i + 1, event.elapsed_ms, event.revision, static_cast<std::uint64_t>(kind),
-            static_cast<std::uint64_t>(result), event.structure.components, event.structure.diagnostics,
-            event.structure.fingerprint, event.bytes.size()
-        };
+        const std::array<std::uint64_t, source_fields> fields{i + 1,
+                                                              event.elapsed_ms,
+                                                              event.revision,
+                                                              static_cast<std::uint64_t>(kind),
+                                                              static_cast<std::uint64_t>(result),
+                                                              event.structure.components,
+                                                              event.structure.diagnostics,
+                                                              event.structure.fingerprint,
+                                                              event.bytes.size()};
         if (!write_words(file, fields)) return false;
-        if (includes_text_input_ &&
-            !write_words(file, std::array<std::uint64_t, input_fields>{
-                event.input_key.size(), event.caret, event.state_fingerprint})) return false;
+        if (includes_text_input_
+            && !write_words(
+                file,
+                std::array<std::uint64_t, input_fields>{event.input_key.size(), event.caret, event.state_fingerprint}))
+            return false;
         const auto* details = event.details ? &*event.details : nullptr;
         const auto* metrics = event.metrics ? &*event.metrics : nullptr;
-        const auto profile_flags = !metrics ? 0 : profile_present |
-            (metrics->runtime_ns ? runtime_present : 0) |
-            (metrics->reconciliation_ns ? reconciliation_present : 0) |
-            (metrics->changes_omitted ? changes_omitted : 0);
-        if (!write_words(file, std::array<std::uint64_t, detail_fields>{
-                details != nullptr, details ? details->components.size() : 0, details ? details->diagnostics.size() : 0}) ||
-            !write_words(file, std::array<std::uint64_t, metrics_fields>{
-                profile_flags, metrics ? metrics->runtime_ns.value_or(0) : 0,
-                metrics ? metrics->reconciliation_ns.value_or(0) : 0, metrics ? metrics->changes.size() : 0}) ||
-            !write_payload(file, event.bytes) || !write_payload(file, event.input_key) ||
-            (details && (!write_payload(file, details->components) || !write_payload(file, details->diagnostics))) ||
-            (metrics && !write_payload(file, metrics->changes))) {
+        const auto profile_flags = !metrics ? 0
+                                            : profile_present | (metrics->runtime_ns ? runtime_present : 0)
+                | (metrics->reconciliation_ns ? reconciliation_present : 0)
+                | (metrics->changes_omitted ? changes_omitted : 0);
+        if (!write_words(file,
+                         std::array<std::uint64_t, detail_fields>{details != nullptr,
+                                                                  details ? details->components.size() : 0,
+                                                                  details ? details->diagnostics.size() : 0})
+            || !write_words(
+                file,
+                std::array<std::uint64_t, metrics_fields>{profile_flags, metrics ? metrics->runtime_ns.value_or(0) : 0,
+                                                          metrics ? metrics->reconciliation_ns.value_or(0) : 0,
+                                                          metrics ? metrics->changes.size() : 0})
+            || !write_payload(file, event.bytes) || !write_payload(file, event.input_key)
+            || (details && (!write_payload(file, details->components) || !write_payload(file, details->diagnostics)))
+            || (metrics && !write_payload(file, metrics->changes))) {
             return false;
         }
     }
@@ -444,8 +454,9 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
     wxFile file(path);
     if (!file.IsOpened() || file.GetKind() != wxFILE_KIND_DISK) return std::nullopt;
     const auto length = file.Length();
-    if (length < static_cast<wxFileOffset>(source_magic.size() + 16) ||
-        length > static_cast<wxFileOffset>(max_file_bytes)) return std::nullopt;
+    if (length < static_cast<wxFileOffset>(source_magic.size() + 16)
+        || length > static_cast<wxFileOffset>(max_file_bytes))
+        return std::nullopt;
     std::array<char, source_magic.size()> magic;
     if (file.Read(magic.data(), magic.size()) != static_cast<wxFileOffset>(magic.size())) return std::nullopt;
     const std::string_view signature(magic.data(), magic.size());
@@ -474,9 +485,9 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
         std::array<std::uint64_t, source_fields> fields;
         if (!read_words(file, fields)) return std::nullopt;
         const auto [seq, elapsed, revision, kind_id, result_id, components, diagnostics, fingerprint, size] = fields;
-        if (seq != i + 1 || kind_id >= kinds.size() || result_id >= results.size() ||
-            size > byte_limit - trace.bytes_ ||
-            !std::in_range<std::size_t>(components) || !std::in_range<std::size_t>(diagnostics)) return std::nullopt;
+        if (seq != i + 1 || kind_id >= kinds.size() || result_id >= results.size() || size > byte_limit - trace.bytes_
+            || !std::in_range<std::size_t>(components) || !std::in_range<std::size_t>(diagnostics))
+            return std::nullopt;
 
         std::array<std::uint64_t, input_fields> extra{};
         if (includes_text && !read_words(file, extra)) return std::nullopt;
@@ -484,49 +495,56 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
         const auto kind = kinds[kind_id];
         const bool edit = kind == TraceKind::text_edit;
         const auto result = results[result_id];
-        if (key_size > byte_limit - trace.bytes_ - size ||
-            !valid_input_fields(includes_text, kind, result, key_size, size, caret)) return std::nullopt;
+        if (key_size > byte_limit - trace.bytes_ - size
+            || !valid_input_fields(includes_text, kind, result, key_size, size, caret))
+            return std::nullopt;
         const bool last = i + 1 == count;
         const bool ends_session = terminal(kind, result);
-        if ((kind == TraceKind::begin) != (i == 0) || (i == 0 && result != UpdateResult::applied) ||
-            (ends_session && !last) || (last && !is_prefix && !ends_session) ||
-            (size && kind != TraceKind::append && kind != TraceKind::batch && !edit) ||
-            (kind == TraceKind::batch && i != 1)) return std::nullopt;
-        if (!trace.events_.empty() && (elapsed < trace.events_.back().elapsed_ms ||
-                                      revision < trace.events_.back().revision)) return std::nullopt;
+        if ((kind == TraceKind::begin) != (i == 0) || (i == 0 && result != UpdateResult::applied)
+            || (ends_session && !last) || (last && !is_prefix && !ends_session)
+            || (size && kind != TraceKind::append && kind != TraceKind::batch && !edit)
+            || (kind == TraceKind::batch && i != 1))
+            return std::nullopt;
+        if (!trace.events_.empty()
+            && (elapsed < trace.events_.back().elapsed_ms || revision < trace.events_.back().revision))
+            return std::nullopt;
 
         std::array<std::uint64_t, detail_fields> detail_header{};
         if (includes_details && !read_words(file, detail_header)) return std::nullopt;
         const auto [detail_present, component_size, diagnostic_size] = detail_header;
         const auto limit = std::min(boundary_detail_limit, detail_byte_limit - trace.detail_bytes_);
-        if (detail_present > 1 || component_size > limit || diagnostic_size > limit - component_size ||
-            (!detail_present && (component_size || diagnostic_size))) return std::nullopt;
+        if (detail_present > 1 || component_size > limit || diagnostic_size > limit - component_size
+            || (!detail_present && (component_size || diagnostic_size)))
+            return std::nullopt;
 
         std::array<std::uint64_t, metrics_fields> metrics_header{};
         if (includes_metrics && !read_words(file, metrics_header)) return std::nullopt;
         const auto [profile_flags, runtime_ns, reconciliation_ns, changes_size] = metrics_header;
-        if ((profile_flags & ~(profile_present | runtime_present | reconciliation_present | changes_omitted)) ||
-            (profile_flags && (!(profile_flags & profile_present) || !profiles_stream(kind))) ||
-            (!(profile_flags & runtime_present) && runtime_ns) ||
-            (!(profile_flags & reconciliation_present) && (reconciliation_ns || changes_size)) ||
-            ((profile_flags & reconciliation_present) && !(profile_flags & runtime_present)) ||
-            ((profile_flags & changes_omitted) && (!(profile_flags & reconciliation_present) || changes_size)) ||
-            changes_size > std::min(boundary_metrics_limit, metrics_byte_limit - trace.metrics_bytes_)) {
+        if ((profile_flags & ~(profile_present | runtime_present | reconciliation_present | changes_omitted))
+            || (profile_flags && (!(profile_flags & profile_present) || !profiles_stream(kind)))
+            || (!(profile_flags & runtime_present) && runtime_ns)
+            || (!(profile_flags & reconciliation_present) && (reconciliation_ns || changes_size))
+            || ((profile_flags & reconciliation_present) && !(profile_flags & runtime_present))
+            || ((profile_flags & changes_omitted) && (!(profile_flags & reconciliation_present) || changes_size))
+            || changes_size > std::min(boundary_metrics_limit, metrics_byte_limit - trace.metrics_bytes_)) {
             return std::nullopt;
         }
 
         std::string bytes;
         std::string key;
-        if (!read_payload(file, bytes, static_cast<std::size_t>(size)) ||
-            !read_payload(file, key, static_cast<std::size_t>(key_size)) ||
-            (!key.empty() && !valid_text(key)) || (edit && !valid_text(bytes))) return std::nullopt;
-        const Structure structure{fingerprint, static_cast<std::size_t>(components), static_cast<std::size_t>(diagnostics)};
+        if (!read_payload(file, bytes, static_cast<std::size_t>(size))
+            || !read_payload(file, key, static_cast<std::size_t>(key_size)) || (!key.empty() && !valid_text(key))
+            || (edit && !valid_text(bytes)))
+            return std::nullopt;
+        const Structure structure{fingerprint, static_cast<std::size_t>(components),
+                                  static_cast<std::size_t>(diagnostics)};
         std::optional<StructureDetails> details;
         if (detail_present) {
             details.emplace();
-            if (!read_payload(file, details->components, static_cast<std::size_t>(component_size)) ||
-                !read_payload(file, details->diagnostics, static_cast<std::size_t>(diagnostic_size)) ||
-                !matches_details(*details, structure)) return std::nullopt;
+            if (!read_payload(file, details->components, static_cast<std::size_t>(component_size))
+                || !read_payload(file, details->diagnostics, static_cast<std::size_t>(diagnostic_size))
+                || !matches_details(*details, structure))
+                return std::nullopt;
             trace.detail_bytes_ += details->size();
         }
         std::optional<StreamMetrics> metrics;
@@ -535,13 +553,14 @@ std::optional<SourceTrace> SourceTrace::read_replay(const wxString& path) {
             if (profile_flags & runtime_present) metrics->runtime_ns = runtime_ns;
             if (profile_flags & reconciliation_present) metrics->reconciliation_ns = reconciliation_ns;
             metrics->changes_omitted = (profile_flags & changes_omitted) != 0;
-            if (!read_payload(file, metrics->changes, static_cast<std::size_t>(changes_size)) ||
-                !valid_widget_changes(metrics->changes)) return std::nullopt;
+            if (!read_payload(file, metrics->changes, static_cast<std::size_t>(changes_size))
+                || !valid_widget_changes(metrics->changes))
+                return std::nullopt;
             trace.metrics_bytes_ += metrics->changes.size();
         }
         trace.bytes_ += bytes.size() + key.size();
-        trace.events_.push_back({kind, std::move(bytes), result, elapsed, revision, structure,
-                                 std::move(key), caret, state, std::move(details), std::move(metrics)});
+        trace.events_.push_back({kind, std::move(bytes), result, elapsed, revision, structure, std::move(key), caret,
+                                 state, std::move(details), std::move(metrics)});
     }
 
     char extra;

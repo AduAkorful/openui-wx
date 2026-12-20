@@ -21,9 +21,7 @@ bool space(char c) { return c == ' ' || c == '\t'; }
 bool blank(std::string_view text) { return std::all_of(text.begin(), text.end(), space); }
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool alnum(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; }
-bool punctuation(char c) {
-    return c >= 33 && c <= 126 && std::ispunct(static_cast<unsigned char>(c)) != 0;
-}
+bool punctuation(char c) { return c >= 33 && c <= 126 && std::ispunct(static_cast<unsigned char>(c)) != 0; }
 
 std::string_view trim(std::string_view text) {
     while (!text.empty() && space(text.front())) text.remove_prefix(1);
@@ -43,9 +41,7 @@ bool starts_with_icase(std::string_view text, std::string_view prefix) {
     });
 }
 
-bool web_link(std::string_view url) {
-    return starts_with_icase(url, "http://") || starts_with_icase(url, "https://");
-}
+bool web_link(std::string_view url) { return starts_with_icase(url, "http://") || starts_with_icase(url, "https://"); }
 
 // ---------------------------------------------------------------------------------------
 // Inline content
@@ -78,7 +74,8 @@ std::size_t closing(std::string_view text, std::string_view token, std::size_t s
 std::size_t next_address(std::string_view text, std::size_t from) {
     for (auto i = from; i < text.size(); ++i) {
         if (text[i] != 'h' && text[i] != 'H') continue;
-        if (i > 0 && !space(text[i - 1]) && text[i - 1] != '\n' && std::string_view("*_~(").find(text[i - 1]) == std::string_view::npos) {
+        if (i > 0 && !space(text[i - 1]) && text[i - 1] != '\n'
+            && std::string_view("*_~(").find(text[i - 1]) == std::string_view::npos) {
             continue;
         }
         if (web_link(text.substr(i))) return i;
@@ -112,9 +109,12 @@ std::size_t address_length(std::string_view text) {
 std::size_t link_label_end(std::string_view text) {
     int depth = 0;
     for (std::size_t i = 1; i < text.size(); ++i) {
-        if (text[i] == '\\') ++i;
-        else if (text[i] == '[') ++depth;
-        else if (text[i] == ']' && depth-- == 0) return i;
+        if (text[i] == '\\')
+            ++i;
+        else if (text[i] == '[')
+            ++depth;
+        else if (text[i] == ']' && depth-- == 0)
+            return i;
     }
     return std::string_view::npos;
 }
@@ -123,10 +123,14 @@ std::size_t link_label_end(std::string_view text) {
 std::size_t link_destination_end(std::string_view text, std::size_t from) {
     int depth = 0;
     for (auto i = from; i < text.size(); ++i) {
-        if (text[i] == '\\') ++i;
-        else if (text[i] == '\n') return std::string_view::npos;
-        else if (text[i] == '(') ++depth;
-        else if (text[i] == ')' && depth-- == 0) return i;
+        if (text[i] == '\\')
+            ++i;
+        else if (text[i] == '\n')
+            return std::string_view::npos;
+        else if (text[i] == '(')
+            ++depth;
+        else if (text[i] == ')' && depth-- == 0)
+            return i;
     }
     return std::string_view::npos;
 }
@@ -197,7 +201,8 @@ void InlineParser::run(MarkdownInline& out, std::string_view text, unsigned base
         if (rest.front() == '[' && link.empty() && (i == 0 || text[i - 1] != '!')) {
             const auto middle = link_label_end(rest);
             const auto end = middle == std::string_view::npos || middle + 1 >= rest.size() || rest[middle + 1] != '('
-                ? std::string_view::npos : link_destination_end(rest, middle + 2);
+                ? std::string_view::npos
+                : link_destination_end(rest, middle + 2);
             if (end != std::string_view::npos && middle > 1) {
                 const auto label = rest.substr(1, middle - 1);
                 auto destination = trim(rest.substr(middle + 2, end - middle - 2));
@@ -225,12 +230,15 @@ void InlineParser::run(MarkdownInline& out, std::string_view text, unsigned base
             const auto close = rest.find('>');
             const auto inside = close == std::string_view::npos ? std::string_view{} : rest.substr(1, close - 1);
             const auto colon = inside.find(':');
-            const bool autolink = colon != std::string_view::npos && colon >= 2 && std::isalpha(static_cast<unsigned char>(inside.front()))
+            const bool autolink = colon != std::string_view::npos && colon >= 2
+                && std::isalpha(static_cast<unsigned char>(inside.front()))
                 && inside.find_first_of(" \t\n<") == std::string_view::npos;
             if (autolink) {
                 ++formats_;
-                if (web_link(inside) && link.empty()) add(out, inside, base | md_link, inside);
-                else add(out, inside, base, link);
+                if (web_link(inside) && link.empty())
+                    add(out, inside, base | md_link, inside);
+                else
+                    add(out, inside, base, link);
                 i += close + 1;
                 continue;
             }
@@ -316,8 +324,10 @@ bool thematic_break(std::string_view text) {
     const char marker = text.front();
     int count = 0;
     for (const char c : text) {
-        if (c == marker) ++count;
-        else if (!space(c)) return false;
+        if (c == marker)
+            ++count;
+        else if (!space(c))
+            return false;
     }
     return count >= 3;
 }
@@ -369,7 +379,8 @@ std::optional<Fence> fence_open(std::string_view text) {
 std::vector<std::string> split_row(std::string_view line) {
     line = trim(line);
     if (!line.empty() && line.front() == '|') line.remove_prefix(1);
-    if (!line.empty() && line.back() == '|' && (line.size() < 2 || line[line.size() - 2] != '\\')) line.remove_suffix(1);
+    if (!line.empty() && line.back() == '|' && (line.size() < 2 || line[line.size() - 2] != '\\'))
+        line.remove_suffix(1);
     std::vector<std::string> cells(1);
     for (std::size_t i = 0; i < line.size(); ++i) {
         if (line[i] == '\\' && i + 1 < line.size() && line[i + 1] == '|') {
@@ -396,8 +407,8 @@ std::optional<std::vector<MarkdownAlign>> delimiter_row(std::string_view line) {
         if (right) core.remove_suffix(1);
         if (core.empty() || core.find_first_not_of('-') != std::string_view::npos) return std::nullopt;
         align.push_back(left && right ? MarkdownAlign::center
-                        : left        ? MarkdownAlign::left
-                        : right       ? MarkdownAlign::right
+                            : left    ? MarkdownAlign::left
+                            : right   ? MarkdownAlign::right
                                       : MarkdownAlign::none);
     }
     return align;
@@ -409,8 +420,10 @@ int heading_level(std::string_view text, std::string_view& content) {
     content = trim(text.substr(count));
     // An optional closing run of #, after a space or making up the whole content.
     const auto hashes = content.find_last_not_of('#');
-    if (hashes == std::string_view::npos) content = {};
-    else if (hashes + 1 < content.size() && space(content[hashes])) content = trim(content.substr(0, hashes));
+    if (hashes == std::string_view::npos)
+        content = {};
+    else if (hashes + 1 < content.size() && space(content[hashes]))
+        content = trim(content.substr(0, hashes));
     return static_cast<int>(count);
 }
 
@@ -438,7 +451,8 @@ public:
             const auto length = end == std::string_view::npos ? source.size() - begin : end - begin;
             line(source.substr(begin, length));
             begin = end == std::string_view::npos ? source.size() + 1 : end + 1;
-            if (end != std::string_view::npos && source[end] == '\r' && begin < source.size() && source[begin] == '\n') ++begin;
+            if (end != std::string_view::npos && source[end] == '\r' && begin < source.size() && source[begin] == '\n')
+                ++begin;
         }
         close_leaf();
         if (formats_ >= format_limit) {
@@ -460,7 +474,8 @@ private:
     void finish_paragraph(std::size_t count, int heading = 0);
 
     int depth() const {
-        return static_cast<int>(std::count_if(containers_.begin(), containers_.end(), [](const Container& c) { return !c.quote; }));
+        return static_cast<int>(
+            std::count_if(containers_.begin(), containers_.end(), [](const Container& c) { return !c.quote; }));
     }
     int quotes() const { return static_cast<int>(containers_.size()) - depth(); }
 
@@ -539,11 +554,8 @@ void BlockParser::finish_paragraph(std::size_t count, int heading) {
 
 void BlockParser::close_leaf() {
     switch (leaf_) {
-    case Leaf::none:
-        return;
-    case Leaf::paragraph:
-        finish_paragraph(lines_.size());
-        break;
+    case Leaf::none: return;
+    case Leaf::paragraph: finish_paragraph(lines_.size()); break;
     case Leaf::fenced:
     case Leaf::indented: {
         if (leaf_ == Leaf::indented) {
@@ -561,7 +573,8 @@ void BlockParser::close_leaf() {
     }
     case Leaf::table:
         emit(MarkdownBlock::Kind::table).table = std::move(table_);
-        if (table_cut_) emit(MarkdownBlock::Kind::paragraph).spans.push_back({"[Table row limit reached]", md_plain, {}});
+        if (table_cut_)
+            emit(MarkdownBlock::Kind::paragraph).spans.push_back({"[Table row limit reached]", md_plain, {}});
         table_cut_ = false;
         break;
     }
@@ -633,7 +646,8 @@ std::string_view BlockParser::open_containers(std::string_view rest) {
         // An empty item, or an ordered one not starting at 1, cannot interrupt a paragraph.
         if (leaf_ == Leaf::paragraph && (empty || (marker->ordered && marker->number != 1))) break;
         const bool indented_code = !empty && gap.columns >= 5;
-        const int width = indent.columns + static_cast<int>(marker->length) + (empty || indented_code ? 1 : gap.columns);
+        const int width =
+            indent.columns + static_cast<int>(marker->length) + (empty || indented_code ? 1 : gap.columns);
         content = empty ? std::string_view{} : indented_code ? content.substr(1) : content.substr(gap.bytes);
         close_leaf();
         containers_.push_back({false, width});
@@ -795,10 +809,8 @@ MarkdownInline inline_markdown(std::string_view source) {
                 for (const auto& cell : row) append(cell);
             }
             break;
-        case MarkdownBlock::Kind::rule:
-            break;
-        default:
-            append(block.spans);
+        case MarkdownBlock::Kind::rule: break;
+        default: append(block.spans);
         }
     }
     return spans;

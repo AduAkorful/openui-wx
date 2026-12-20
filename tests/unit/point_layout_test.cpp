@@ -24,10 +24,8 @@ bool near(double a, double b) { return std::abs(a - b) < 1e-12; }
 int main() {
     const double biggest = std::numeric_limits<double>::max();
     const NativeRows scatter{
-        {{"Dataset", {}}, {"X", {}}, {"Y", {}}, {"Z", {}}},
-        {{"A", 0}, {"", -biggest}, {"", 3}, {"", biggest}},
-        {{"A", 0}, {"", 0}, {"", 3}, {"", biggest / 4}},
-        {{"B", 1}, {"", biggest}, {"", 3}, {"", -4}},
+        {{"Dataset", {}}, {"X", {}}, {"Y", {}}, {"Z", {}}}, {{"A", 0}, {"", -biggest}, {"", 3}, {"", biggest}},
+        {{"A", 0}, {"", 0}, {"", 3}, {"", biggest / 4}},    {{"B", 1}, {"", biggest}, {"", 3}, {"", -4}},
         {{"B", 1}, {"", biggest}, {"", 3}, {"", {}}},
     };
     const auto points = layout_scatter(scatter);
@@ -36,7 +34,8 @@ int main() {
           "signed extreme scatter domain normalized without overflow");
     check(points.points[0].y == 0.5 && points.points[3].y == 0.5, "constant coordinate centered");
     check(points.points[0].size == 1 && points.points[1].size == 0.5 && points.points[2].size == 0
-          && points.points[3].size == 0 && points.points[2].dataset == 1, "optional positive bubble sizes and dataset identity");
+              && points.points[3].size == 0 && points.points[2].dataset == 1,
+          "optional positive bubble sizes and dataset identity");
 
     const NativeRows radar{
         {{"A", {}}, {"B", {}}, {"C", {}}, {"D", {}}},
@@ -45,8 +44,8 @@ int main() {
     };
     const auto spokes = layout_radar(radar);
     check(spokes.has_sample && spokes.radii.size() == 2 && spokes.radii[0].size() == 4, "radar shape");
-    check(spokes.radii[0][0] == 0 && !spokes.radii[0][1] && spokes.radii[0][2] == 1
-          && spokes.radii[0][3] == 0.5, "signed radar scale and gaps");
+    check(spokes.radii[0][0] == 0 && !spokes.radii[0][1] && spokes.radii[0][2] == 1 && spokes.radii[0][3] == 0.5,
+          "signed radar scale and gaps");
     check(near(*spokes.radii[1][0], 0.75) && !spokes.radii[1][2], "radar short series preserves gaps");
     const NativeRows zero{{{"A", {}}, {"B", {}}, {"C", {}}}, {{"One", {}}, {"", 0}, {"", 0}, {"", 0}}};
     check(layout_radar(zero).radii[0][0] == 0, "zero radar sample at center");

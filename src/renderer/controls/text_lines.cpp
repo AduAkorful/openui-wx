@@ -59,7 +59,9 @@ bool show_inline(MarkdownLabel& label, const wxFont& body, const std::string& so
 }
 
 TextLines::TextLines(wxWindow* parent)
-    : DisplayPanel(parent), body_(parent->GetFont()), primary_(new MarkdownLabel(this)),
+    : DisplayPanel(parent),
+      body_(parent->GetFont()),
+      primary_(new MarkdownLabel(this)),
       secondary_(new MarkdownLabel(this)) {
     auto* lines = new wxBoxSizer(wxVERTICAL);
     lines->Add(primary_, 0, wxEXPAND);
@@ -80,7 +82,8 @@ bool TextLines::update(const TextLinesSpec& spec) {
     const auto palette = calm_palette();
     show_inline(*primary_, body_, spec.primary, spec.style.primary, palette.ink);
     const auto tone = spec.secondary_tone > 0 ? palette.tone("success").ink
-                    : spec.secondary_tone < 0 ? palette.tone("danger").ink : palette.sub;
+        : spec.secondary_tone < 0             ? palette.tone("danger").ink
+                                              : palette.sub;
     show_inline(*secondary_, body_, spec.secondary, spec.style.secondary, tone);
     label_ = primary_->GetLabelText();
     if (!spec.secondary.empty()) label_ += (label_.empty() ? "" : "\n") + secondary_->GetLabelText();

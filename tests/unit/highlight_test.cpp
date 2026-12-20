@@ -54,7 +54,8 @@ void compare(const Case& sample, const CodeTheme& theme, std::string_view expect
             ++failures;
             return;
         }
-        for (std::size_t i = 0; i < run.length; ++i) actual[run.start + i] = letter(code_colour(theme, run.token, sample.language));
+        for (std::size_t i = 0; i < run.length; ++i)
+            actual[run.start + i] = letter(code_colour(theme, run.token, sample.language));
         covered += run.length;
     }
     if (covered != code.size()) {
@@ -75,8 +76,8 @@ void compare(const Case& sample, const CodeTheme& theme, std::string_view expect
         std::cerr << sample.language << " (" << name << "): " << agree << " of " << visible << " visible bytes agree\n";
         for (std::size_t start = 0; start <= code.size();) {
             const auto stop = std::min(code.find('\n', start), code.size());
-            std::cerr << "  " << code.substr(start, stop - start) << "\n  " << expected.substr(start, stop - start) << "  prism\n  "
-                      << std::string_view(actual).substr(start, stop - start) << "  ours\n";
+            std::cerr << "  " << code.substr(start, stop - start) << "\n  " << expected.substr(start, stop - start)
+                      << "  prism\n  " << std::string_view(actual).substr(start, stop - start) << "  ours\n";
             start = stop + 1;
         }
         if (share < required) ++failures;
@@ -102,7 +103,8 @@ int main() {
     }
     // An unterminated string, comment or tag runs to the end without reading past it.
     for (const auto* language : {"javascript", "python", "css", "html", "bash", "sql", "yaml", "json", "rust", "cpp"}) {
-        for (const std::string_view code : {"\"open", "/* open", "'''open", "<a href=\"x", "`a ${b", "${", "#[x", "@media (", "'"}) {
+        for (const std::string_view code :
+             {"\"open", "/* open", "'''open", "<a href=\"x", "`a ${b", "${", "#[x", "@media (", "'"}) {
             std::size_t covered = 0;
             for (const auto& run : highlight_code(code, language)) {
                 if (run.start != covered) break;
@@ -117,8 +119,9 @@ int main() {
     // Any text at all, in every language, ends and gives contiguous runs covering it exactly.
     std::uint32_t seed = 12345;
     constexpr std::string_view alphabet = "ab_Z09 .,;:{}[]()<>/\\*+-=!?#@$&|^~%'\"`\n\t";
-    for (const auto* language : {"javascript", "typescript", "python", "json", "bash", "css", "html", "c", "cpp",
-                                 "csharp", "java", "go", "rust", "kotlin", "swift", "php", "ruby", "sql", "yaml", "diff"}) {
+    for (const auto* language :
+         {"javascript", "typescript", "python", "json",   "bash",  "css", "html", "c",   "cpp",  "csharp",
+          "java",       "go",         "rust",   "kotlin", "swift", "php", "ruby", "sql", "yaml", "diff"}) {
         for (int round = 0; round < 300; ++round) {
             std::string code;
             for (int i = 0, n = static_cast<int>(seed % 40); i < n; ++i) {

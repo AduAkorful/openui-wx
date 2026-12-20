@@ -18,8 +18,8 @@ inline bool pass_pointer_input(wxWindow& window) {
     static const auto get_window = reinterpret_cast<GetWindow>(dlsym(RTLD_DEFAULT, "gtk_widget_get_window"));
     static const auto create = reinterpret_cast<CreateRegion>(dlsym(RTLD_DEFAULT, "cairo_region_create"));
     static const auto destroy = reinterpret_cast<DestroyRegion>(dlsym(RTLD_DEFAULT, "cairo_region_destroy"));
-    static const auto combine = reinterpret_cast<CombineInput>(
-        dlsym(RTLD_DEFAULT, "gdk_window_input_shape_combine_region"));
+    static const auto combine =
+        reinterpret_cast<CombineInput>(dlsym(RTLD_DEFAULT, "gdk_window_input_shape_combine_region"));
     if (!get_window || !create || !destroy || !combine || !window.GetHandle()) return false;
     void* gdk_window = get_window(window.GetHandle());
     if (!gdk_window) return false;

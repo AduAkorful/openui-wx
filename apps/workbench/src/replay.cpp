@@ -4,8 +4,8 @@
 namespace openui::workbench {
 
 bool Workbench::can_advance() const {
-    return (current_mode_ == Mode::replay || current_mode_ == Mode::local)
-        && session_ && playback_state_ == Playback::ready;
+    return (current_mode_ == Mode::replay || current_mode_ == Mode::local) && session_
+        && playback_state_ == Playback::ready;
 }
 
 std::size_t Workbench::chunk_count() const {
@@ -20,8 +20,10 @@ std::string_view Workbench::current_chunk() const {
 
 void Workbench::toggle_playback() {
     if (!can_advance()) return;
-    if (playback_.IsRunning()) playback_.Stop();
-    else playback_.Start(current_mode_ == Mode::replay ? replay_interval_ : local_chunk_interval);
+    if (playback_.IsRunning())
+        playback_.Stop();
+    else
+        playback_.Start(current_mode_ == Mode::replay ? replay_interval_ : local_chunk_interval);
     update_playback_status();
 }
 
@@ -29,12 +31,14 @@ void Workbench::advance() {
     if (!can_advance()) return;
     const auto total = chunk_count();
     if (next_chunk_ < total) {
-        if (append_source(current_chunk())) ++next_chunk_;
-        else playback_state_ = Playback::failed;
+        if (append_source(current_chunk()))
+            ++next_chunk_;
+        else
+            playback_state_ = Playback::failed;
     }
     if (playback_state_ == Playback::ready && next_chunk_ == total) {
-        playback_state_ = update_stream(TraceKind::finish) == UpdateResult::applied
-            ? Playback::complete : Playback::failed;
+        playback_state_ =
+            update_stream(TraceKind::finish) == UpdateResult::applied ? Playback::complete : Playback::failed;
     }
     if (playback_state_ != Playback::ready) playback_.Stop();
     update_playback_status();
@@ -62,8 +66,8 @@ void Workbench::update_playback_status() {
     switch (playback_state_) {
     case Playback::ready: status = playback_.IsRunning() ? "Playing" : "Paused"; break;
     case Playback::complete:
-        status = current_mode_ == Mode::local && !renderer_->diagnostics().empty()
-            ? "Complete with diagnostics" : "Complete";
+        status = current_mode_ == Mode::local && !renderer_->diagnostics().empty() ? "Complete with diagnostics"
+                                                                                   : "Complete";
         break;
     case Playback::cancelled: status = "Stopped"; break;
     case Playback::failed: status = "Failed"; break;

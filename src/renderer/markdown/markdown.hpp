@@ -6,9 +6,7 @@
 
 namespace openui::wx::detail {
 
-enum MarkdownFormat : unsigned {
-    md_plain = 0, md_bold = 1, md_italic = 2, md_code = 4, md_link = 8, md_strike = 16
-};
+enum MarkdownFormat : unsigned { md_plain = 0, md_bold = 1, md_italic = 2, md_code = 4, md_link = 8, md_strike = 16 };
 
 struct MarkdownSpan {
     std::string text; // A '\n' is a line break inside the block.

@@ -180,7 +180,8 @@ public:
         : pick_(std::move(pick)), closed_(std::move(closed)) {
         // Must precede Create, so the rounded corners and shadow compose over the page.
         SetBackgroundStyle(wxBG_STYLE_TRANSPARENT);
-        Create(host, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE, "openui-date-popover");
+        Create(host, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE,
+               "openui-date-popover");
         calendar_ = new MonthCalendar(this, date);
         auto* sizer = new wxBoxSizer(wxVERTICAL);
         sizer->Add(calendar_, 0, wxALL, raised_margin(*this) + FromDIP(popover_padding));
@@ -347,7 +348,8 @@ bool EditableTableControl::update(const NativeRows& rows, bool interactive) {
         std::size_t row = 0;
         while (row < ids_.size() && ids_[row] != edit->first.first) ++row;
         const bool gone = row == ids_.size() || edit->first.second >= columns_.size();
-        const auto& base = gone ? empty_cell()
+        const auto& base = gone
+            ? empty_cell()
             : (edit->first.second + 1 < rows_[row + 3].size() ? rows_[row + 3][edit->first.second + 1] : empty_cell());
         if (gone || base.text == edit->second.text) {
             edit = edits_.erase(edit);
@@ -373,7 +375,8 @@ void EditableTableControl::rebuild_columns() {
             for (const auto& option : column.options) labels.Add(option.second);
             renderer = new wxDataViewChoiceRenderer(labels, wxDATAVIEW_CELL_EDITABLE);
         } else if (column.type == "date-single") {
-            renderer = new DateRenderer([this](const wxDataViewItem& item, unsigned int index) { open_date(item, index); });
+            renderer =
+                new DateRenderer([this](const wxDataViewItem& item, unsigned int index) { open_date(item, index); });
         } else {
             renderer = new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_EDITABLE);
         }

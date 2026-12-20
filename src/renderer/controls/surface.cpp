@@ -5,8 +5,8 @@
 #include "theme/calm_theme.hpp"
 #include "theme/elevation.hpp"
 
-#include <wx/dcclient.h>
 #include <wx/brush.h>
+#include <wx/dcclient.h>
 #include <wx/graphics.h>
 #include <wx/pen.h>
 #include <wx/statbmp.h>
@@ -28,7 +28,8 @@ namespace {
 
 #if defined(__linux__) && defined(__WXGTK3__)
 // GTK and ATK come with wxGTK; resolve them at run time so the SDK builds with wx headers only.
-template <class Function> Function gtk(const char* name) {
+template <class Function>
+Function gtk(const char* name) {
     return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
 }
 
@@ -93,8 +94,8 @@ ClickSurface::ClickSurface(wxWindow* parent) : wxPanel(parent) {
 #if defined(__linux__) && defined(__WXGTK3__)
     using Connect = unsigned long (*)(void*, const char*, void*, void*, void*, int);
     if (const auto connect = gtk<Connect>("g_signal_connect_data")) {
-        focus_handler_ = connect(GetHandle(), "focus", reinterpret_cast<void*>(&ClickSurface::on_gtk_focus), this,
-                                 nullptr, 0);
+        focus_handler_ =
+            connect(GetHandle(), "focus", reinterpret_cast<void*>(&ClickSurface::on_gtk_focus), this, nullptr, 0);
     }
 #endif
     SetCanFocus(false);
@@ -172,8 +173,10 @@ void ClickSurface::SetCanFocus(bool) {
 }
 
 void ClickSurface::SetFocus() {
-    if (can_activate()) SetFocusIgnoringChildren();
-    else wxPanel::SetFocus();
+    if (can_activate())
+        SetFocusIgnoringChildren();
+    else
+        wxPanel::SetFocus();
 }
 
 bool ClickSurface::owns(const wxWindow& source) const {

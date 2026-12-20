@@ -16,7 +16,7 @@ namespace openui::wx::detail {
 wxBitmap round_corners(const wxBitmap& bitmap, double radius);
 
 struct GalleryImage {
-    wxBitmap picture;   // Invalid when the host has not approved the source.
+    wxBitmap picture; // Invalid when the host has not approved the source.
     wxBitmap thumbnail;
     wxString alt;
     wxString details;

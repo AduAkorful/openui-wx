@@ -28,9 +28,8 @@ std::vector<ToolRequest> RendererPanel::Impl::poll(SessionId session) {
 }
 
 UpdateResult RendererPanel::Impl::confirm(SessionId session, std::uint64_t id, bool approved) {
-    return operate_tool(session, [this, id, approved] {
-        return detail::ouwx_runtime_confirm_tool(runtime_.get(), id, approved);
-    });
+    return operate_tool(
+        session, [this, id, approved] { return detail::ouwx_runtime_confirm_tool(runtime_.get(), id, approved); });
 }
 
 UpdateResult RendererPanel::Impl::complete(SessionId session, std::uint64_t id, bool success, std::string_view result) {
@@ -95,14 +94,9 @@ void RendererPanel::Impl::blur(const std::string& key) {
     if (!active_ || found == widgets_.end()) return;
     sync_clock();
     switch (detail::ouwx_runtime_blur(runtime_.get(), found->second.index)) {
-    case 0:
-        runtime_failure();
-        return;
-    case 2:
-        refresh();
-        return;
-    default:
-        return;
+    case 0: runtime_failure(); return;
+    case 2: refresh(); return;
+    default: return;
     }
 }
 
@@ -198,9 +192,8 @@ void RendererPanel::Impl::dispatch_events() {
         auto kind = ActionKind::custom;
         if (action == "continue_conversation") kind = ActionKind::continue_conversation;
         if (action == "open_url") kind = ActionKind::open_url;
-        events.push_back({kind, session, revision,
-                          detail::copy(event.component), detail::copy(event.statement), detail::copy(event.message),
-                          detail::copy(event.context_json), detail::copy(event.form_json),
+        events.push_back({kind, session, revision, detail::copy(event.component), detail::copy(event.statement),
+                          detail::copy(event.message), detail::copy(event.context_json), detail::copy(event.form_json),
                           detail::copy(event.form_name), std::move(action), detail::copy(event.params_json),
                           detail::copy(event.url)});
     }

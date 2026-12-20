@@ -182,8 +182,8 @@ void RendererPanel::Impl::refresh(StreamProfile* profile, bool revealing) {
                 flags = wxALIGN_CENTER_VERTICAL | wxALL;
                 border = panel_.FromDIP(6);
             }
-            if (node.parent != no_parent && (views[node.parent].kind == NodeKind::column
-                                             || views[node.parent].kind == NodeKind::row)) {
+            if (node.parent != no_parent
+                && (views[node.parent].kind == NodeKind::column || views[node.parent].kind == NodeKind::row)) {
                 const auto spec = detail::FlexSpec::from(views[node.parent].extent);
                 if (spec.flex) {
                     const bool horizontal = views[node.parent].kind == NodeKind::row;
@@ -205,8 +205,7 @@ void RendererPanel::Impl::refresh(StreamProfile* profile, bool revealing) {
                 owner->Detach(widget.window);
                 owner->Insert(position, widget.window, proportion, flags, border);
                 moved = true;
-            } else if (item->GetProportion() != proportion || item->GetFlag() != flags
-                       || item->GetBorder() != border) {
+            } else if (item->GetProportion() != proportion || item->GetFlag() != flags || item->GetBorder() != border) {
                 item->SetProportion(proportion);
                 item->SetFlag(flags);
                 item->SetBorder(border);

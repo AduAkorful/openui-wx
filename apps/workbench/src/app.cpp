@@ -47,8 +47,9 @@ public:
             port = static_cast<unsigned>(parsed);
         }
 #endif
-        if (verify || verify_local || verify_trace || port || verify_openrouter || verify_local_provider || check_trace ||
-            verify_form_capture || verify_form_trace || verify_difference) verification_result = 1;
+        if (verify || verify_local || verify_trace || port || verify_openrouter || verify_local_provider || check_trace
+            || verify_form_capture || verify_form_trace || verify_difference)
+            verification_result = 1;
         const auto trace_path = (argc == 3 || (verify_difference && argc == 4)) ? wxString(argv[2]) : wxString{};
         [[maybe_unused]] const auto prefix_path = verify_difference && argc == 4 ? wxString(argv[3]) : wxString{};
         auto* frame = new Workbench(verify ? 450 : 3000, port);

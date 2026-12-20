@@ -50,8 +50,8 @@ struct InlineMarkupStyle {
     bool native_links = false;
     std::string code_background; // "#rrggbb" behind inline code, as upstream's code pill
     std::string strong_weight = "bold";
-    bool italic = false;         // a whole block in italics, as upstream sets quotes
-    bool semibold = false;       // a heading's 600 weight
+    bool italic = false;   // a whole block in italics, as upstream sets quotes
+    bool semibold = false; // a heading's 600 weight
 };
 
 struct InlineMarkup {
@@ -61,8 +61,8 @@ struct InlineMarkup {
     bool linked = false; // whether it holds <a href> links
 };
 
-InlineMarkup inline_markup(const MarkdownInline& spans, const InlineMarkupStyle& style,
-                           std::string_view before = {}, std::string_view after = {});
+InlineMarkup inline_markup(const MarkdownInline& spans, const InlineMarkupStyle& style, std::string_view before = {},
+                           std::string_view after = {});
 
 std::string escape_markup(std::string_view text);
 

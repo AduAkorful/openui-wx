@@ -24,18 +24,10 @@ void add(wxGraphicsPath& path, const std::vector<PathStep>& steps) {
     for (const auto& step : steps) {
         const auto& [first, second, third] = step.points;
         switch (step.op) {
-        case PathOp::move:
-            path.MoveToPoint(first.x, first.y);
-            break;
-        case PathOp::line:
-            path.AddLineToPoint(first.x, first.y);
-            break;
-        case PathOp::cubic:
-            path.AddCurveToPoint(first.x, first.y, second.x, second.y, third.x, third.y);
-            break;
-        case PathOp::close:
-            path.CloseSubpath();
-            break;
+        case PathOp::move: path.MoveToPoint(first.x, first.y); break;
+        case PathOp::line: path.AddLineToPoint(first.x, first.y); break;
+        case PathOp::cubic: path.AddCurveToPoint(first.x, first.y, second.x, second.y, third.x, third.y); break;
+        case PathOp::close: path.CloseSubpath(); break;
         }
     }
 }

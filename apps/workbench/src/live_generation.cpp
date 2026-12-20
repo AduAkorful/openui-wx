@@ -3,17 +3,16 @@
 
 namespace openui::workbench {
 
-
 void Workbench::add_generation_controls(wxPanel& surface, wxBoxSizer& layout) {
     auto* row = new wxBoxSizer(wxHORIZONTAL);
-    prompt_ = new wxTextCtrl(&surface, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                             wxTE_PROCESS_ENTER, wxDefaultValidator, "live-prompt");
+    prompt_ = new wxTextCtrl(&surface, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER,
+                             wxDefaultValidator, "live-prompt");
     prompt_->SetHint("Describe the interface to generate");
     prompt_->SetMaxLength(4096);
-    generate_ = new wxButton(&surface, wxID_ANY, "Generate live", wxDefaultPosition, wxDefaultSize,
-                             0, wxDefaultValidator, "live-generate");
-    cancel_ = new wxButton(&surface, wxID_ANY, "Cancel generation", wxDefaultPosition, wxDefaultSize,
-                           0, wxDefaultValidator, "live-cancel");
+    generate_ = new wxButton(&surface, wxID_ANY, "Generate live", wxDefaultPosition, wxDefaultSize, 0,
+                             wxDefaultValidator, "live-generate");
+    cancel_ = new wxButton(&surface, wxID_ANY, "Cancel generation", wxDefaultPosition, wxDefaultSize, 0,
+                           wxDefaultValidator, "live-cancel");
     provider_choice_ = new wxChoice(&surface, wxID_ANY);
     provider_choice_->SetName("live-provider");
     for (const auto& provider : provider_settings) provider_choice_->Append(display(provider.name));
@@ -127,10 +126,14 @@ void Workbench::poll_generation() {
     if (batch.result->status == ProviderStatus::complete) {
         const auto result = update_stream(TraceKind::finish);
         const auto* inspection = renderer_->inspection();
-        if (result != UpdateResult::applied) set_live_status("Renderer could not finish the response");
-        else if (!inspection || inspection->components.empty()) set_live_status("Response complete. No UI rendered.");
-        else if (!renderer_->diagnostics().empty()) set_live_status("Response complete. See source diagnostics.");
-        else set_live_status("Complete");
+        if (result != UpdateResult::applied)
+            set_live_status("Renderer could not finish the response");
+        else if (!inspection || inspection->components.empty())
+            set_live_status("Response complete. No UI rendered.");
+        else if (!renderer_->diagnostics().empty())
+            set_live_status("Response complete. See source diagnostics.");
+        else
+            set_live_status("Complete");
     } else {
         update_stream(TraceKind::cancel);
         set_live_status(result_message(*batch.result));

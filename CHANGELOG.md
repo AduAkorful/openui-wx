@@ -7,7 +7,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 ### Added
 
 - Documentation in `docs/`: getting started, architecture, guides for C++ hosts, host tools, custom components, wxPython and the Workbench, a C++ API reference, a limits reference, the trace file format, conformance, accessibility, testing, building and packaging, and architecture decision records.
-- `CONTRIBUTING.md`, `SECURITY.md`, `.clang-format` and `.editorconfig`.
+- `CONTRIBUTING.md`, `SECURITY.md`, `.clang-format` and `.editorconfig`. Every C++ source is formatted with clang-format 21.1, which `tools/format.py` applies and checks.
 - An MIT `LICENSE`, installed with the SDK in `share/OpenUIWX/licenses/`, at the root of the Linux archive and in the wheel, which now declares its license in its metadata.
 
 - A theme-derived appearance. As upstream, Card is a plain container and a sunk card a recessed, outlined panel casting upstream's shadow-m, on a page tone. Callout and TextCallout panels are tinted for their variant and carry a status icon. Tags and TagBlock tags are tinted pills. Steps have numbered markers joined by a connector. CardHeader titles are larger.

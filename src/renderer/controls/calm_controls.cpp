@@ -6,8 +6,8 @@
 #include "theme/vector_icons.hpp"
 
 #include <wx/dcclient.h>
-#include <wx/statbmp.h>
 #include <wx/sizer.h>
+#include <wx/statbmp.h>
 #include <wx/stattext.h>
 #include <wx/wrapsizer.h>
 
@@ -86,8 +86,12 @@ private:
 } // namespace
 
 TextBlock::TextBlock(wxWindow* parent, BlockKind kind)
-    : DisplayPanel(parent), kind_(kind), title_(new PlainText(this, wxID_ANY, {})),
-      body_(new PlainText(this, wxID_ANY, {})), frame_(new wxBoxSizer(wxVERTICAL)), arrival_(*this) {
+    : DisplayPanel(parent),
+      kind_(kind),
+      title_(new PlainText(this, wxID_ANY, {})),
+      body_(new PlainText(this, wxID_ANY, {})),
+      frame_(new wxBoxSizer(wxVERTICAL)),
+      arrival_(*this) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     auto* text = new wxBoxSizer(wxVERTICAL);
     text->Add(title_, 0, wxEXPAND);
@@ -134,9 +138,7 @@ void TextBlock::apply_style() {
         title = base.Scaled(1.12f);
         title.SetWeight(wxFONTWEIGHT_BOLD);
         break;
-    case BlockKind::callout:
-        title.SetWeight(wxFONTWEIGHT_BOLD);
-        break;
+    case BlockKind::callout: title.SetWeight(wxFONTWEIGHT_BOLD); break;
     case BlockKind::step:
         title.SetWeight(wxFONTWEIGHT_SEMIBOLD);
         body = base.Scaled(0.93f);
@@ -196,9 +198,7 @@ void TextBlock::expose(const wxString& title, const wxString& body) {
     const auto& atk = GtkAccessibility::get();
     switch (kind_) {
     case BlockKind::header:
-    case BlockKind::inline_header:
-        atk.set_role(title_->GetHandle(), atk.role("heading"));
-        break;
+    case BlockKind::inline_header: atk.set_role(title_->GetHandle(), atk.role("heading")); break;
     case BlockKind::callout: {
         const bool alert = tone_ == "danger" || tone_ == "warning";
         atk.set_role(GetHandle(), atk.role(alert ? "alert" : "panel"));
@@ -208,8 +208,8 @@ void TextBlock::expose(const wxString& title, const wxString& body) {
     }
     case BlockKind::step:
         atk.set_role(GetHandle(), atk.role("list item"));
-        set_gtk_accessible_name(GetHandle(), count_ > 0 ? wxString::Format("Step %d of %d: %s", ordinal_, count_, title)
-                                                       : title);
+        set_gtk_accessible_name(GetHandle(),
+                                count_ > 0 ? wxString::Format("Step %d of %d: %s", ordinal_, count_, title) : title);
         set_gtk_accessible_description(GetHandle(), body);
         break;
     }
@@ -252,8 +252,8 @@ void TextBlock::paint() {
             gc->StrokePath(edge);
         }
         const double box = FromDIP(18);
-        paint_icon(*gc, icon_for(tone_), {static_cast<double>(FromDIP(14)), top + (line - box) / 2, box, box},
-                   tone.ink, scale);
+        paint_icon(*gc, icon_for(tone_), {static_cast<double>(FromDIP(14)), top + (line - box) / 2, box, box}, tone.ink,
+                   scale);
     } else if (kind_ == BlockKind::step && ordinal_ > 0) {
         const double radius = FromDIP(11);
         const double cx = radius;

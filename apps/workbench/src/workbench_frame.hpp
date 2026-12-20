@@ -25,19 +25,19 @@
 #include <wx/dialog.h>
 #include <wx/file.h>
 #include <wx/filedlg.h>
+#include <wx/frame.h>
 #include <wx/listbox.h>
 #include <wx/msgdlg.h>
-#include <wx/utils.h>
-#include <wx/frame.h>
 #include <wx/notebook.h>
 #include <wx/sizer.h>
-#include <wx/splitter.h>
 #include <wx/spinctrl.h>
+#include <wx/splitter.h>
 #include <wx/stattext.h>
 #include <wx/stdpaths.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
 #include <wx/treectrl.h>
+#include <wx/utils.h>
 #include <wx/wrapsizer.h>
 
 #include <algorithm>

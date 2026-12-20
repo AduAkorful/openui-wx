@@ -35,9 +35,9 @@ int main() {
     check(near(pie[2].start, 0.6) && pie[2].end == 1, "final pie share closes the sweep");
 
     const auto radial = layout_polar(values, true);
-    check(radial.size() == 3 && radial[0].start == 0 && radial[0].end == 1
-          && radial[1].start == 0 && radial[1].end == 0.5
-          && radial[2].start == 0 && radial[2].end == 1, "radial sweeps use independent maxima");
+    check(radial.size() == 3 && radial[0].start == 0 && radial[0].end == 1 && radial[1].start == 0
+              && radial[1].end == 0.5 && radial[2].start == 0 && radial[2].end == 1,
+          "radial sweeps use independent maxima");
 
     const NativeRows empty_values{{{"A", {}}, {"B", {}}}, {{"Value", {}}, {"", 0}, {"", -3}}};
     check(layout_polar(empty_values, false).empty() && layout_polar(empty_values, true).empty(), "nonpositive domain");

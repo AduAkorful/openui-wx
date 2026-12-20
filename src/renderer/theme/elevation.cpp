@@ -101,8 +101,8 @@ bool clips(const wxWindow& window) {
     return inside.x > client.x || inside.y > client.y;
 }
 
-void paint_within(wxWindow& container, const wxWindow& window, wxPoint offset, wxRect clip,
-                  wxGraphicsContext& gc, int reach) {
+void paint_within(wxWindow& container, const wxWindow& window, wxPoint offset, wxRect clip, wxGraphicsContext& gc,
+                  int reach) {
     const auto origin = offset + window.GetClientAreaOrigin();
     for (auto* child : window.GetChildren()) {
         if (!child->IsShown() || child->IsTopLevel()) continue;

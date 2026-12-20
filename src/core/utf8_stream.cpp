@@ -78,12 +78,8 @@ StreamStatus Utf8Stream::cancel() noexcept {
     return status_;
 }
 
-std::string_view Utf8Stream::source() const noexcept {
-    return {bytes_.data(), complete_size_};
-}
+std::string_view Utf8Stream::source() const noexcept { return {bytes_.data(), complete_size_}; }
 
-StreamStatus Utf8Stream::status() const noexcept {
-    return status_;
-}
+StreamStatus Utf8Stream::status() const noexcept { return status_; }
 
 } // namespace openui::wx

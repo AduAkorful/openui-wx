@@ -19,7 +19,8 @@ namespace openui::wx::detail {
 namespace {
 
 #if defined(__linux__) && defined(__WXGTK3__)
-template <class Function> Function gtk(const char* name) {
+template <class Function>
+Function gtk(const char* name) {
     return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
 }
 
@@ -100,9 +101,7 @@ void LabelAlignment::align() {
     if (moved) owner_.Layout();
 }
 
-RadioGroupControl::RadioGroupControl(wxWindow* parent) : DisplayPanel(parent) {
-    SetSizer(new wxBoxSizer(wxVERTICAL));
-}
+RadioGroupControl::RadioGroupControl(wxWindow* parent) : DisplayPanel(parent) { SetSizer(new wxBoxSizer(wxVERTICAL)); }
 
 void RadioGroupControl::rebuild(const std::vector<RadioOption>& options) {
     alignment_.release();
@@ -159,8 +158,8 @@ bool RadioGroupControl::update(const std::vector<RadioOption>& options, int sele
     bool changed = false;
     const bool same_items = options.size() == options_.size()
         && std::equal(options.begin(), options.end(), options_.begin(), [](const auto& a, const auto& b) {
-               return a.label == b.label && a.description == b.description;
-           });
+                                return a.label == b.label && a.description == b.description;
+                            });
     if (!none_ || !same_items) {
         rebuild(options);
         changed = true;

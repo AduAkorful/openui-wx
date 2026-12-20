@@ -13,9 +13,7 @@ namespace openui::workbench {
 
 using wx::UpdateResult;
 
-bool has_source_bytes(TraceKind kind) {
-    return kind == TraceKind::append || kind == TraceKind::batch;
-}
+bool has_source_bytes(TraceKind kind) { return kind == TraceKind::append || kind == TraceKind::batch; }
 
 wxString format_stream_metrics(const std::optional<StreamMetrics>& metrics, const wxString& missing) {
     if (!metrics) return missing;
@@ -24,17 +22,20 @@ wxString format_stream_metrics(const std::optional<StreamMetrics>& metrics, cons
         if (*ns < 1000) return wxString::Format("%llu ns", static_cast<unsigned long long>(*ns));
         return wxString::Format("%.3f ms", static_cast<double>(*ns) / 1'000'000.0);
     };
-    auto value = "Runtime  " + duration(metrics->runtime_ns) +
-        "\nNative reconciliation  " + duration(metrics->reconciliation_ns);
+    auto value = "Runtime  " + duration(metrics->runtime_ns) + "\nNative reconciliation  "
+        + duration(metrics->reconciliation_ns);
     if (metrics->reconciliation_ns) {
         value += "\n\nWidget changes\n";
-        if (metrics->changes_omitted) value += "Widget changes omitted at capture limit.";
-        else if (metrics->changes.empty()) value += "No widget changes.";
+        if (metrics->changes_omitted)
+            value += "Widget changes omitted at capture limit.";
+        else if (metrics->changes.empty())
+            value += "No widget changes.";
         else {
             value += "Operation / ID / Component / Statement\n";
             const auto marker = metrics->changes.rfind("\nOmitted ");
-            const auto omitted = metrics->changes.starts_with("Omitted ") ? 0 :
-                marker == std::string::npos ? marker : marker + 1;
+            const auto omitted = metrics->changes.starts_with("Omitted ") ? 0
+                : marker == std::string::npos                             ? marker
+                                                                          : marker + 1;
             value += display(metrics->changes.substr(0, omitted));
             if (omitted != std::string::npos) {
                 const auto count = metrics->changes.substr(omitted + 8);
@@ -56,8 +57,8 @@ bool profiles_banner(const std::optional<StreamMetrics>& metrics) {
     std::istringstream changes(metrics->changes);
     for (std::string line; std::getline(changes, line);) {
         if (line.starts_with("Created") && line.find("banner") != std::string::npos) created_banner = true;
-        if (line.find("nameField") != std::string::npos &&
-            (line.starts_with("Created") || line.starts_with("Removed"))) return false;
+        if (line.find("nameField") != std::string::npos && (line.starts_with("Created") || line.starts_with("Removed")))
+            return false;
     }
     return created_banner;
 }
@@ -106,11 +107,11 @@ wxString trace_check_command(const wxString& path) {
 
 wxString trace_comparison_side(wx::UpdateResult result, const Structure& structure,
                                const std::optional<StructureDetails>& details,
-                               const std::optional<StructureDetails>& other,
-                               std::optional<std::uint64_t> state, bool clock_set) {
+                               const std::optional<StructureDetails>& other, std::optional<std::uint64_t> state,
+                               bool clock_set) {
     std::ostringstream side;
-    side << "Result  " << trace_result(result)
-         << "\nStructure fingerprint  " << std::hex << structure.fingerprint << std::dec;
+    side << "Result  " << trace_result(result) << "\nStructure fingerprint  " << std::hex << structure.fingerprint
+         << std::dec;
     if (state) side << "\nState fingerprint  " << std::hex << *state << std::dec;
     if (!clock_set) side << "\nLogical clock rejected the event time.";
     const auto write_entries = [&](const std::string StructureDetails::* entries, bool numbered) {
@@ -143,8 +144,8 @@ wxString trace_comparison_side(wx::UpdateResult result, const Structure& structu
 void print_trace_difference(const SourceEvent& expected, const TraceDifference& replayed, bool includes_state) {
     std::ostringstream report;
     report.imbue(std::locale::classic());
-    report << R"({"type":"openui-wx-trace-difference","version":1,"event":)" << replayed.event << ",\"kind\":\"" << trace_name(expected.kind)
-           << "\",\"clock_applied\":" << (replayed.clock_set ? "true" : "false");
+    report << R"({"type":"openui-wx-trace-difference","version":1,"event":)" << replayed.event << ",\"kind\":\""
+           << trace_name(expected.kind) << "\",\"clock_applied\":" << (replayed.clock_set ? "true" : "false");
     const auto write_side = [&](std::string_view name, UpdateResult result, const Structure& structure,
                                 std::uint64_t state) {
         report << ",\"" << name << "\":{\"result\":\"" << trace_result(result)

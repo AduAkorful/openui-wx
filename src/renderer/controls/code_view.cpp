@@ -52,7 +52,9 @@ void space_lines(wxTextCtrl& text, int pixels) {
 
 CodeView::CodeView(wxWindow* parent, bool always_dark, int padding)
     : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE),
-      copied_timer_(this), always_dark_(always_dark), padding_(padding) {
+      copied_timer_(this),
+      always_dark_(always_dark),
+      padding_(padding) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     text_ = new wxTextCtrl(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                            wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP | wxTE_RICH2 | wxBORDER_NONE);
@@ -89,7 +91,8 @@ CodeView::CodeView(wxWindow* parent, bool always_dark, int padding)
     // The timer has this window as its owner, so its events come here.
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { set_copied(false); }, copied_timer_.GetId());
     // The button shows while the pointer is over the block or focus is inside it.
-    for (wxWindow* window : {static_cast<wxWindow*>(this), static_cast<wxWindow*>(text_), static_cast<wxWindow*>(copy_)}) {
+    for (wxWindow* window :
+         {static_cast<wxWindow*>(this), static_cast<wxWindow*>(text_), static_cast<wxWindow*>(copy_)}) {
         window->Bind(wxEVT_ENTER_WINDOW, [this](wxMouseEvent& event) {
             update_hover();
             event.Skip();

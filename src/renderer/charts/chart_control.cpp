@@ -14,8 +14,10 @@
 namespace openui::wx::detail {
 
 Chart::Chart(wxWindow* parent)
-    : DisplayPanel(parent), canvas_(new ChartCanvas(this)),
-      values_button_(new wxButton(this, wxID_ANY, "Show chart values")), values_(new wxDataViewListCtrl(this, wxID_ANY)) {
+    : DisplayPanel(parent),
+      canvas_(new ChartCanvas(this)),
+      values_button_(new wxButton(this, wxID_ANY, "Show chart values")),
+      values_(new wxDataViewListCtrl(this, wxID_ANY)) {
     auto* layout = new wxBoxSizer(wxVERTICAL);
     SetSizer(layout);
     layout->Add(canvas_, 1, wxEXPAND);

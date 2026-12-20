@@ -5,9 +5,9 @@
 #include "charts/bar_layout.hpp"
 #include "charts/chart_text.hpp"
 #include "charts/chart_tooltip.hpp"
-#include "controls/page_host.hpp"
 #include "charts/point_layout.hpp"
 #include "charts/polar_layout.hpp"
+#include "controls/page_host.hpp"
 #include "runtime_ffi.hpp"
 #include "theme/calm_theme.hpp"
 
@@ -42,11 +42,10 @@ namespace {
 
 std::array<wxColour, 6> chart_colours(const wxColour& background) {
     const bool dark = background.Red() + background.Green() + background.Blue() < 384;
-    return dark
-        ? std::array<wxColour, 6>{wxColour(104, 184, 255), wxColour(255, 176, 99), wxColour(123, 226, 176),
-                                   wxColour(232, 158, 229), wxColour(255, 220, 119), wxColour(131, 214, 224)}
-        : std::array<wxColour, 6>{wxColour(18, 99, 176), wxColour(155, 55, 24), wxColour(23, 114, 72),
-                                   wxColour(121, 61, 131), wxColour(115, 87, 18), wxColour(20, 111, 124)};
+    return dark ? std::array<wxColour, 6>{wxColour(104, 184, 255), wxColour(255, 176, 99),  wxColour(123, 226, 176),
+                                          wxColour(232, 158, 229), wxColour(255, 220, 119), wxColour(131, 214, 224)}
+                : std::array<wxColour, 6>{wxColour(18, 99, 176),  wxColour(155, 55, 24), wxColour(23, 114, 72),
+                                          wxColour(121, 61, 131), wxColour(115, 87, 18), wxColour(20, 111, 124)};
 }
 
 int pixel(double value) { return static_cast<int>(std::lround(value)); }
@@ -60,9 +59,11 @@ std::vector<CurvePoint> sector(CurvePoint centre, double inner, double outer, do
     std::vector<CurvePoint> polygon;
     if (end <= start || outer <= inner) return polygon;
     const int steps = std::max(1, static_cast<int>(std::ceil((end - start) * 90 / std::numbers::pi)));
-    for (int step = 0; step <= steps; ++step) polygon.push_back(toward(centre, outer, start + (end - start) * step / steps));
+    for (int step = 0; step <= steps; ++step)
+        polygon.push_back(toward(centre, outer, start + (end - start) * step / steps));
     if (inner > 0) {
-        for (int step = steps; step >= 0; --step) polygon.push_back(toward(centre, inner, start + (end - start) * step / steps));
+        for (int step = steps; step >= 0; --step)
+            polygon.push_back(toward(centre, inner, start + (end - start) * step / steps));
     } else {
         polygon.push_back(centre);
     }
@@ -77,7 +78,8 @@ void fill_polygon(wxGraphicsContext& gc, const std::vector<CurvePoint>& polygon,
     if (polygon.size() < 3) return;
     auto path = gc.CreatePath();
     path.MoveToPoint(polygon.front().x, polygon.front().y);
-    for (std::size_t index = 1; index < polygon.size(); ++index) path.AddLineToPoint(polygon[index].x, polygon[index].y);
+    for (std::size_t index = 1; index < polygon.size(); ++index)
+        path.AddLineToPoint(polygon[index].x, polygon[index].y);
     path.CloseSubpath();
     gc.SetPen(*wxTRANSPARENT_PEN);
     gc.SetBrush(wxBrush(colour));
@@ -148,7 +150,7 @@ bool has_values(const ChartData& data) {
 std::optional<double> sample_at(const NativeRows& rows, std::size_t series, std::size_t category) {
     const auto categories = rows.empty() ? 0 : rows.front().size();
     return category < categories && category + 1 < rows[series].size() ? rows[series][category + 1].number
-                                                                        : std::nullopt;
+                                                                       : std::nullopt;
 }
 
 // The largest size of any sample, or nothing when the chart has no samples.
@@ -157,7 +159,8 @@ std::optional<double> largest_sample(const NativeRows& rows) {
     const auto categories = rows.empty() ? 0 : rows.front().size();
     for (std::size_t series = 1; series < rows.size(); ++series) {
         for (std::size_t category = 0; category < categories; ++category) {
-            if (const auto number = sample_at(rows, series, category)) largest = std::max(largest.value_or(0), std::abs(*number));
+            if (const auto number = sample_at(rows, series, category))
+                largest = std::max(largest.value_or(0), std::abs(*number));
         }
     }
     return largest;
@@ -596,8 +599,8 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
         auto& target = targets[category];
         target.tip.label = rows.front()[category].text;
         for (std::size_t series = 1; series < rows.size(); ++series) {
-            target.tip.items.push_back(value_item(rows[series].front().text, sample(series, category),
-                                                  ink.colour(series - 1)));
+            target.tip.items.push_back(
+                value_item(rows[series].front().text, sample(series, category), ink.colour(series - 1)));
         }
         const double start = left + category * band;
         target.shape = rectangle(start, top, band, bottom - top);
@@ -607,8 +610,8 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
     if (active && !line) {
         // Upstream marks the hovered category with a faint band across the plot.
         const auto& corner = targets[*active].shape;
-        paint_rounded(gc, {corner[0].x, corner[0].y, corner[2].x - corner[0].x, corner[2].y - corner[0].y},
-                      FromDIP(4), with_alpha(ink.foreground, 0.04));
+        paint_rounded(gc, {corner[0].x, corner[0].y, corner[2].x - corner[0].x, corner[2].y - corner[0].y}, FromDIP(4),
+                      with_alpha(ink.foreground, 0.04));
     }
 
     // Runs of consecutive samples; a missing sample breaks the line and its area.
@@ -724,8 +727,8 @@ void ChartCanvas::paint_horizontal(wxDC& dc, wxGraphicsContext& gc, const Ink& i
 
     // Upstream's rows: each category's label above its bars, at a fixed height, scrolling
     // under a fixed value axis once they outgrow the plot.
-    const auto geometry = horizontal_rows(categories, bars.slots, std::max(dc.GetCharHeight() + FromDIP(8), FromDIP(24)),
-                                          GetDPIScaleFactor());
+    const auto geometry = horizontal_rows(categories, bars.slots,
+                                          std::max(dc.GetCharHeight() + FromDIP(8), FromDIP(24)), GetDPIScaleFactor());
     const double body = bottom - top;
     const double inset = FromDIP(10);
     const bool overflow = geometry.content > body;
@@ -742,13 +745,15 @@ void ChartCanvas::paint_horizontal(wxDC& dc, wxGraphicsContext& gc, const Ink& i
     const double first = overflow ? top + inset - scroll_ : top + (body - geometry.content) / 2;
     const auto right = size.x - margin - (overflow ? FromDIP(6) : 0);
     if (right <= left) return;
-    const auto x_at = [&](double value) { return left + (value - scale.low) / (scale.high - scale.low) * (right - left); };
+    const auto x_at = [&](double value) {
+        return left + (value - scale.low) / (scale.high - scale.low) * (right - left);
+    };
 
     // Upstream draws a dashed gridline at every tick and captions it in the secondary text colour.
     dc.SetPen(dashed_pen<3>(ink.palette.line, FromDIP(1)));
     dc.SetTextForeground(ink.palette.sub);
-    const TickFit fit{static_cast<double>(right - left), static_cast<double>(FromDIP(60)), static_cast<double>(FromDIP(4)),
-                      true};
+    const TickFit fit{static_cast<double>(right - left), static_cast<double>(FromDIP(60)),
+                      static_cast<double>(FromDIP(4)), true};
     const auto placed = fit_axis_ticks(
         scale, fit, [&](double fraction) { return fraction * (right - left); },
         [&](const wxString& caption) { return dc.GetTextExtent(caption).x; });
@@ -785,21 +790,24 @@ void ChartCanvas::paint_horizontal(wxDC& dc, wxGraphicsContext& gc, const Ink& i
         auto& target = targets[category];
         target.tip.label = rows.front()[category].text;
         for (std::size_t series = 1; series < rows.size(); ++series) {
-            target.tip.items.push_back(value_item(rows[series].front().text, sample_at(rows, series, category),
-                                                  ink.colour(series - 1)));
+            target.tip.items.push_back(
+                value_item(rows[series].front().text, sample_at(rows, series, category), ink.colour(series - 1)));
         }
         // A row scrolled out of the plot takes no pointer.
         const double from = std::max<double>(row_top(category), top);
         const double to = std::min<double>(row_top(category) + geometry.group, bottom);
         target.shape = to > from ? rectangle(left, from, right - left, to - from) : rectangle(0, 0, 0, 0);
-        target.anchor = {x_at(0), std::clamp(row_top(category) + geometry.bar_top(0) + geometry.bar / 2,
-                                             static_cast<double>(top), static_cast<double>(bottom))};
+        target.anchor = {x_at(0),
+                         std::clamp(row_top(category) + geometry.bar_top(0) + geometry.bar / 2,
+                                    static_cast<double>(top), static_cast<double>(bottom))};
     }
 
     dc.SetClippingRegion(0, top, size.x, bottom - top);
     if (active) {
         // Upstream marks the hovered category with a faint band across its row.
-        paint_rounded(gc, {static_cast<double>(left), row_top(*active), static_cast<double>(right - left), geometry.group - FromDIP(8)},
+        paint_rounded(gc,
+                      {static_cast<double>(left), row_top(*active), static_cast<double>(right - left),
+                       geometry.group - FromDIP(8)},
                       FromDIP(4), with_alpha(ink.foreground, 0.04));
     }
     const auto label_x = left + FromDIP(10);
@@ -854,9 +862,8 @@ void ChartCanvas::paint_polar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
     }
 
     auto size = GetClientSize();
-    const bool negative = std::any_of(rows[1].begin() + 1, rows[1].end(), [](const NativeCell& cell) {
-        return cell.number && *cell.number < 0;
-    });
+    const bool negative = std::any_of(rows[1].begin() + 1, rows[1].end(),
+                                      [](const NativeCell& cell) { return cell.number && *cell.number < 0; });
     if (negative) {
         size.y -= dc.GetCharHeight() + margin;
         dc.DrawText("Negative values shown only in data", margin, size.y);
@@ -928,7 +935,8 @@ void ChartCanvas::paint_polar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
         const auto number = value.number ? tooltip_number(*value.number) : wxString("—");
         const auto number_left = size.x - margin - dc.GetTextExtent(number).x;
         dc.DrawText(number, number_left, y);
-        dc.DrawText(elide(dc, rows.front()[category].text, number_left - caption_left - FromDIP(6), 48), caption_left, y);
+        dc.DrawText(elide(dc, rows.front()[category].text, number_left - caption_left - FromDIP(6), 48), caption_left,
+                    y);
     }
     if (shown < categories && available > 0) {
         dc.DrawText(wxString::Format("+%zu more (chart values)", categories - shown), legend_left,
@@ -1070,9 +1078,10 @@ void ChartCanvas::paint_radar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
         path.CloseSubpath();
         gc.StrokePath(path);
     }
-    const auto label_step = std::max<std::size_t>(
-        1, static_cast<std::size_t>(
-               std::ceil(categories * FromDIP(52) / (2 * std::numbers::pi * (radius + FromDIP(10))))));
+    const auto label_step =
+        std::max<std::size_t>(1,
+                              static_cast<std::size_t>(std::ceil(categories * FromDIP(52)
+                                                                 / (2 * std::numbers::pi * (radius + FromDIP(10))))));
     for (std::size_t axis = 0; axis < categories; ++axis) {
         const auto end = position(axis, 1);
         gc.StrokeLine(centre.x, centre.y, end.x, end.y);
@@ -1081,7 +1090,8 @@ void ChartCanvas::paint_radar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
         if (caption.length() > 10) caption = caption.Left(9) + "…";
         const auto extent = dc.GetTextExtent(caption);
         const auto label = position(axis, 1 + FromDIP(10) / radius);
-        const auto x = label.x > centre.x + 5 ? label.x : (label.x < centre.x - 5 ? label.x - extent.x : label.x - extent.x / 2.0);
+        const auto x =
+            label.x > centre.x + 5 ? label.x : (label.x < centre.x - 5 ? label.x - extent.x : label.x - extent.x / 2.0);
         dc.DrawText(caption, pixel(x), pixel(label.y - extent.y / 2.0));
     }
 
@@ -1125,9 +1135,8 @@ void ChartCanvas::paint_radar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
         double reach = 0;
         for (std::size_t series = 0; series < layout.radii.size(); ++series) {
             const auto& cells = rows[series + 1];
-            target.tip.items.push_back(value_item(cells[0].text, axis + 1 < cells.size() ? cells[axis + 1].number
-                                                                                         : std::nullopt,
-                                                  ink.colour(series)));
+            target.tip.items.push_back(value_item(
+                cells[0].text, axis + 1 < cells.size() ? cells[axis + 1].number : std::nullopt, ink.colour(series)));
             reach = std::max(reach, layout.radii[series][axis].value_or(0));
         }
         target.anchor = position(axis, reach);

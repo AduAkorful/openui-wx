@@ -26,8 +26,9 @@ constexpr int first_year = 1900;
 constexpr int last_year = 2100;
 constexpr int week = 7;
 
-constexpr std::array<const char*, 12> month_names{"January", "February", "March",     "April",   "May",      "June",
-                                                  "July",    "August",   "September", "October", "November", "December"};
+constexpr std::array<const char*, 12> month_names{"January",   "February", "March",    "April",
+                                                  "May",       "June",     "July",     "August",
+                                                  "September", "October",  "November", "December"};
 constexpr std::array<const char*, week> weekday_short{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 constexpr std::array<const char*, week> weekday_long{"Sunday",   "Monday", "Tuesday", "Wednesday",
                                                      "Thursday", "Friday", "Saturday"};
@@ -45,8 +46,9 @@ wxDateTime add_months(const wxDateTime& day, int months) {
     const int index = day.GetYear() * 12 + static_cast<int>(day.GetMonth()) + months;
     const int year = index / 12;
     const auto month = static_cast<wxDateTime::Month>(index % 12);
-    return {static_cast<wxDateTime::wxDateTime_t>(std::min<int>(day.GetDay(), wxDateTime::GetNumberOfDays(month, year))),
-            month, year};
+    return {
+        static_cast<wxDateTime::wxDateTime_t>(std::min<int>(day.GetDay(), wxDateTime::GetNumberOfDays(month, year))),
+        month, year};
 }
 
 bool same_day(const wxDateTime& left, const wxDateTime& right) {
@@ -60,7 +62,8 @@ class DayGrid final : public wxWindow {
 public:
     explicit DayGrid(MonthCalendar& owner) : owner_(owner) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
-        Create(&owner, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxWANTS_CHARS | wxBORDER_NONE, "openui-calendar-days");
+        Create(&owner, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxWANTS_CHARS | wxBORDER_NONE,
+               "openui-calendar-days");
         Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
         Bind(wxEVT_MOTION, [this](wxMouseEvent& event) {
             keyboard_ = false;
@@ -113,8 +116,9 @@ public:
 
     void announce() {
         const auto& day = owner_.focused_;
-        auto name = wxString::Format("%s, %s %d, %d", weekday_long[static_cast<std::size_t>(day.GetWeekDay())],
-                                     month_names[static_cast<std::size_t>(day.GetMonth())], day.GetDay(), day.GetYear());
+        auto name =
+            wxString::Format("%s, %s %d, %d", weekday_long[static_cast<std::size_t>(day.GetWeekDay())],
+                             month_names[static_cast<std::size_t>(day.GetMonth())], day.GetDay(), day.GetYear());
         if (same_day(day, wxDateTime::Today())) name += ", today";
         if (same_day(day, owner_.selected_)) name += ", selected";
         SetLabel(name);
@@ -155,12 +159,8 @@ private:
         case WXK_NUMPAD_END: day += wxDateSpan::Days(week - 1 - static_cast<int>(day.GetWeekDay())); break;
         case WXK_RETURN:
         case WXK_NUMPAD_ENTER:
-        case WXK_SPACE:
-            owner_.pick_focused();
-            return;
-        default:
-            event.Skip();
-            return;
+        case WXK_SPACE: owner_.pick_focused(); return;
+        default: event.Skip(); return;
         }
         keyboard_ = true;
         owner_.focus_day(day);
@@ -214,8 +214,10 @@ private:
                 // Kept inside the grid, so the edge rows and columns show the whole ring.
                 const double left = std::max(rect.x - inset, FromDIP(ring_width) / 2.0);
                 const double top = std::max(rect.y - inset, FromDIP(ring_width) / 2.0);
-                const double right = std::min(rect.GetRight() + 1 + inset, GetClientSize().x - FromDIP(ring_width) / 2.0);
-                const double bottom = std::min(rect.GetBottom() + 1 + inset, GetClientSize().y - FromDIP(ring_width) / 2.0);
+                const double right =
+                    std::min(rect.GetRight() + 1 + inset, GetClientSize().x - FromDIP(ring_width) / 2.0);
+                const double bottom =
+                    std::min(rect.GetBottom() + 1 + inset, GetClientSize().y - FromDIP(ring_width) / 2.0);
                 gc->DrawRoundedRectangle(left, top, right - left, bottom - top, radius + inset);
             }
             gc->SetFont(GetFont(), selected ? palette.on_accent : palette.ink);

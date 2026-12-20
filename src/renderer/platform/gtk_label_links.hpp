@@ -19,7 +19,8 @@ public:
         using Connect = unsigned long (*)(void*, const char*, void (*)(), void*, void*, int);
         static const auto connect = reinterpret_cast<Connect>(dlsym(RTLD_DEFAULT, "g_signal_connect_data"));
         if (!label_ || !connect) return;
-        handler_ = connect(label_, "activate-link", reinterpret_cast<void (*)()>(&GtkLabelLinks::activate), this, nullptr, 0);
+        handler_ =
+            connect(label_, "activate-link", reinterpret_cast<void (*)()>(&GtkLabelLinks::activate), this, nullptr, 0);
     }
     ~GtkLabelLinks() {
         using Disconnect = void (*)(void*, unsigned long);

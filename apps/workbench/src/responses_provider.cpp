@@ -35,7 +35,9 @@ Your program streams into a native desktop preview in the OpenUI WX Workbench.
 
 struct CurlLibrary {
     const CURLcode status = curl_global_init(CURL_GLOBAL_DEFAULT);
-    ~CurlLibrary() { if (status == CURLE_OK) curl_global_cleanup(); }
+    ~CurlLibrary() {
+        if (status == CURLE_OK) curl_global_cleanup();
+    }
 };
 
 using Json = std::unique_ptr<json_object, decltype(&json_object_put)>;
@@ -61,9 +63,9 @@ std::string request_body(const std::string& model, const std::string& prompt) {
     if (!add("model", json_object_new_string(model.c_str()))
         || !add("instructions", json_object_new_string_len(instructions.data(), static_cast<int>(instructions.size())))
         || !add("input", json_object_new_string_len(prompt.data(), static_cast<int>(prompt.size())))
-        || !add("store", json_object_new_boolean(false))
-        || !add("stream", json_object_new_boolean(true))
-        || !add("max_output_tokens", json_object_new_int(max_output_tokens))) return {};
+        || !add("store", json_object_new_boolean(false)) || !add("stream", json_object_new_boolean(true))
+        || !add("max_output_tokens", json_object_new_int(max_output_tokens)))
+        return {};
     const auto* text = json_object_to_json_string_ext(body.get(), JSON_C_TO_STRING_PLAIN);
     return text ? text : "";
 }
@@ -117,7 +119,8 @@ private:
         if (!event || json_tokener_get_error(parser.get()) != json_tokener_success
             || !json_object_is_type(event.get(), json_type_object)
             || std::string_view(event_).substr(json_tokener_get_parse_end(parser.get())).find_first_not_of(" \t\r\n")
-                != std::string_view::npos) return ProviderStatus::invalid_stream;
+                != std::string_view::npos)
+            return ProviderStatus::invalid_stream;
 
         const auto type = string_field(event.get(), "type");
         if (type == "response.output_text.delta") {
@@ -212,17 +215,19 @@ bool loopback_host(std::string_view host) {
     for (std::size_t start = 0; start <= host.size();) {
         const auto end = std::min(host.find('.', start), host.size());
         const auto part = host.substr(start, end - start);
-        if (part.empty() || part.size() > 3 || !std::all_of(part.begin(), part.end(), [](char c) { return c >= '0' && c <= '9'; })
-            || std::stoi(std::string(part)) > 255) return false;
+        if (part.empty() || part.size() > 3
+            || !std::all_of(part.begin(), part.end(), [](char c) { return c >= '0' && c <= '9'; })
+            || std::stoi(std::string(part)) > 255)
+            return false;
         ++parts;
         start = end + 1;
     }
     return parts == 4;
 }
 
-ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pending,
-                       const std::string& key, const std::string& model, const std::string& prompt,
-                       ResponsesService service, unsigned test_port, const std::string& local_endpoint) {
+ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pending, const std::string& key,
+                       const std::string& model, const std::string& prompt, ResponsesService service,
+                       unsigned test_port, const std::string& local_endpoint) {
     const auto body = request_body(model, prompt);
     Headers headers;
     if (body.empty() || (!key.empty() && !headers.append(("Authorization: Bearer " + key).c_str()))
@@ -235,9 +240,9 @@ ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pen
     if (!easy || !multi) return {ProviderStatus::connection_error};
     const bool local = service == ResponsesService::local;
     const auto* remote = service == ResponsesService::openrouter ? "https://openrouter.ai/api/v1/responses"
-                                                                  : "https://api.openai.com/v1/responses";
+                                                                 : "https://api.openai.com/v1/responses";
     const auto endpoint = test_port ? "http://127.0.0.1:" + std::to_string(test_port) + "/v1/responses"
-                          : local   ? local_endpoint
+        : local                     ? local_endpoint
                                     : std::string(remote);
     if (endpoint.empty()) return {ProviderStatus::connection_error};
     const bool plain = endpoint.starts_with("http://");
@@ -257,7 +262,8 @@ ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pen
         || curl_easy_setopt(easy.get(), CURLOPT_FAILONERROR, 1L) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_WRITEFUNCTION, &Transfer::write) != CURLE_OK
         || curl_easy_setopt(easy.get(), CURLOPT_WRITEDATA, &transfer) != CURLE_OK
-        || curl_multi_add_handle(multi.get(), easy.get()) != CURLM_OK) return {ProviderStatus::connection_error};
+        || curl_multi_add_handle(multi.get(), easy.get()) != CURLM_OK)
+        return {ProviderStatus::connection_error};
 
     int running = 0;
     auto status = CURLM_OK;
@@ -289,9 +295,9 @@ ProviderResult request(std::stop_token stop, std::mutex& mutex, std::string& pen
 
 std::optional<std::string> local_responses_endpoint(std::string_view base_url) {
     while (base_url.ends_with('/')) base_url.remove_suffix(1);
-    if (base_url.empty() || base_url.size() > 2048 || !std::all_of(base_url.begin(), base_url.end(), [](unsigned char c) {
-            return c > 32 && c < 127;
-        })) return std::nullopt;
+    if (base_url.empty() || base_url.size() > 2048
+        || !std::all_of(base_url.begin(), base_url.end(), [](unsigned char c) { return c > 32 && c < 127; }))
+        return std::nullopt;
     const std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> url(curl_url(), curl_url_cleanup);
     const std::string text(base_url);
     if (!url || curl_url_set(url.get(), CURLUPART_URL, text.c_str(), 0) != CURLUE_OK) return std::nullopt;
@@ -306,7 +312,8 @@ std::optional<std::string> local_responses_endpoint(std::string_view base_url) {
     const auto host = part(CURLUPART_HOST);
     // Credentials, queries and fragments in the base URL would leak into logs or change the path.
     if (!scheme || !host || part(CURLUPART_USER) || part(CURLUPART_PASSWORD) || part(CURLUPART_QUERY)
-        || part(CURLUPART_FRAGMENT)) return std::nullopt;
+        || part(CURLUPART_FRAGMENT))
+        return std::nullopt;
     if (*scheme != "https" && !(*scheme == "http" && loopback_host(*host))) return std::nullopt;
     return text + "/responses";
 }

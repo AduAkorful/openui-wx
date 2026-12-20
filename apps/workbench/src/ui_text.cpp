@@ -9,8 +9,8 @@ wxString display(std::string_view text) {
 }
 
 wxTextCtrl* readonly_text(wxWindow* parent, const wxString& name, long style) {
-    auto* control = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                   wxTE_MULTILINE | wxTE_READONLY | style);
+    auto* control =
+        new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | style);
     control->SetName(name);
     return control;
 }

@@ -18,8 +18,9 @@ public:
     explicit Reader(std::string_view text) : text_(text) {}
 
     void skip_separators() {
-        while (at_ < text_.size() && (text_[at_] == ' ' || text_[at_] == ',' || text_[at_] == '\t'
-                                      || text_[at_] == '\n' || text_[at_] == '\r')) {
+        while (at_ < text_.size()
+               && (text_[at_] == ' ' || text_[at_] == ',' || text_[at_] == '\t' || text_[at_] == '\n'
+                   || text_[at_] == '\r')) {
             ++at_;
         }
     }
@@ -152,14 +153,16 @@ public:
             return std::atan2(ux * vy - uy * vx, ux * vx + uy * vy);
         };
         const double start = angle(1, 0, (x1 - centre_x1) / rx, (y1 - centre_y1) / ry);
-        double turn = angle((x1 - centre_x1) / rx, (y1 - centre_y1) / ry, (-x1 - centre_x1) / rx, (-y1 - centre_y1) / ry);
+        double turn =
+            angle((x1 - centre_x1) / rx, (y1 - centre_y1) / ry, (-x1 - centre_x1) / rx, (-y1 - centre_y1) / ry);
         if (!sweep && turn > 0) turn -= 2 * std::numbers::pi;
         if (sweep && turn < 0) turn += 2 * std::numbers::pi;
         const int pieces = std::max(1, static_cast<int>(std::ceil(std::abs(turn) / (std::numbers::pi / 2) - 1e-9)));
         const double step = turn / pieces;
         const double reach = 4.0 / 3.0 * std::tan(step / 4);
         const auto place = [&](double x, double y) {
-            return PathPoint{centre_x + cos_phi * rx * x - sin_phi * ry * y, centre_y + sin_phi * rx * x + cos_phi * ry * y};
+            return PathPoint{centre_x + cos_phi * rx * x - sin_phi * ry * y,
+                             centre_y + sin_phi * rx * x + cos_phi * ry * y};
         };
         for (int piece = 0; piece < pieces; ++piece) {
             const double a = start + piece * step;
@@ -310,8 +313,7 @@ bool read_path(std::string_view data, Builder& path) {
             if (!started) return false;
             path.close();
             break;
-        default:
-            return false;
+        default: return false;
         }
         last_cubic = cubic_control;
         last_quadratic = quadratic_control;

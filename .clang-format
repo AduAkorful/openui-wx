@@ -1,10 +1,10 @@
-# Formatting for C++ sources. Apply it to new and changed code; untouched code is not reformatted.
+# Formatting for every C++ source. Run tools/format.py to apply it and tools/format.py --check to verify it.
 BasedOnStyle: LLVM
 Language: Cpp
 Standard: c++20
 ColumnLimit: 120
 IndentWidth: 4
-ContinuationIndentWidth: 8
+ContinuationIndentWidth: 4
 AccessModifierOffset: -4
 IndentCaseLabels: false
 NamespaceIndentation: None
@@ -12,14 +12,16 @@ FixNamespaceComments: true
 PointerAlignment: Left
 ReferenceAlignment: Left
 AlignAfterOpenBracket: Align
+AlignOperands: DontAlign
 AllowShortFunctionsOnASingleLine: All
 AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: true
 AllowShortLambdasOnASingleLine: All
 AllowShortEnumsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
 AlwaysBreakTemplateDeclarations: Yes
 BreakConstructorInitializers: BeforeColon
-ConstructorInitializerIndentWidth: 8
+ConstructorInitializerIndentWidth: 4
 PackConstructorInitializers: NextLine
 BreakBeforeBinaryOperators: NonAssignment
 InsertBraces: false

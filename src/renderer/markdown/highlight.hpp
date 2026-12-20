@@ -16,7 +16,7 @@ enum class CodeToken : unsigned char {
     string,
     number,
     keyword,
-    control,      // control-flow and module keywords, which vscDarkPlus colours apart
+    control, // control-flow and module keywords, which vscDarkPlus colours apart
     function,
     class_name,
     property,
@@ -30,14 +30,14 @@ enum class CodeToken : unsigned char {
     attr_name,
     attr_value,
     selector,
-    atrule,       // a CSS at-rule's prelude, and a YAML key
+    atrule, // a CSS at-rule's prelude, and a YAML key
     important,
     entity,
     regex,
     inserted,
     deleted,
-    symbol,       // a Rust lifetime
-    unit,         // a CSS length unit
+    symbol,             // a Rust lifetime
+    unit,               // a CSS length unit
     interpolation,      // an expression interpolated into a string
     interpolation_mark, // the `${` and `}` around one
     count

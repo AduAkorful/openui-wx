@@ -98,8 +98,8 @@ void WrapLabel::set_selectable(bool selectable) {
                 block(GetHandle(), match_id | match_data, id, 0, nullptr, nullptr, static_cast<wxWindow*>(this));
             }
         }
-        focus_handler_ = connect(GetHandle(), "focus", reinterpret_cast<void (*)()>(&WrapLabel::on_gtk_focus), this,
-                                 nullptr, 0);
+        focus_handler_ =
+            connect(GetHandle(), "focus", reinterpret_cast<void (*)()>(&WrapLabel::on_gtk_focus), this, nullptr, 0);
         const auto restore = reinterpret_cast<void (*)()>(&WrapLabel::on_gtk_pointer_or_blur);
         press_handler_ = connect(GetHandle(), "button-press-event", restore, this, nullptr, 0);
         blur_handler_ = connect(GetHandle(), "focus-out-event", restore, this, nullptr, 0);
@@ -354,8 +354,8 @@ MarkdownView::Slot MarkdownView::make_slot(const MarkdownBlock& block, std::size
     const bool item = block.kind == Kind::item;
     slot.row->AddSpacer(FromDIP(markdown_layout::indent(block) - (item ? markdown_layout::list_indent : 0)));
     if (item) {
-        slot.marker = new PlainText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                       wxALIGN_RIGHT | wxST_NO_AUTORESIZE);
+        slot.marker =
+            new PlainText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT | wxST_NO_AUTORESIZE);
         slot.marker->SetMinSize({FromDIP(markdown_layout::list_indent - markdown_layout::marker_gap), -1});
         slot.row->Add(slot.marker, 0, wxRIGHT, FromDIP(markdown_layout::marker_gap));
         if (slot.task) {
@@ -407,8 +407,8 @@ void MarkdownView::fill(Slot& slot, const MarkdownBlock& block, const std::strin
     using Kind = MarkdownBlock::Kind;
     const auto palette = calm_palette();
     auto font = GetParent()->GetFont();
-    const int delta = size_ == "small" || size_ == "small-heavy" ? -1
-                    : (size_ == "large" || size_ == "large-heavy" ? 2 : 0);
+    const int delta =
+        size_ == "small" || size_ == "small-heavy" ? -1 : (size_ == "large" || size_ == "large-heavy" ? 2 : 0);
     font.SetPointSize(std::max(1, font.GetPointSize() + delta));
     font.SetWeight(heavy_ ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
     InlineMarkupStyle style;

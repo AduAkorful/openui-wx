@@ -37,8 +37,8 @@ wxString trace_source_excerpt(std::string_view bytes);
 wxString trace_check_command(const wxString& path);
 wxString trace_comparison_side(wx::UpdateResult result, const Structure& structure,
                                const std::optional<StructureDetails>& details,
-                               const std::optional<StructureDetails>& other,
-                               std::optional<std::uint64_t> state, bool clock_set);
+                               const std::optional<StructureDetails>& other, std::optional<std::uint64_t> state,
+                               bool clock_set);
 void print_trace_difference(const SourceEvent& expected, const TraceDifference& replayed, bool includes_state);
 
 } // namespace openui::workbench

@@ -44,7 +44,8 @@ reading = Query("summarize", {station: $station == null ? "All" : $station}, {st
 summary = WxSensorSummary(reading.station, reading.count, reading.temperature)
 humidity = WxHumidityGauge("Mean relative humidity", reading.humidity)
 )oui";
-constexpr std::string_view comparison_declarations = R"oui(comparison = Table([Col("Station", ["North", "South"], "string"), Col("Mean humidity (%)", [reading.north, reading.south], "number")])
+constexpr std::string_view comparison_declarations =
+    R"oui(comparison = Table([Col("Station", ["North", "South"], "string"), Col("Mean humidity (%)", [reading.north, reading.south], "number")])
 chart = BarChart(["North", "South"], [Series("Mean humidity (%)", [reading.north, reading.south])], "grouped")
 )oui";
 
@@ -86,8 +87,9 @@ std::optional<Readings> parse_csv(std::string_view text) {
         const auto station = row.substr(0, first);
         const auto temperature = number(row.substr(first + 1, second - first - 1));
         const auto humidity = number(row.substr(second + 1));
-        if ((station != "North" && station != "South") || !temperature || !humidity
-            || *temperature < -100 || *temperature > 100 || *humidity < 0 || *humidity > 100) return std::nullopt;
+        if ((station != "North" && station != "South") || !temperature || !humidity || *temperature < -100
+            || *temperature > 100 || *humidity < 0 || *humidity > 100)
+            return std::nullopt;
         readings.push_back({station == "North", *temperature, *humidity});
     }
     if (readings.empty()) return std::nullopt;
@@ -111,10 +113,14 @@ struct Summary {
 std::optional<std::string> query(const Readings& readings, const ToolRequest& request) {
     if (request.kind != ToolKind::query || request.name != "summarize") return std::nullopt;
     std::string_view station;
-    if (request.arguments_json == R"({"station":"North"})") station = "North";
-    else if (request.arguments_json == R"({"station":"South"})") station = "South";
-    else if (request.arguments_json == R"({"station":"All"})") station = "All";
-    else return std::nullopt;
+    if (request.arguments_json == R"({"station":"North"})")
+        station = "North";
+    else if (request.arguments_json == R"({"station":"South"})")
+        station = "South";
+    else if (request.arguments_json == R"({"station":"All"})")
+        station = "All";
+    else
+        return std::nullopt;
 
     Summary selected, north, south;
     for (const auto& reading : readings) {
@@ -127,8 +133,10 @@ std::optional<std::string> query(const Readings& readings, const ToolRequest& re
          << ",\"temperature\":" << selected.mean(selected.temperature);
     const auto humidity = [&json](std::string_view name, const Summary& summary) {
         json << ",\"" << name << "\":";
-        if (summary.count) json << summary.mean(summary.humidity);
-        else json << "null";
+        if (summary.count)
+            json << summary.mean(summary.humidity);
+        else
+            json << "null";
     };
     humidity("humidity", selected);
     humidity("north", north);
@@ -163,18 +171,22 @@ private:
 
 NativeComponentRegistry sensor_components() {
     return {
-        {"WxSensorSummary", {{"station", NativePropertyType::string}, {"count", NativePropertyType::number},
-                              {"temperature", NativePropertyType::number}},
+        {"WxSensorSummary",
+         {{"station", NativePropertyType::string},
+          {"count", NativePropertyType::number},
+          {"temperature", NativePropertyType::number}},
          [](wxWindow* parent) -> wxWindow* { return new wxStaticText(parent, wxID_ANY, {}); },
          [](wxWindow& window, std::span<const NativeValue> values) {
              const auto station = wxString::FromUTF8(std::get<std::string>(values[0]));
              const auto count = std::get<double>(values[1]);
              const auto average = std::get<double>(values[2]);
-             dynamic_cast<wxStaticText&>(window).SetLabelText(station
+             dynamic_cast<wxStaticText&>(window).SetLabelText(
+                 station
                  + (count ? wxString::Format(" - %.0f readings - Mean temperature %.1f C", count, average)
                           : wxString(" - No readings")));
          }},
-        {"WxHumidityGauge", {{"label", NativePropertyType::string}, {"percent", NativePropertyType::number, false}},
+        {"WxHumidityGauge",
+         {{"label", NativePropertyType::string}, {"percent", NativePropertyType::number, false}},
          [](wxWindow* parent) -> wxWindow* { return new HumidityGauge(parent); },
          [](wxWindow& window, std::span<const NativeValue> values) {
              dynamic_cast<HumidityGauge&>(window).update(wxString::FromUTF8(std::get<std::string>(values[0])),
@@ -188,8 +200,7 @@ enum Menu { load_sample = wxID_HIGHEST + 1, summary_view, comparison_view };
 class InspectorFrame final : public wxFrame {
 public:
     InspectorFrame()
-        : wxFrame(nullptr, wxID_ANY, "OpenUI WX Data Inspector", wxDefaultPosition, {720, 620}),
-          timer_(this) {
+        : wxFrame(nullptr, wxID_ANY, "OpenUI WX Data Inspector", wxDefaultPosition, {720, 620}), timer_(this) {
         CreateStatusBar();
         auto* file = new wxMenu;
         file->Append(wxID_OPEN, "&Open sensor CSV...\tCtrl+O");
@@ -249,7 +260,8 @@ private:
         }
         const auto size = file.IsOpened() ? file.Length() : wxInvalidOffset;
         if (size <= 0 || size > static_cast<wxFileOffset>(max_csv_size)) {
-            wxMessageBox("Choose a readable sensor CSV of up to 64 KiB.", "Could not load CSV", wxOK | wxICON_ERROR, this);
+            wxMessageBox("Choose a readable sensor CSV of up to 64 KiB.", "Could not load CSV", wxOK | wxICON_ERROR,
+                         this);
             return;
         }
         std::string bytes(static_cast<std::size_t>(size), '\0');
@@ -267,7 +279,7 @@ private:
     static std::string view_source(bool comparison) {
         if (!comparison) return "root = Stack([heading, station, summary, humidity])\n";
         return "root = Stack([heading, station, summary, humidity, comparison, chart])\n"
-             + std::string(comparison_declarations);
+            + std::string(comparison_declarations);
     }
 
     void switch_view(bool compare) {
@@ -282,8 +294,9 @@ private:
 
     void render_dataset() {
         session_ = renderer_->begin_stream();
-        if (!session_ || renderer_->replace_document(session_, view_source(comparison_) + std::string(declarations))
-                            != UpdateResult::applied) {
+        if (!session_
+            || renderer_->replace_document(session_, view_source(comparison_) + std::string(declarations))
+                != UpdateResult::applied) {
             SetStatusText("Could not start the sensor preview");
             timer_.Stop();
             return;
@@ -295,11 +308,10 @@ private:
     void poll() {
         for (const auto& request : renderer_->poll_tools(session_)) {
             const auto result = query(readings_, request);
-            const auto update = renderer_->complete_tool(session_, request.id, result.has_value(),
-                                                          result.value_or(""));
+            const auto update = renderer_->complete_tool(session_, request.id, result.has_value(), result.value_or(""));
             SetStatusText(update == UpdateResult::applied && result
-                ? dataset_ + wxString::Format(" - %zu readings loaded", readings_.size())
-                : wxString("Sensor query rejected"));
+                              ? dataset_ + wxString::Format(" - %zu readings loaded", readings_.size())
+                              : wxString("Sensor query rejected"));
         }
     }
 
@@ -312,12 +324,15 @@ private:
         auto* standard = new RendererPanel(this);
         standard->Hide();
         const auto unregistered = standard->begin_stream();
-        if (!unregistered || standard->replace_document(unregistered, "root = WxHumidityGauge(\"test\", 50)")
-                                != UpdateResult::applied
+        if (!unregistered
+            || standard->replace_document(unregistered, "root = WxHumidityGauge(\"test\", 50)") != UpdateResult::applied
             || !std::any_of(standard->diagnostics().begin(), standard->diagnostics().end(),
-                [](const auto& problem) { return problem.code == "unknown-component"; })) return false;
+                            [](const auto& problem) { return problem.code == "unknown-component"; }))
+            return false;
 
-        NativeComponent failing{"WxFailingControl", {},
+        NativeComponent failing{
+            "WxFailingControl",
+            {},
             [](wxWindow* parent) -> wxWindow* {
                 auto* partial = new wxStaticText(parent, wxID_ANY, "Partial");
                 partial->SetName("unfinished-custom-control");
@@ -328,10 +343,11 @@ private:
         auto* isolated = new RendererPanel(this, {}, InspectionMode::disabled, {std::move(failing)});
         isolated->Hide();
         const auto session = isolated->begin_stream();
-        const bool passed = session && isolated->replace_document(session, "root = WxFailingControl()") == UpdateResult::applied
+        const bool passed = session
+            && isolated->replace_document(session, "root = WxFailingControl()") == UpdateResult::applied
             && !wxWindow::FindWindowByName("unfinished-custom-control", isolated)
             && std::any_of(isolated->diagnostics().begin(), isolated->diagnostics().end(),
-                [](const auto& problem) { return problem.code == "native-component-failed"; });
+                           [](const auto& problem) { return problem.code == "native-component-failed"; });
         isolated->Destroy();
         standard->Destroy();
         return passed;
@@ -346,33 +362,40 @@ private:
         auto* summary = named<wxStaticText>("summary");
         auto* gauge = named<HumidityGauge>("humidity");
         auto* choice = named<wxChoice>("station");
-        if (!expect(summary && gauge && choice && summary->GetLabelText().Contains("25.0")
-                && gauge->percentage() == 59 && choice->SetStringSelection("North"),
-                "The bundled all-station summary or station control is incorrect.")) return false;
+        if (!expect(summary && gauge && choice && summary->GetLabelText().Contains("25.0") && gauge->percentage() == 59
+                        && choice->SetStringSelection("North"),
+                    "The bundled all-station summary or station control is incorrect."))
+            return false;
         wxCommandEvent selected(wxEVT_CHOICE, choice->GetId());
         selected.SetEventObject(choice);
         choice->GetEventHandler()->ProcessEvent(selected);
         poll();
         if (!expect(named<wxStaticText>("summary") == summary && named<HumidityGauge>("humidity") == gauge
-                && summary->GetLabelText().Contains("22.0") && gauge->percentage() == 50,
-                "The North query failed to update the existing native controls.")) return false;
+                        && summary->GetLabelText().Contains("22.0") && gauge->percentage() == 50,
+                    "The North query failed to update the existing native controls."))
+            return false;
         if (!expect(renderer_->apply_edit(session_, R"(heading = InlineHeader("Updated sensor readings"))")
-                    == UpdateResult::applied && named<HumidityGauge>("humidity") == gauge
-                    && gauge->percentage() == 50 && renderer_->diagnostics().empty(),
-                    "An unrelated source edit changed the gauge or produced diagnostics.")) return false;
+                            == UpdateResult::applied
+                        && named<HumidityGauge>("humidity") == gauge && gauge->percentage() == 50
+                        && renderer_->diagnostics().empty(),
+                    "An unrelated source edit changed the gauge or produced diagnostics."))
+            return false;
 
         switch_view(true);
         const auto* table = named<wxDataViewListCtrl>("comparison");
         if (!expect(named<wxStaticText>("summary") == summary && named<HumidityGauge>("humidity") == gauge
-                && named<wxChoice>("station") == choice && choice->GetStringSelection() == "North"
-                && gauge->percentage() == 50 && table && table->GetItemCount() == 2
-                && table->GetTextValue(0, 1) == "50" && table->GetTextValue(1, 1) == "68",
-                "The comparison view changed the station or showed incorrect table values.")) return false;
-        if (!expect(choice->SetStringSelection("Choose station"), "The station chooser has no clear entry.")) return false;
+                        && named<wxChoice>("station") == choice && choice->GetStringSelection() == "North"
+                        && gauge->percentage() == 50 && table && table->GetItemCount() == 2
+                        && table->GetTextValue(0, 1) == "50" && table->GetTextValue(1, 1) == "68",
+                    "The comparison view changed the station or showed incorrect table values."))
+            return false;
+        if (!expect(choice->SetStringSelection("Choose station"), "The station chooser has no clear entry."))
+            return false;
         choice->GetEventHandler()->ProcessEvent(selected);
         poll();
         return expect(gauge->percentage() == 59 && summary->GetLabelText().Contains("25.0")
-                && renderer_->diagnostics().empty(), "Clearing the station did not restore the aggregate.");
+                          && renderer_->diagnostics().empty(),
+                      "Clearing the station did not restore the aggregate.");
     }
 
     RendererPanel* renderer_ = nullptr;

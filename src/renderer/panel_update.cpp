@@ -103,15 +103,14 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             changed = true;
         }
         changed |= widget.heading->Show(!heading.empty());
-        changed |= show_footer(widget, data.empty() || data.front().empty() ? wxString{} : data.front().front().text,
-                               hint);
+        changed |=
+            show_footer(widget, data.empty() || data.front().empty() ? wxString{} : data.front().front().text, hint);
         const auto spec = detail::FlexSpec::from(node.extent);
         if (auto* flex = dynamic_cast<detail::FlexBoxSizer*>(children)) changed |= flex->set_justify(spec.justify);
         changed |= static_cast<detail::FlexPanel*>(widget.window)->set_variant(spec.variant);
         // Upstream's cards all have a 1 pixel border, transparent but for sunk cards, inside
         // which sunk cards pad all sides by space-l and clear cards only the sides.
-        const int padding = spec.variant == 1 ? 1
-            : spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) + 1 : 0;
+        const int padding = spec.variant == 1 ? 1 : spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) + 1 : 0;
         const int sides = spec.variant == 1 || spec.variant == 2 ? wxALL : spec.variant == 3 ? wxLEFT | wxRIGHT : 0;
         if (auto* item = widget.window->GetSizer()->GetItem(widget.children)) {
             if (item->GetBorder() != padding || (item->GetFlag() & wxALL) != sides) {
@@ -147,7 +146,9 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             changed = lines->update({.primary = detail::copy(node.text),
                                      .secondary = detail::copy(node.hint),
                                      .style = style,
-                                     .secondary_tone = tone == "positive" ? 1 : tone == "negative" ? -1 : 0});
+                                     .secondary_tone = tone == "positive" ? 1
+                                         : tone == "negative"             ? -1
+                                                                          : 0});
             break;
         }
         if (auto* tags = dynamic_cast<detail::TagStrip*>(widget.window)) {
@@ -168,7 +169,8 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             break;
         }
         if (node.flags & detail::markdown_label) {
-            changed = static_cast<detail::MarkdownView*>(widget.window)->update(detail::copy(node.text), {}, hint, node.bold);
+            changed =
+                static_cast<detail::MarkdownView*>(widget.window)->update(detail::copy(node.text), {}, hint, node.bold);
             break;
         }
         auto* label = static_cast<wxStaticText*>(widget.window);
@@ -215,7 +217,9 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
                 const bool destructive = (node.aux & 4) != 0;
                 // The icon takes the colour the button's text would have.
                 const auto colour = variant == 0 ? palette.on_accent
-                    : destructive ? palette.tone("danger").ink : variant == 2 ? palette.accent_ink : palette.ink;
+                    : destructive                ? palette.tone("danger").ink
+                    : variant == 2               ? palette.accent_ink
+                                                 : palette.ink;
                 static constexpr int pixels[] = {18, 16, 14, 22};
                 const int size = pixels[(node.aux >> 3) & 3];
                 // As upstream, a name no icon answers to shows its category's icon instead.
@@ -311,8 +315,8 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         }
         auto* tile = static_cast<detail::ToggleTile*>(widget.window);
         changed = tile->update(spec, images_);
-        widget.media_error = tile->unavailable()
-            ? (spec.art == "icon" ? "icon-unavailable" : "image-unavailable") : nullptr;
+        widget.media_error =
+            tile->unavailable() ? (spec.art == "icon" ? "icon-unavailable" : "image-unavailable") : nullptr;
         break;
     }
     case NodeKind::table:
@@ -320,8 +324,8 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         if (changed) widget.data = std::move(data);
         break;
     case NodeKind::chart:
-        changed = static_cast<detail::Chart*>(widget.window)->update(std::move(data), text, hint, node.aux,
-                                                                     node.flags, node.extent);
+        changed = static_cast<detail::Chart*>(widget.window)
+                      ->update(std::move(data), text, hint, node.aux, node.flags, node.extent);
         break;
     case NodeKind::slider: {
         auto* slider = static_cast<detail::MarkedSlider*>(widget.window);
@@ -357,24 +361,24 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         }
         break;
     case NodeKind::card_block:
-        changed = static_cast<detail::CardBlockControl*>(widget.window)->update(
-            (node.flags & detail::carousel_paged) != 0 ? detail::CardBlockKind::carousel
-                                                        : detail::card_block_kind(detail::copy(node.component)),
-            (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux);
+        changed =
+            static_cast<detail::CardBlockControl*>(widget.window)
+                ->update((node.flags & detail::carousel_paged) != 0
+                             ? detail::CardBlockKind::carousel
+                             : detail::card_block_kind(detail::copy(node.component)),
+                         (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux);
         break;
     case NodeKind::table_grid: {
         changed = static_cast<detail::TableGrid*>(widget.window)->set_columns(node.aux);
         break;
     }
-    case NodeKind::date_range:
-        changed = static_cast<detail::DateRangeControl*>(widget.window)->update(text);
-        break;
+    case NodeKind::date_range: changed = static_cast<detail::DateRangeControl*>(widget.window)->update(text); break;
     case NodeKind::editable_table:
         changed = static_cast<detail::EditableTableControl*>(widget.window)->update(data, !replay_);
         break;
     case NodeKind::modal:
-        changed = static_cast<detail::ModalControl*>(widget.window)->update(
-            text, node.aux, (node.flags & detail::modal_open) != 0);
+        changed = static_cast<detail::ModalControl*>(widget.window)
+                      ->update(text, node.aux, (node.flags & detail::modal_open) != 0);
         break;
     case NodeKind::card_item: {
         detail::CardItemSpec spec;
@@ -449,16 +453,17 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         } else {
             using detail::PictureLook;
             spec.look = component == "ImageTextLarge" ? PictureLook::banner
-                      : component == "ImageBlock"     ? PictureLook::block
-                      : component == "Image"          ? PictureLook::image : PictureLook::none;
+                : component == "ImageBlock"           ? PictureLook::block
+                : component == "Image"                ? PictureLook::image
+                                                      : PictureLook::none;
             spec.loading = spec.look != PictureLook::none && still_arriving(spec.source);
             spec.text = detail::text_block_style(TypeSize::sm, true);
         }
         auto* media = static_cast<detail::MediaControl*>(widget.window);
         changed = media->update(spec, images_);
         // A source still being streamed is not yet missing.
-        widget.media_error = media->unavailable() && !spec.loading
-            ? (spec.icon ? "icon-unavailable" : "image-unavailable") : nullptr;
+        widget.media_error =
+            media->unavailable() && !spec.loading ? (spec.icon ? "icon-unavailable" : "image-unavailable") : nullptr;
         break;
     }
     case NodeKind::gallery: {
@@ -474,9 +479,7 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         changed = static_cast<detail::CodeView*>(widget.window)->update(text, hint);
         break;
     }
-    case NodeKind::native:
-        changed = update_native(widget);
-        break;
+    case NodeKind::native: changed = update_native(widget); break;
     case NodeKind::separator: {
 #if defined(__linux__) && defined(__WXGTK3__)
         // A decorative separator is upstream's role none; ATK's nearest is a redundant object.
@@ -486,8 +489,7 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         break;
     }
     case NodeKind::notebook:
-    case NodeKind::page:
-        break;
+    case NodeKind::page: break;
     }
     return changed;
 }
