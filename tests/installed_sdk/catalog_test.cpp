@@ -3032,18 +3032,22 @@ price = Slider("price", "discrete", 0, 500, 10, [260, 80], "Nightly price")
         discrete->Refresh();
         discrete->Update();
         wxTheApp->Yield(true);
-        // Along the track before the lower thumb, the dots break up the track's even colour.
-        const int start = discrete->FromDIP(10);
-        const int span = discrete->GetClientSize().x * 14 / 100 - start;
-        const auto row = discrete->ClientToScreen(wxPoint(start, discrete->GetClientSize().y / 2));
-        int darkest = 3 * 255, lightest = 0;
+        // Along the track before the lower thumb, the dots break up the track's even colour. The
+        // paint can reach the screen a moment after it is asked for, so the row is read until then.
+        const auto dotted = [&] {
 #if defined(__WXGTK3__)
-        for (const int sum : screen_row(row, span)) {
-            darkest = std::min(darkest, sum);
-            lightest = std::max(lightest, sum);
-        }
+            const int start = discrete->FromDIP(10);
+            const int span = discrete->GetClientSize().x * 14 / 100 - start;
+            const auto sums =
+                screen_row(discrete->ClientToScreen(wxPoint(start, discrete->GetClientSize().y / 2)), span);
+            if (sums.empty()) return false;
+            const auto [darkest, lightest] = std::minmax_element(sums.begin(), sums.end());
+            return *lightest - *darkest > 60;
+#else
+            return true;
 #endif
-        return require(lightest - darkest > 60, "a discrete range slider does not dot its steps in the track");
+        };
+        return require(wait_for(dotted), "a discrete range slider does not dot its steps in the track");
     }
 
     // Upstream's ARIA, as GTK reports it to screen readers: headings, alerts, separators, form
@@ -3487,8 +3491,11 @@ wrapped = Stack([)OPENUI";
             const auto shade = below(card, panel_->FromDIP(2));
             return shade >= 0 && shade < below(*sunk, panel_->FromDIP(10));
         };
-        if (!require(shaded(*sunk), "the sunk card's shadow did not fall past its bounds")) return false;
-        if (!require(shaded(*inner), "a card's shadow stopped at its edge inside an accordion section")) return false;
+        if (!require(wait_for([&] { return shaded(*sunk); }), "the sunk card's shadow did not fall past its bounds"))
+            return false;
+        if (!require(wait_for([&] { return shaded(*inner); }),
+                     "a card's shadow stopped at its edge inside an accordion section"))
+            return false;
         auto* wrapped = window("wrapped");
         auto* sizer =
             wrapped ? wxDynamicCast(wrapped->GetSizer()->GetItem(std::size_t{1})->GetSizer(), wxWrapSizer) : nullptr;
