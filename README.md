@@ -25,7 +25,11 @@ Colours come from the desktop theme, so the same page follows light and dark the
 
 The page is [tools/screenshots/report.oui](tools/screenshots/report.oui), streamed 24 bytes at a time into a `RendererPanel`.
 
-## Quick start
+## Install
+
+Each [release](https://github.com/AduAkorful/openui-wx/releases) carries a Linux SDK archive, with the C++ SDK, the offline Workbench and example hosts, and wxPython wheels for Ubuntu 26.04, Debian 13 and Ubuntu 24.04, each with its SHA-256 checksum. To try the Workbench, unpack the archive and run `bin/openuiwx_workbench`; see [Linux SDK archive](docs/packaging/linux-sdk.md) and [OpenUI WX for wxPython](docs/packaging/python-wheel.md).
+
+## Build from source
 
 ```sh
 sudo apt install build-essential cmake pkgconf libwxgtk3.2-dev libcurl4-openssl-dev libjson-c-dev
