@@ -1184,6 +1184,18 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
             });
             return row;
         };
+        // A tooltip already up names the row it showed until the pointer's motion arrives, so a
+        // known row is waited for rather than read at once.
+        const auto points_at = [&](wxPoint at, const wxString& row) {
+            plot->Refresh();
+            plot->Update();
+            simulator_.MouseMove(plot->ClientToScreen(at));
+            return wait_for([&] {
+                auto* tip =
+                    find_child(*panel_, [](wxWindow& window) { return window.GetName() == "openui-chart-tooltip"; });
+                return tip && tip->IsShown() && tip->GetLabel().BeforeFirst(',') == row;
+            });
+        };
         // Near the foot of the plot, above the value axis.
         const wxPoint low{plot->GetClientSize().x / 3, plot->GetClientSize().y - plot->FromDIP(60)};
         const auto before = row_under_pointer(low);
@@ -1210,8 +1222,7 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
             wheel.SetEventObject(plot);
             plot->GetEventHandler()->ProcessEvent(wheel);
         }
-        if (!require(row_under_pointer(low + wxPoint(1, 0)) == "Region 39",
-                     "the wheel did not scroll to the last row")) {
+        if (!require(points_at(low + wxPoint(1, 0), "Region 39"), "the wheel did not scroll to the last row")) {
             return false;
         }
         if (!require(wait_for([&] { return scroll_up->IsShown() && !scroll_down->IsShown(); }),
@@ -1222,16 +1233,16 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
         command(*scroll_up, wxEVT_BUTTON);
         command(*scroll_up, wxEVT_BUTTON);
         // A point of its own, so the pointer moves there and on to the next check's point.
-        if (!require(row_under_pointer(low + wxPoint(2, 0)) == "Region 38"
-                         && wait_for([&] { return scroll_down->IsShown(); }),
+        if (!require(points_at(low + wxPoint(2, 0), "Region 38") && wait_for([&] { return scroll_down->IsShown(); }),
                      "Scroll up did not move the rows back a row"))
             return false;
         // The keyboard's row is read once its key arrives.
-        if (!require(focus_for_keys(*plot) && simulator_.Char(WXK_HOME) && wait_for([&] {
-                         return plot->GetLabel().StartsWith("Horizontal bar chart, Region 0, ");
-                     }) && row_under_pointer(low) == before,
-                     "Home did not scroll back to the first row"))
+        if (!require(focus_for_keys(*plot), "the horizontal chart did not take focus")) return false;
+        if (!require(simulator_.Char(WXK_HOME)
+                         && wait_for([&] { return plot->GetLabel().StartsWith("Horizontal bar chart, Region 0, "); }),
+                     "Home did not move the chart's keyboard row to the first"))
             return false;
+        if (!require(points_at(low, before), "Home did not scroll back to the first row")) return false;
         const auto cleared = panel_->begin_stream();
         return require(cleared && panel_->append_chunk(cleared, "root = Stack([])\n") == UpdateResult::applied
                            && panel_->finish_stream(cleared) == UpdateResult::applied,
