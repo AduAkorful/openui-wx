@@ -105,10 +105,10 @@ renderer_->set_action_handler([this](const openui::wx::ActionEvent& event) {
         send_follow_up(event.message, event.form_json);
         break;
     case ActionKind::open_url:
-        // Only delivered when "open_url" is in allowed_actions. The URL is
-        // http or https, has a host and carries no credentials. Ask the user
-        // before opening it.
-        confirm_and_open(event.message);
+        // From @OpenUrl or a clicked Markdown link, and only delivered when
+        // "open_url" is in allowed_actions. event.url is http or https, has
+        // a host and carries no credentials. Ask the user before opening it.
+        confirm_and_open(event.url);
         break;
     case ActionKind::custom:
         // A library-defined action listed in allowed_actions.

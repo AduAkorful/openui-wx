@@ -65,7 +65,7 @@ All three providers use the streaming Responses API. The request sends the syste
 
 **Local** works with any OpenAI-compatible server that implements streaming `/v1/responses`, such as Ollama 0.13.3 or newer. Plain `http` is accepted only for `localhost`, `127.0.0.0/8` and `[::1]`; other hosts need `https`. No `Authorization` header is sent unless `OPENUIWX_LOCAL_API_KEY` is set. The system prompt is about 9,000 tokens, so give local models a context window of at least 16,384 tokens.
 
-API keys are read from the environment only, are never written to disk, and must be plain tokens. Generated UI in the Workbench has no host tools and no registered images, and its actions stay local.
+API keys are read from the environment only, are never written to disk, and must be plain tokens. Generated UI in the Workbench has no host tools and no registered images, and its actions stay local, except that an `@OpenUrl` action or a clicked Markdown link shows the address and asks before opening it in your browser.
 
 ## Recording and replaying sessions
 

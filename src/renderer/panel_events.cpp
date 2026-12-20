@@ -119,6 +119,23 @@ void RendererPanel::Impl::click(std::string key) {
     dispatch_events();
 }
 
+void RendererPanel::Impl::follow_link(std::string key, const std::string& url) {
+    const auto found = widgets_.find(key);
+    if (!active_ || found == widgets_.end()) {
+        return;
+    }
+    {
+        const ApplyGuard guard(applying_);
+        sync_clock();
+        if (!detail::ouwx_runtime_follow_link(runtime_.get(), found->second.index, detail::view(url))) {
+            runtime_failure();
+            return;
+        }
+        refresh();
+    }
+    dispatch_events();
+}
+
 // A blocked submission reports its invalid fields in document order. Moving
 // focus to the first visible one lets keyboard users correct it directly, and
 // the scrolled viewport brings the focused child into view.
@@ -154,7 +171,8 @@ void RendererPanel::Impl::dispatch_events() {
         events.push_back({kind, session, revision,
                           detail::copy(event.component), detail::copy(event.statement), detail::copy(event.message),
                           detail::copy(event.context_json), detail::copy(event.form_json),
-                          detail::copy(event.form_name), std::move(action), detail::copy(event.params_json)});
+                          detail::copy(event.form_name), std::move(action), detail::copy(event.params_json),
+                          detail::copy(event.url)});
     }
 
     const wxWeakRef<RendererPanel> panel(&panel_);

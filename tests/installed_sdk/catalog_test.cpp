@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,6 +39,9 @@
 namespace {
 
 using openui::wx::ActionEvent;
+using openui::wx::ActionKind;
+using openui::wx::Diagnostic;
+using openui::wx::RendererOptions;
 using openui::wx::RendererPanel;
 using openui::wx::SessionId;
 using openui::wx::UpdateResult;
@@ -269,7 +273,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_media()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_table_grid()
@@ -567,8 +571,8 @@ md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n- List\n> Quote\n[D
                      && md->GetStyle(code, code_style) && code_style.GetFontFamily() == wxFONTFAMILY_TELETYPE
                      && md->GetStyle(0, heading_style) && md->GetStyle(link, body_style)
                      && heading_style.GetFontSize() > body_style.GetFontSize()
-                     && md->GetStyle(link, link_style) && link_style.GetURL().empty()
-                     && initial.Contains("Docs (https://example.invalid)")
+                     && md->GetStyle(link, link_style) && link_style.GetURL() == "https://example.invalid"
+                     && link_style.GetFontUnderlined() && !initial.Contains("(https://example.invalid)")
                      && initial.Contains("<script>literal</script>") && initial.Contains("![Alt](file:///secret)")
                      && initial.EndsWith("*unfinished"), "native Markdown styles, inert markup or partial text are incorrect")) return false;
         field->SetValue("Edited name");
@@ -591,6 +595,48 @@ md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n- List\n> Quote\n[D
         long from = 0, to = 0;
         md->GetSelection(&from, &to);
         return require(from == 0 && to == 4, "Markdown edit lost its text selection");
+    }
+
+    // A link click asks the host to open the address, only on a panel that allows open_url,
+    // and the default panel reports it as unsupported instead.
+    bool verify_markdown_links() {
+        constexpr auto source = R"OPENUI(root = Stack([notes])
+notes = MarkDownRenderer("See [the guide](https://example.invalid/guide).")
+)OPENUI";
+        const auto click_link = [](wxRichTextCtrl& md) {
+            const auto start = md.GetValue().Find("the guide");
+            wxMouseEvent mouse(wxEVT_LEFT_UP);
+            wxTextUrlEvent event(md.GetId(), mouse, start, start + 9);
+            event.SetEventObject(&md);
+            md.GetEventHandler()->ProcessEvent(event);
+        };
+        const auto blocked_session = panel_->begin_stream();
+        if (!require(blocked_session && panel_->replace_document(blocked_session, source) == UpdateResult::applied,
+                     "Markdown link fixture failed")) return false;
+        auto* blocked = named<wxRichTextCtrl>(*panel_, "notes");
+        const auto before = actions_;
+        if (!require(blocked != nullptr, "Markdown link control is missing")) return false;
+        click_link(*blocked);
+        const auto diagnostics = panel_->diagnostics();
+        if (!require(actions_ == before && std::ranges::any_of(diagnostics, [](const Diagnostic& diagnostic) {
+                         return diagnostic.code == "unsupported-action" && diagnostic.statement == "notes";
+                     }), "a link opened without the host allowing open_url")) return false;
+
+        RendererOptions options;
+        options.allowed_actions = {"open_url"};
+        auto* panel = new RendererPanel(this, options);
+        panel->Hide();
+        std::optional<ActionEvent> opened;
+        panel->set_action_handler([&opened](const ActionEvent& action) { opened = action; });
+        const auto session = panel->begin_stream();
+        auto* md = session && panel->replace_document(session, source) == UpdateResult::applied
+            ? named<wxRichTextCtrl>(*panel, "notes") : nullptr;
+        if (md) click_link(*md);
+        const bool passed = opened && opened->kind == ActionKind::open_url && opened->statement == "notes"
+            && opened->parameters_json == R"({"url":"https://example.invalid/guide"})"
+            && opened->url == "https://example.invalid/guide" && opened->message.empty();
+        panel->Destroy();
+        return require(passed, "an allowed link did not reach the host as open_url");
     }
 
     bool verify_media() {

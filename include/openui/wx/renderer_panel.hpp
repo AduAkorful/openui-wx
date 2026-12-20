@@ -54,6 +54,7 @@ struct ActionEvent {
     std::string form_name; // Empty for a page-level action.
     std::string action;
     std::string parameters_json;
+    std::string url; // The address of an open_url action, or empty.
 };
 
 enum class ToolKind { query, mutation };

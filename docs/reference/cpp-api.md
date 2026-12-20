@@ -106,10 +106,11 @@ The numeric codes are stable and used in Workbench trace files and the Python bi
 | `ActionKind kind` | `continue_conversation` (from `@ToAssistant`), `open_url` or `custom` |
 | `SessionId session`, `std::uint64_t revision` | Where and when the action was raised |
 | `std::string component`, `statement` | The originating widget key and statement ID |
-| `std::string message` | The message for `continue_conversation`, or the URL for `open_url` |
+| `std::string message` | The message for `continue_conversation`, and empty for other actions, as upstream |
 | `std::string context_json` | Context supplied by the action, or empty |
 | `std::string form_json`, `form_name` | The form's state as JSON, and its name (empty for a page-level action) |
-| `std::string action`, `parameters_json` | The action name and its parameters for custom actions |
+| `std::string action`, `parameters_json` | The action name and its parameters as JSON |
+| `std::string url` | The address for `open_url`, from an `@OpenUrl` action or a clicked Markdown link, and empty otherwise |
 
 ### Tools
 

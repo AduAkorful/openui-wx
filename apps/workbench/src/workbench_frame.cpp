@@ -42,15 +42,27 @@ Workbench::Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
     preview_layout->Add(new wxStaticText(preview, wxID_ANY, "Native preview"), 0, wxALL, FromDIP(8));
     openui::wx::RendererOptions options;
     options.source_byte_limit = source_byte_limit;
+    // Links and @OpenUrl reach the handler below, which asks before opening anything.
+    options.allowed_actions = {"open_url"};
     renderer_ = new RendererPanel(preview, options, openui::wx::InspectionMode::enabled);
     renderer_->SetName("native-preview");
     preview_layout->Add(renderer_, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
     preview->SetSizer(preview_layout);
     renderer_->set_action_handler([this](const openui::wx::ActionEvent& event) {
-        // Preview actions stay in this host and do not send provider requests.
-        if (current_mode_ != Mode::trace) {
-            SetStatusText(mode_->GetLabel() + display(" · Preview action · ") + display(event.message));
+        if (current_mode_ == Mode::trace) return;
+        if (event.kind == openui::wx::ActionKind::open_url) {
+            // The address comes from model output, so the user sees it and decides.
+            const auto url = display(event.url);
+            wxMessageDialog ask(this, url, display("Open this address in your browser?"),
+                                wxOK | wxCANCEL | wxICON_QUESTION);
+            ask.SetOKCancelLabels(display("Open in browser"), display("Cancel"));
+            const bool open = ask.ShowModal() == wxID_OK;
+            SetStatusText(mode_->GetLabel() + display(open ? " · Opened " : " · Did not open ") + url);
+            if (open) wxLaunchDefaultBrowser(url);
+            return;
         }
+        // Preview actions stay in this host and do not send provider requests.
+        SetStatusText(mode_->GetLabel() + display(" · Preview action · ") + display(event.message));
     });
 
     renderer_->set_text_edit_handler([this](std::string_view key, std::string_view value) {

@@ -8,7 +8,7 @@ use openui_lang::parse::parse;
 use openui_lang::rules::{self, Rule};
 use openui_lang::runtime::{Effect, Event, Runtime};
 use openui_lang::value::{Plan, Step};
-use openui_lang::{Element, Library, Stream, Value};
+use openui_lang::{Element, Library, Map, Stream, Value};
 
 mod catalog;
 mod native;
@@ -102,6 +102,7 @@ pub struct EventView {
     context_json: Text,
     form_json: Text,
     form_name: Text,
+    url: Text,
 }
 
 #[derive(Default)]
@@ -178,6 +179,8 @@ struct HostEvent {
     context_json: String,
     form_json: String,
     form_name: String,
+    /// The address of an `open_url` action, so hosts need not parse the parameters.
+    url: String,
 }
 
 pub struct Session {
@@ -385,13 +388,7 @@ impl Session {
                 Step::ToAssistant { .. } | Step::Set { .. } | Step::Reset { .. } => false,
                 Step::Custom { name, .. } => !self.allowed_actions.contains(name),
                 Step::OpenUrl { url } => {
-                    !self.allowed_actions.contains("open_url")
-                        || !url::Url::parse(url).is_ok_and(|url| {
-                            matches!(url.scheme(), "http" | "https")
-                                && url.has_host()
-                                && url.username().is_empty()
-                                && url.password().is_none()
-                        })
+                    !self.allowed_actions.contains("open_url") || !web_url(url)
                 }
             })
         });
@@ -459,6 +456,41 @@ impl Session {
         self.project(events)
     }
 
+    /// Follows a link in the Markdown at node `index`. The link must appear in that node's
+    /// source, be a web address without credentials, and the host must allow `open_url`;
+    /// otherwise the request is reported as `unsupported-action`. A link carries no form data.
+    fn follow_link(&mut self, index: usize, url: &str) -> Result<(), ()> {
+        let node = self.snapshot.nodes.get(index).ok_or(())?;
+        if node.kind != MARKDOWN {
+            return Err(());
+        }
+        let origin = Origin {
+            component: node.key.clone(),
+            statement: node.statement.clone(),
+        };
+        let linked = node.text.contains(&format!("]({url})"));
+        self.refresh(Vec::new())?;
+        if !linked || !self.allowed_actions.contains("open_url") || !web_url(url) {
+            self.snapshot
+                .diagnostics
+                .push(("unsupported-action", origin.statement));
+            return Ok(());
+        }
+        let mut params = Map::new();
+        params.insert("url".into(), Value::Str(url.to_owned()));
+        self.events.push(HostEvent {
+            origin,
+            action: "open_url".into(),
+            params_json: Value::Map(params).to_json().to_string(),
+            message: String::new(),
+            context_json: String::new(),
+            form_json: "{}".into(),
+            form_name: String::new(),
+            url: url.to_owned(),
+        });
+        Ok(())
+    }
+
     fn refresh(&mut self, effects: Vec<Effect>) -> Result<(), ()> {
         let events = self
             .tools
@@ -494,6 +526,10 @@ impl Session {
                     .get("context")
                     .map(|v| v.to_json().to_string())
                     .unwrap_or_default();
+                let url = match event.params.get("url") {
+                    Some(Value::Str(url)) if event.kind == "open_url" => url.clone(),
+                    _ => String::new(),
+                };
                 self.events.push(HostEvent {
                     origin,
                     action: event.kind,
@@ -502,12 +538,24 @@ impl Session {
                     context_json,
                     form_json: event.form_state.to_json().to_string(),
                     form_name: event.form_name.unwrap_or_default(),
+                    url,
                 });
             }
         }
         self.snapshot = snapshot;
         Ok(())
     }
+}
+
+/// Whether `url` is an http or https address with a host and no credentials, the only links
+/// the host is asked to open.
+fn web_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.has_host()
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
 }
 
 fn prop<'a>(element: &'a Element, key: &str) -> &'a str {
@@ -1151,6 +1199,28 @@ pub unsafe extern "C" fn ouwx_runtime_click(session: *mut Session, index: usize)
     })
 }
 
+/// Asks to open `url`, a link in the Markdown at node `index`. On success the link becomes an
+/// `open_url` event, or an `unsupported-action` diagnostic when it is not allowed.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// `url` must be empty or describe `size` bytes that stay readable for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_follow_link(
+    session: *mut Session,
+    index: usize,
+    url: Text,
+) -> bool {
+    guarded(|| {
+        let session = unsafe { session.as_mut() }.ok_or(())?;
+        session.follow_link(index, unsafe { url.read() }?)?;
+        Ok(true)
+    })
+}
+
 #[repr(C)]
 #[derive(Default)]
 pub struct Counts {
@@ -1301,6 +1371,7 @@ pub unsafe extern "C" fn ouwx_runtime_event(session: *const Session, index: usiz
             context_json: Text::from(&value.context_json),
             form_json: Text::from(&value.form_json),
             form_name: Text::from(&value.form_name),
+            url: Text::from(&value.url),
         })
     })
 }
@@ -1784,6 +1855,59 @@ mod tests {
                 .iter()
                 .any(|(code, _)| *code == "unsupported-action")
         );
+    }
+
+    #[test]
+    fn markdown_links_open_only_listed_web_addresses_when_allowed() {
+        let mut session = Session::new().unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([notes])\n",
+                    "notes = MarkDownRenderer(\"Read [the guide](https://example.com/guide) or [this](file:///etc/passwd).\")\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let notes = session
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.kind == MARKDOWN)
+            .unwrap();
+        let rejected = |session: &Session| {
+            session.events.is_empty()
+                && session
+                    .snapshot
+                    .diagnostics
+                    .iter()
+                    .any(|(code, statement)| *code == "unsupported-action" && statement == "notes")
+        };
+        session
+            .follow_link(notes, "https://example.com/guide")
+            .unwrap();
+        assert!(rejected(&session), "open_url is not allowed yet");
+
+        session.allowed_actions.insert("open_url".into());
+        session
+            .follow_link(notes, "https://example.com/guide")
+            .unwrap();
+        assert_eq!(session.events.len(), 1);
+        assert_eq!(session.events[0].action, "open_url");
+        assert_eq!(
+            session.events[0].params_json,
+            r#"{"url":"https://example.com/guide"}"#
+        );
+        assert_eq!(session.events[0].origin.statement, "notes");
+        assert_eq!(session.events[0].url, "https://example.com/guide");
+
+        session.follow_link(notes, "file:///etc/passwd").unwrap();
+        assert!(rejected(&session), "only web addresses open");
+        session
+            .follow_link(notes, "https://attacker.example")
+            .unwrap();
+        assert!(rejected(&session), "only links in the source open");
+        assert!(session.follow_link(0, "https://example.com/guide").is_err());
     }
 
     #[test]

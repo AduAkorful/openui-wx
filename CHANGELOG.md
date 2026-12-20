@@ -16,11 +16,16 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - DatePicker range mode: start and end pickers that submit upstream's `{from, to}` value with YYYY-MM-DD dates, the earlier date first.
 - A blocked form submission moves keyboard focus to the first visible invalid field.
 - Table cells can hold components. A column built with `@Each`, such as an action column of Buttons or a status column of Tags, renders as a grid of native controls with a header band and row rules. A grid holds at most 256 cells.
+- Markdown links to http and https addresses are clickable. A click is delivered as an `open_url` action when the host allows it; other schemes stay inert text.
+- `ActionEvent::url` carries the address of an `open_url` action. `message` stays empty for it, as upstream.
+- The Workbench confirms before opening an address in the browser.
 
 ### Changed
 
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
 - TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
+- MarkDownRenderer has inner padding.
+- The C++ API reference and embedding guide said an `open_url` action's address was in `message`; it is in the new `url` field.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
 
 ## 0.1.0 - 2026-12-19

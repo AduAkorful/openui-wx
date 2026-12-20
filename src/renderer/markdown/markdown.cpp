@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string>
 
 namespace openui::wx::detail {
 namespace {
@@ -10,6 +11,14 @@ constexpr std::size_t inline_limit = 1024;
 constexpr std::size_t format_limit = 512;
 
 bool space(char c) { return c == ' ' || c == '\t'; }
+
+bool web_link(std::string_view url) {
+    const auto scheme = url.substr(0, std::min<std::size_t>(url.size(), 8));
+    std::string lower(scheme);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower.starts_with("http://") || lower.starts_with("https://");
+}
 bool punctuation(char c) {
     return c >= 33 && c <= 126 && std::ispunct(static_cast<unsigned char>(c)) != 0;
 }
@@ -19,7 +28,7 @@ void append(MarkdownLine& line, std::string_view text, unsigned format = md_plai
     if (!line.spans.empty() && line.spans.back().format == format) {
         line.spans.back().text.append(text);
     } else {
-        line.spans.push_back({std::string(text), format});
+        line.spans.push_back({std::string(text), format, {}});
     }
 }
 
@@ -49,12 +58,18 @@ void inline_text(MarkdownLine& line, std::string_view text, std::size_t& formats
             const auto middle = rest.find("](");
             const auto end = middle == std::string_view::npos ? middle : rest.find(')', middle + 2);
             if (middle != std::string_view::npos && end != std::string_view::npos && middle > 1) {
-                // Links are inert text. Preserve the address visibly without
-                // creating a URL attribute, fetching content or launching a handler.
-                append(line, rest.substr(1, middle - 1));
-                append(line, " (");
-                append(line, rest.substr(middle + 2, end - middle - 2));
-                append(line, ")");
+                const auto label = rest.substr(1, middle - 1);
+                const auto destination = rest.substr(middle + 2, end - middle - 2);
+                if (web_link(destination)) {
+                    // The host decides whether to open it; the renderer only reports the click.
+                    line.spans.push_back({std::string(label), md_link, std::string(destination)});
+                } else {
+                    // Other schemes stay inert, with the address visible.
+                    append(line, label);
+                    append(line, " (");
+                    append(line, destination);
+                    append(line, ")");
+                }
                 ++formats;
                 i += end + 1;
                 continue;

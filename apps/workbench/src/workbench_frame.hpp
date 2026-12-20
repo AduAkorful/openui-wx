@@ -27,6 +27,7 @@
 #include <wx/filedlg.h>
 #include <wx/listbox.h>
 #include <wx/msgdlg.h>
+#include <wx/utils.h>
 #include <wx/frame.h>
 #include <wx/notebook.h>
 #include <wx/sizer.h>

@@ -120,6 +120,7 @@ struct EventView {
     Text context_json;
     Text form_json;
     Text form_name;
+    Text url;
 };
 
 struct ToolView {
@@ -140,6 +141,7 @@ std::uint32_t ouwx_runtime_edit(Session* session, Text patch, std::size_t byte_l
 bool ouwx_runtime_input(Session* session, std::size_t index, Text value);
 bool ouwx_runtime_select(Session* session, std::size_t index, std::size_t selection);
 bool ouwx_runtime_click(Session* session, std::size_t index);
+bool ouwx_runtime_follow_link(Session* session, std::size_t index, Text url);
 Counts ouwx_runtime_counts(const Session* session);
 NodeView ouwx_runtime_node(const Session* session, std::size_t index);
 Text ouwx_runtime_state(Session* session);

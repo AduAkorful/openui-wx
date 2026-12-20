@@ -299,9 +299,14 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     case NodeKind::gallery:
         widget.window = new detail::GalleryControl(parent);
         break;
-    case NodeKind::markdown:
-        widget.window = new detail::MarkdownControl(parent);
+    case NodeKind::markdown: {
+        auto* markdown = new detail::MarkdownControl(parent);
+        markdown->set_on_link([this, key, markdown, lifetime](const std::string& url) {
+            if (!lifetime.expired() && is_current(key, markdown)) follow_link(key, url);
+        });
+        widget.window = markdown;
         break;
+    }
     case NodeKind::code: {
         auto* code = new wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
                                     wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);

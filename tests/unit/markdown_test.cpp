@@ -45,11 +45,18 @@ int main() {
     check(plain(document[2]) == "• List" && document[3].quote && plain(document[3]) == "Quote", "list and quote");
     check(plain(document[4]) == "1. Ordered" && document[5].code
           && plain(document[5]) == "**literal** <script>", "ordered marker and literal fenced code");
-    check(plain(document[6]) == "Docs (https://example.invalid)", "link label and inert destination");
+    check(document[6].spans.size() == 1 && document[6].spans[0].format == md_link
+          && document[6].spans[0].text == "Docs" && document[6].spans[0].link == "https://example.invalid",
+          "a web link becomes a link span");
     check(plain(document[7]) == "![Alt](file:///secret)" && plain(document[8]) == "<script>alert(1)</script>",
           "image and raw HTML syntax remain literal");
     check(plain(document[9]) == "*escaped* and file_name" && plain(document[10]) == "**unfinished",
           "escapes and incomplete delimiters");
+    const auto links = parse_markdown("[a](HTTPS://one.example)[b](https://two.example) [mail](mailto:x@example.com)");
+    check(links.size() == 1 && links[0].spans.size() == 3 && links[0].spans[0].link == "HTTPS://one.example"
+          && links[0].spans[1].link == "https://two.example" && links[0].spans[2].format == md_plain
+          && plain(links[0]).ends_with(" mail (mailto:x@example.com)"),
+          "adjacent links stay apart and other schemes stay inert");
     const auto incomplete = parse_markdown("~~~\n**incomplete**");
     check(incomplete.size() == 1 && incomplete[0].code && plain(incomplete[0]) == "**incomplete**",
           "open fence stays literal");

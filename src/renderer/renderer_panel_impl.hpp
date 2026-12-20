@@ -238,6 +238,7 @@ private:
     void save_table(const std::string& key, const std::string& json);
     void select(const std::string& key, std::size_t selection);
     void click(std::string key);
+    void follow_link(std::string key, const std::string& url);
     void focus_first_invalid_field();
     void dispatch_events();
 

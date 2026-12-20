@@ -325,10 +325,10 @@
       "scatter_radar_and_single_stack_projection, core.polar_layout, installed_sdk.native_catalog"
     ],
     "MarkDownRenderer": [
-      "Partial",
-      "Selectable read-only wxRichTextCtrl with headings, emphasis, inline and fenced code, bullets, quotes, inert links and literal HTML and image syntax, with bounded source and formatting.",
-      "Nested Markdown, tables and clickable links are not supported.",
-      "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog"
+      "Native",
+      "Selectable read-only wxRichTextCtrl with headings, emphasis, inline and fenced code, bullets, quotes, and clickable http and https links in the desktop accent. A click becomes an open_url action only when the link is in the source and the host allows open_url; other schemes, literal HTML and image syntax stay inert. Source and formatting are bounded.",
+      "Nested Markdown and tables render as plain lines.",
+      "markdown_projects_source_and_bounds_unicode, markdown_links_open_only_listed_web_addresses_when_allowed, core.markdown, installed_sdk.native_catalog"
     ],
     "Image": [
       "Native",

@@ -1,5 +1,6 @@
 #include "controls/markdown_control.hpp"
 #include "markdown/markdown.hpp"
+#include "theme/calm_theme.hpp"
 
 #include <wx/settings.h>
 #include <wx/stattext.h>
@@ -33,6 +34,7 @@ struct StyleRange {
     unsigned format;
     int heading;
     bool quote;
+    std::string link;
 };
 
 } // namespace
@@ -41,6 +43,11 @@ MarkdownControl::MarkdownControl(wxWindow* parent)
     : wxRichTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                      wxRE_MULTILINE | wxRE_READONLY | wxBORDER_SIMPLE) {
     SetMinSize({FromDIP(200), FromDIP(64)});
+    Bind(wxEVT_TEXT_URL, [this](wxTextUrlEvent& event) {
+        wxRichTextAttr style;
+        if (!on_link_ || !GetStyle(event.GetURLStart(), style) || style.GetURL().empty()) return;
+        on_link_(style.GetURL().utf8_string());
+    });
 }
 
 bool MarkdownControl::update(std::string source, const wxString& variant) {
@@ -62,7 +69,7 @@ bool MarkdownControl::update(std::string source, const wxString& variant) {
             value += utf8(span.text);
             const auto format = span.format | line_format(line);
             if (format != md_plain) {
-                styles.push_back({start, static_cast<long>(value.length()), format, line.heading, line.quote});
+                styles.push_back({start, static_cast<long>(value.length()), format, line.heading, line.quote, span.link});
             }
         }
         estimated_lines += std::max<std::size_t>(1, (value.length() - line_start + 59) / 60);
@@ -98,6 +105,11 @@ bool MarkdownControl::update(std::string source, const wxString& variant) {
             font = wxFont(wxFontInfo(font.GetPointSize()).Family(wxFONTFAMILY_TELETYPE)
                           .Weight(font.GetWeight()).Style(font.GetStyle()));
         }
+        if (style.format & md_link) {
+            font.SetUnderlined(true);
+            attr.SetTextColour(calm_palette().accent_ink);
+            attr.SetURL(utf8(style.link));
+        }
         attr.SetFont(font);
         SetStyleEx(wxRichTextRange(style.start, style.end), attr, wxRICHTEXT_SETSTYLE_CHARACTERS_ONLY);
         if (style.quote) {
@@ -111,6 +123,8 @@ bool MarkdownControl::update(std::string source, const wxString& variant) {
     else SetSelection(std::clamp(from, 0L, last), std::clamp(to, 0L, last));
     const auto requested_height = static_cast<int>(std::min<std::size_t>(estimated_lines, 30)) * GetCharHeight() + FromDIP(24);
     SetMinSize({FromDIP(200), std::clamp(requested_height, FromDIP(64), FromDIP(360))});
+    // The buffer's margins reset with its value, so the inner padding is set after each change.
+    GetBuffer().SetMargins(FromDIP(10), FromDIP(10), FromDIP(8), FromDIP(8));
     LayoutContent();
     Scroll(view.x, view.y);
     return true;
@@ -145,10 +159,11 @@ void MarkdownLabel::render(std::string_view source) {
         const auto& line = document[i];
         if (line.heading) markup += "<big>";
         for (const auto& span : line.spans) {
-            const auto text = utf8(span.text);
+            // A label cannot hold a clickable link, so the address stays visible.
+            const auto text = span.format & md_link ? utf8(span.text) + " (" + utf8(span.link) + ")" : utf8(span.text);
             plain += text;
             const auto format = span.format | line_format(line);
-            styled |= format != md_plain;
+            styled |= (format & ~md_link) != md_plain;
             if (format & md_bold) markup += "<b>";
             if (format & md_italic) markup += "<i>";
             if (format & md_code) markup += "<tt>";
