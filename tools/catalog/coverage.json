@@ -8,13 +8,13 @@
     ],
     "Card": [
       "Native",
-      "Native flex container sharing Stack's layout parameters. The card variant is a plain container as upstream, sunk paints an inset rounded panel with a border and 18-pixel padding, and clear pads only the sides. Cards in a row share its width, as upstream's flex: 1.",
-      "No drop shadow on sunk cards. Baseline alignment is approximated by centring.",
+      "Native flex container sharing Stack's layout parameters. The card variant is a raised surface with a 12-pixel radius and layered hairline shadows, sunk paints a recessed rounded panel, both with 18-pixel padding, and clear pads only the sides. A card that arrives while a stream is open shows a fading accent highlight. Cards in a row share its width, as upstream's flex: 1.",
+      "Shadows are drawn inside the card's own bounds, so they do not spill over neighbours. Baseline alignment is approximated by centring.",
       "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "CardHeader": [
       "Native",
-      "Title and subtitle with a native bold heading.",
+      "Large bold title with a secondary-colour subtitle.",
       "Semantic heading role is not verified with a screen reader.",
       "installed_sdk.native_catalog"
     ],
@@ -44,7 +44,7 @@
     ],
     "InlineHeader": [
       "Native",
-      "Native heading and description text.",
+      "Bold heading and secondary-colour description text.",
       "Heading roles are not verified with a screen reader.",
       "installed_sdk.native_catalog"
     ],
@@ -56,14 +56,14 @@
     ],
     "TextCallout": [
       "Native",
-      "Title and description as native text.",
-      "Variant colours are not applied.",
+      "Title and description on a rounded panel tinted for the variant, with a drawn status icon; danger shares error's tone.",
+      "None",
       "installed_sdk.native_catalog"
     ],
     "Callout": [
       "Native",
-      "Title and description with optional visible binding.",
-      "Variant colours are not applied. Announcement roles are not verified.",
+      "Title and description on a rounded panel tinted for the variant, with a drawn status icon and optional visible binding. A callout that arrives while a stream is open shows a fading accent highlight.",
+      "Announcement roles are not verified.",
       "installed_sdk.native_catalog"
     ],
     "CodeBlock": [
@@ -74,14 +74,14 @@
     ],
     "Tag": [
       "Native",
-      "Tag text rendered natively.",
-      "Icon, size and variant styling are not applied.",
+      "A pill tinted for the variant, holding native text.",
+      "Icon and size are not applied.",
       "installed_sdk.native_catalog"
     ],
     "TagBlock": [
       "Native",
-      "Native text rendering of the tag list.",
-      "Tags are not drawn as individual pills; sizes are not applied.",
+      "Each tag drawn as a neutral pill holding native text, wrapping onto new lines.",
+      "Sizes are not applied.",
       "installed_sdk.native_catalog"
     ],
     "Form": [
@@ -104,8 +104,8 @@
     ],
     "Button": [
       "Native",
-      "Native button that dispatches the configured action, disabled while streaming and during replay.",
-      "Variant, destructive styling and sizes are not applied.",
+      "Native button that dispatches the configured action, disabled while streaming and during replay. Variants, destructive type and sizes map to the desktop theme's own button styles on GTK: primary is the accent button, tertiary is flat, and destructive is the theme's destructive button or danger-coloured text.",
+      "Variant and size styling apply on GTK only; other platforms show the default button.",
       "installed_sdk.offline_stream, installed_sdk.native_catalog"
     ],
     "Input": [
@@ -230,8 +230,8 @@
     ],
     "Steps": [
       "Native",
-      "Native vertical flow of step titles and details.",
-      "Step markers and styling are not drawn.",
+      "Native vertical flow of step titles and details, with numbered markers joined by a connector line.",
+      "None",
       "installed_sdk.native_catalog"
     ],
     "StepsItem": [
@@ -357,7 +357,7 @@
     "IconButton": [
       "Native",
       "Native labelled bitmap button with size mapping and a typed action, disabled while streaming and during replay.",
-      "Not drawn icon-only; variant styling is not applied.",
+      "Not drawn icon-only. Variant and size styling apply on GTK only.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "IconText": [

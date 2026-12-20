@@ -33,7 +33,7 @@ The `dev` preset builds the SDK, the Workbench and all tests in `build/dev` with
 | `examples/` | Independent hosts that build against the installed SDK |
 | `tests/` | Unit and smoke tests, upstream conformance fixtures in `conformance/`, and `installed_sdk/` tests that consume the installed package |
 | `schemas/` | The pinned OpenUI component schema |
-| `tools/` | Catalog coverage, upstream reference exports, packaging and wheel scripts |
+| `tools/` | Catalog coverage, upstream reference exports, packaging and wheel scripts, and README screenshots |
 | `cmake/` | CMake modules and package configuration templates |
 | `docs/` | User and contributor documentation |
 
@@ -44,7 +44,7 @@ The `dev` preset builds the SDK, the Workbench and all tests in `build/dev` with
 1. Create a branch from `main`.
 2. Add or update tests with the change. Renderer behavior is tested through native controls, so most component work needs a case in `tests/installed_sdk/catalog_test.cpp` or the Workbench verification in `apps/workbench/tests/`. Runtime behavior is tested in Rust with `cargo test` inside `src/runtime`.
 3. Run the full test suite, as described in [Testing](docs/testing.md). Changes to the Python bridge also need the Python binding tests.
-4. Update the documentation in `docs/` when behavior, options or limits change. If you change component support, regenerate the coverage report with `python3 tools/catalog/generate.py > docs/components.md`.
+4. Update the documentation in `docs/` when behavior, options or limits change. If you change component support, regenerate the coverage report with `python3 tools/catalog/generate.py > docs/components.md`. If you change how components look, regenerate the README images in `docs/images/` with `tools/screenshots/capture.sh`, as its header describes.
 5. Add an entry under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for any user-visible change.
 
 ## Coding conventions

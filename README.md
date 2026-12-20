@@ -2,6 +2,10 @@
 
 OpenUI WX is a C++20 SDK that renders streamed [OpenUI Lang](https://github.com/thesysdev/openui) as native wxWidgets controls. Point a model's output at a `RendererPanel` and the UI builds itself as text arrives: forms, tables, charts, cards, tabs and dialogs as real desktop widgets, with reactive state, typed actions and host-approved tools.
 
+<p align="center">
+  <img src="docs/images/report-streaming.webp" width="720" alt="A sales report building itself in a native window as OpenUI Lang streams in: the header text fills in, metric cards and a warning callout appear and briefly glow, then a bar chart, form fields and buttons arrive.">
+</p>
+
 - **Streams for real.** Each chunk renders right away, even when it splits a UTF-8 character. Controls keep their identity while source is still arriving, so a user can type into a field as the model writes the rest of the page.
 - **Native, not a web view.** Every component is a wxWidgets control with platform keyboard handling and accessibility.
 - **Faithful to the spec.** It is built on the pinned OpenUI runtime and passes 59/59 conformance cases and 12/12 interaction cases. Its streaming matches the TypeScript reference on 704 of 704 states. It handles all 82 standard components: 60 fully native, 8 with documented gaps and 14 data elements.
@@ -9,6 +13,17 @@ OpenUI WX is a C++20 SDK that renders streamed [OpenUI Lang](https://github.com/
 - **C++ and Python.** It is one shared library with a CMake package and a wxPython binding.
 
 Linux x86-64 with wxGTK 3.2 is the verified platform.
+
+Colours come from the desktop theme, so the same page follows light and dark themes and the system accent:
+
+<table>
+  <tr>
+    <td><img src="docs/images/report-light.png" alt="The finished sales report in the Adwaita light theme: white raised cards on a pale grey page, a tinted warning callout, a bar chart, a form with blue primary, secondary, flat and destructive buttons, status tag pills and numbered steps."></td>
+    <td><img src="docs/images/report-dark.png" alt="The same sales report in the Adwaita dark theme, with dark cards on a darker page and the callouts, tags and buttons recoloured to match."></td>
+  </tr>
+</table>
+
+The page is [tools/screenshots/report.oui](tools/screenshots/report.oui), streamed 24 bytes at a time into a `RendererPanel`.
 
 ## Quick start
 
