@@ -4,6 +4,7 @@
 
 #include <wx/panel.h>
 #include <wx/sizer.h>
+#include <wx/wrapsizer.h>
 
 #include "../theme/calm_theme.hpp"
 #include "../theme/elevation.hpp"
@@ -32,6 +33,20 @@ int flex_child_flags(const FlexSpec& spec, bool horizontal);
 class FlexBoxSizer final : public wxBoxSizer {
 public:
     explicit FlexBoxSizer(int orientation) : wxBoxSizer(orientation) {}
+    bool set_justify(int justify);
+    int justify() const { return justify_; }
+
+protected:
+    void RepositionChildren(const wxSize& minimum) override;
+
+private:
+    int justify_ = 0;
+};
+
+// A wrap sizer that justifies each wrapped line as `FlexBoxSizer` justifies its one line.
+class FlexWrapSizer final : public wxWrapSizer {
+public:
+    explicit FlexWrapSizer(int orientation) : wxWrapSizer(orientation, wxREMOVE_LEADING_SPACES) {}
     bool set_justify(int justify);
     int justify() const { return justify_; }
 

@@ -2,6 +2,7 @@
 
 #include <wx/dcclient.h>
 #include <wx/settings.h>
+#include <wx/wrapsizer.h>
 
 #include <memory>
 #include <vector>
@@ -25,14 +26,16 @@ bool FlexBoxSizer::set_justify(int justify) {
     return true;
 }
 
-void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
-    wxBoxSizer::RepositionChildren(minimum);
-    if (justify_ == 0) return;
-    const bool horizontal = GetOrientation() == wxHORIZONTAL;
+namespace {
+
+// Moves children packed at the start of a line of `extent` pixels along it, as CSS
+// justify-content places them.
+void justify_line(const wxSizerItemList& children, int extent, bool horizontal, int justify) {
+    if (justify == 0) return;
     const auto main = [horizontal](const wxSize& size) { return horizontal ? size.x : size.y; };
     std::vector<wxSizerItem*> items;
     int used = 0;
-    for (auto* item : GetChildren()) {
+    for (auto* item : children) {
         if (!item->IsShown()) continue;
         // A stretching child already takes the leftover space, as flex-grow does upstream.
         if (item->GetProportion() > 0) return;
@@ -43,12 +46,12 @@ void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
         used += horizontal ? ((flag & wxLEFT ? border : 0) + (flag & wxRIGHT ? border : 0))
                            : ((flag & wxTOP ? border : 0) + (flag & wxBOTTOM ? border : 0));
     }
-    const int leftover = main(m_size) - used;
+    const int leftover = extent - used;
     if (items.empty() || leftover <= 0) return;
     const int count = static_cast<int>(items.size());
     for (int index = 0; index < count; ++index) {
         int offset = 0;
-        switch (justify_) {
+        switch (justify) {
         case 1: offset = leftover / 2; break;
         case 2: offset = leftover; break;
         case 3: offset = count > 1 ? leftover * index / (count - 1) : 0; break;
@@ -72,6 +75,31 @@ void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
         else
             rect.y += offset;
         item->SetDimension(rect.GetPosition(), rect.GetSize());
+    }
+}
+
+} // namespace
+
+void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
+    wxBoxSizer::RepositionChildren(minimum);
+    const bool horizontal = GetOrientation() == wxHORIZONTAL;
+    justify_line(GetChildren(), horizontal ? m_size.x : m_size.y, horizontal, justify_);
+}
+
+bool FlexWrapSizer::set_justify(int justify) {
+    if (justify_ == justify) return false;
+    justify_ = justify;
+    return true;
+}
+
+void FlexWrapSizer::RepositionChildren(const wxSize& minimum) {
+    wxWrapSizer::RepositionChildren(minimum);
+    // Each wrapped line places its own children, as upstream's flex-wrap lines do.
+    const bool horizontal = GetOrientation() == wxHORIZONTAL;
+    for (auto* line : m_rows.GetChildren()) {
+        if (auto* row = line->GetSizer(); row && line->IsShown()) {
+            justify_line(row->GetChildren(), horizontal ? m_size.x : m_size.y, horizontal, justify_);
+        }
     }
 }
 

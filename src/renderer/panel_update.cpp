@@ -107,6 +107,7 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             show_footer(widget, data.empty() || data.front().empty() ? wxString{} : data.front().front().text, hint);
         const auto spec = detail::FlexSpec::from(node.extent);
         if (auto* flex = dynamic_cast<detail::FlexBoxSizer*>(children)) changed |= flex->set_justify(spec.justify);
+        if (auto* wrap = dynamic_cast<detail::FlexWrapSizer*>(children)) changed |= wrap->set_justify(spec.justify);
         changed |= static_cast<detail::FlexPanel*>(widget.window)->set_variant(spec.variant);
         // Upstream's cards all have a 1 pixel border, transparent but for sunk cards, inside
         // which sunk cards pad all sides by space-l and clear cards only the sides.

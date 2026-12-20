@@ -2,8 +2,8 @@
   "implemented": {
     "Stack": [
       "Native",
-      "Native flex row and column with upstream gap tokens (none 0, xs 6, s 8, m 12, l 18, xl 24, 2xl 36 pixels), cross-axis align, justify start, center, end, between, around and evenly when no child stretches, and wrapping rows on a native wrap sizer. Between falls back to start in wrapping rows, as upstream.",
-      "Baseline alignment is approximated by centring. Justify does not apply within wrapped lines.",
+      "Native flex row and column with upstream gap tokens (none 0, xs 6, s 8, m 12, l 18, xl 24, 2xl 36 pixels), cross-axis align, justify start, center, end, between, around and evenly when no child stretches, and wrapping rows on a native wrap sizer, each wrapped line justified on its own as upstream's flex-wrap lines are. Between falls back to start in wrapping rows, as upstream.",
+      "Baseline alignment is approximated by centring.",
       "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "Card": [

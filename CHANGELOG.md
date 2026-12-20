@@ -60,6 +60,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - A HorizontalBarChart whose rows scroll shows upstream's Scroll up and Scroll down buttons beside them in place of a scroll thumb, each shown while it can scroll.
 - A click on an EditableTable date cell selects it, and a click on the selected cell opens its calendar, as upstream. Enter and Space open it at once.
 - A discrete two-thumb Slider dots its steps inside a 10-pixel track, as upstream, in place of marks under it.
+- A wrapping Stack justifies each wrapped line, as upstream's flex-wrap lines, where it used to pack them at the start.
 
 ### Changed
 

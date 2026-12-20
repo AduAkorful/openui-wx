@@ -66,7 +66,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         const auto orientation = node.kind == NodeKind::row ? wxHORIZONTAL : wxVERTICAL;
         // Wrapping is chosen at creation; the runtime gives a wrapping container its own key.
         if (node.kind != NodeKind::page && detail::FlexSpec::from(node.extent).wrap) {
-            widget.children = new wxWrapSizer(orientation, wxREMOVE_LEADING_SPACES);
+            widget.children = new detail::FlexWrapSizer(orientation);
         } else {
             widget.children = new detail::FlexBoxSizer(orientation);
         }

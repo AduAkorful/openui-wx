@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -3402,7 +3403,7 @@ inner = Card([TextContent("Card in a section")], "sunk")
 wrapped = Stack([)OPENUI";
         for (int index = 0; index < 14; ++index)
             source += (index ? ", " : "") + std::string("Button(\"Wrapping button ") + std::to_string(index) + "\")";
-        source += "], \"row\", \"s\", \"start\", \"start\", true)\n";
+        source += "], \"row\", \"s\", \"start\", \"end\", true)\n";
         if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied
                          && panel_->finish_stream(session) == UpdateResult::applied,
                      "flex fixture failed"))
@@ -3497,6 +3498,19 @@ wrapped = Stack([)OPENUI";
         if (!require(sizer && lines && right(sizer->GetItem(std::size_t{0})->GetWindow()) <= wrapped->GetClientSize().x,
                      "wrapping row did not wrap onto another line"))
             return false;
+        // Justify applies within each wrapped line, as upstream's flex-wrap lines: here every line
+        // ends at the row's end.
+        std::map<int, int> line_ends;
+        for (auto* item : sizer->GetChildren()) {
+            auto* child = item->GetWindow();
+            auto& end = line_ends[child->GetPosition().y];
+            end = std::max(end, right(child));
+        }
+        bool justified = line_ends.size() > 1;
+        // A wrapping row spaces its children by half its gap on every side.
+        const int edge = wrapped->GetClientSize().x - sizer->GetItem(std::size_t{0})->GetBorder();
+        for (const auto& [line, end] : line_ends) justified &= std::abs(end - edge) <= 1;
+        if (!require(justified, "a wrapping row did not justify each of its lines")) return false;
         const auto edited = panel_->apply_edit(session, R"(ends = Stack([a, b], "row", "none", "center", "start"))");
         wxTheApp->Yield(true);
         return require(edited == UpdateResult::applied && window("a") == a && a->GetPosition().x <= slack,
