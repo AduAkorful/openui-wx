@@ -6,7 +6,6 @@
 #include "theme/calm_theme.hpp"
 #include "theme/vector_icons.hpp"
 
-#include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/dcclient.h>
 #include <wx/graphics.h>
@@ -159,40 +158,6 @@ std::optional<wxSize> ImageRegistry::natural_size(std::string_view source) const
 void ImageRegistry::clear_cache() {
     scaled_.clear();
     scaled_pixels_ = 0;
-}
-
-wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size) {
-    return resolve_icon(name, category, size, calm_palette().ink);
-}
-
-wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size, const wxColour& colour) {
-    // Calm's own outline icons come first, so an icon looks the same on every desktop.
-    if (auto drawn = vector_icon(name, size, colour); drawn.IsOk()) return drawn;
-    // Then only built-in wx art identifiers are used. The model's text is never
-    // passed directly to an art provider as a theme name or file path.
-    static const std::map<wxString, wxArtID> names{
-        {"check", wxART_TICK_MARK}, {"circle-check", wxART_TICK_MARK}, {"check-circle", wxART_TICK_MARK},
-        {"x", wxART_CROSS_MARK}, {"circle-x", wxART_CROSS_MARK}, {"alert-triangle", wxART_WARNING},
-        {"alert-circle", wxART_WARNING}, {"info", wxART_INFORMATION}, {"help-circle", wxART_QUESTION},
-        {"circle-help", wxART_QUESTION}, {"arrow-right", wxART_GO_FORWARD}, {"arrow-left", wxART_GO_BACK},
-        {"arrow-up", wxART_GO_UP}, {"arrow-down", wxART_GO_DOWN}, {"chevron-right", wxART_GO_FORWARD},
-        {"chevron-left", wxART_GO_BACK}, {"home", wxART_GO_HOME}, {"search", wxART_FIND},
-        {"folder", wxART_FOLDER}, {"folder-open", wxART_FOLDER_OPEN}, {"file", wxART_NORMAL_FILE},
-        {"save", wxART_FILE_SAVE}, {"trash", wxART_DELETE}, {"trash-2", wxART_DELETE},
-        {"plus", wxART_PLUS}, {"minus", wxART_MINUS}, {"copy", wxART_COPY}, {"clipboard", wxART_PASTE},
-        {"undo", wxART_UNDO}, {"redo", wxART_REDO}, {"list", wxART_LIST_VIEW},
-        {"chart-bar", wxART_REPORT_VIEW}, {"bar-chart", wxART_REPORT_VIEW},
-    };
-    static const std::map<wxString, wxArtID> categories{
-        {"finance", wxART_REPORT_VIEW}, {"charts", wxART_REPORT_VIEW}, {"files", wxART_NORMAL_FILE},
-        {"navigation", wxART_GO_FORWARD}, {"help", wxART_QUESTION}, {"information", wxART_INFORMATION},
-    };
-    const auto native = names.find(name);
-    wxArtID id;
-    if (native != names.end()) id = native->second;
-    else if (const auto fallback = categories.find(category); fallback != categories.end()) id = fallback->second;
-    if (id.empty()) return {};
-    return wxArtProvider::GetBitmapBundle(id, wxART_OTHER, wxSize(size, size));
 }
 
 // The square a picture or icon sits in: plain, or upstream's tinted badge or avatar frame.
@@ -528,26 +493,37 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
         const auto fallback = spec.look == PictureLook::banner && !title.empty() ? title : wxString("Image");
         const auto alt = spec.alt.empty() ? fallback : spec.alt;
         unavailable_ = !frame_->update(spec.source, alt, spec.look, spec.loading, images);
+        missing_icon_ = false;
         bitmap_->SetBitmap(wxBitmapBundle{});
     } else if (!spec_ || spec_->look != PictureLook::none || spec_->source != spec.source || spec_->icon != spec.icon
                || spec_->badge != spec.badge || spec_->avatar != spec.avatar || (spec.icon && spec_->alt != spec.alt)
                || spec_->width != spec.width || spec_->height != spec.height) {
         wxBitmapBundle bundle;
-        if (spec.icon) {
+        // Upstream's Icon draws nothing at all for an empty name.
+        const bool blank = spec.icon && name.empty();
+        if (blank) {
+            missing_icon_ = false;
+        } else if (spec.icon) {
             const auto ink = spec.badge.empty() ? calm_palette().ink : badge_tone(spec.badge).ink;
-            bundle = resolve_icon(name, spec.alt, spec.width, ink);
+            // As upstream, a name no icon answers to shows its category's icon instead.
+            auto resolved = resolve_icon(name, spec.alt, spec.width, ink);
+            bundle = std::move(resolved.art);
+            missing_icon_ = !resolved.found;
         } else if (spec.avatar) {
+            missing_icon_ = false;
             // Upstream crops the picture to fill its square, as object-fit: cover.
             if (const auto picture = images.cover(spec.source, *this, spec.width, spec.height); picture.IsOk()) {
                 bundle = wxBitmapBundle::FromBitmap(round_corners(picture, FromDIP(8) * picture.GetScaleFactor()));
             }
-        } else if (const auto bitmap = images.resolve(spec.source, *this, spec.width, spec.height); bitmap.IsOk()) {
-            bundle = wxBitmapBundle::FromBitmap(bitmap);
+        } else {
+            missing_icon_ = false;
+            if (const auto bitmap = images.resolve(spec.source, *this, spec.width, spec.height); bitmap.IsOk()) {
+                bundle = wxBitmapBundle::FromBitmap(bitmap);
+            }
         }
-        unavailable_ = !bundle.IsOk();
-        if (unavailable_) bitmap_->SetBitmap(wxBitmapBundle{});
-        else bitmap_->SetBitmap(bundle);
-        bitmap_->Show(!unavailable_);
+        unavailable_ = !bundle.IsOk() && !blank;
+        bitmap_->SetBitmap(bundle);
+        bitmap_->Show(bundle.IsOk());
     }
     if (!spec.badge.empty()) tile_->set_fill(badge_tone(spec.badge).fill);
     else if (spec.avatar) tile_->set_fill(calm_palette().sunk);
@@ -562,7 +538,7 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
     bitmap_->SetName(alt);
     bitmap_->SetToolTip(alt);
 #if defined(__linux__) && defined(__WXGTK3__)
-    if (!unavailable_) set_gtk_accessible_name(bitmap_->GetHandle(), alt);
+    if (bitmap_->IsShown()) set_gtk_accessible_name(bitmap_->GetHandle(), alt);
 #endif
     const auto caption = picture ? wxString{} : unavailable_ ? (spec.icon ? "Icon unavailable: " + alt
                                         : (spec.alt.empty() ? wxString("Image unavailable") : "Image unavailable: " + alt))

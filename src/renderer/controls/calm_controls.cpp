@@ -336,12 +336,12 @@ void TagStrip::rebuild() {
     SetBackgroundStyle(surface_tag_tone(*this, tone_) ? wxBG_STYLE_PAINT : wxBG_STYLE_ERASE);
     pills_->Clear(true);
     wxBitmapBundle icon;
-    if (!icon_.empty() || !category_.empty()) {
+    // As upstream, a tag shows an icon only when it names one.
+    if (!icon_.empty()) {
         static constexpr int icon_size[] = {12, 14, 16};
         const int pixels = icon_size[std::clamp(size_, 0, 2)];
         const auto restyled = surface_tag_tone(*this, tone_);
-        icon = vector_icon(icon_, pixels, restyled ? restyled->ink : calm_palette().tone(tone_).ink);
-        if (!icon.IsOk()) icon = resolve_icon(icon_, category_, pixels);
+        icon = resolve_icon(icon_, category_, pixels, restyled ? restyled->ink : calm_palette().tone(tone_).ink).art;
     }
     for (const auto& tag : tags_) {
         pills_->Add(new TagPill(this, tag, tone_, size_, icon), 0, wxRIGHT | wxBOTTOM, FromDIP(6));

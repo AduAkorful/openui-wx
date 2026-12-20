@@ -218,12 +218,12 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
                     : destructive ? palette.tone("danger").ink : variant == 2 ? palette.accent_ink : palette.ink;
                 static constexpr int pixels[] = {18, 16, 14, 22};
                 const int size = pixels[(node.aux >> 3) & 3];
-                auto bundle = detail::vector_icon(icon[0].text, size, colour);
-                if (!bundle.IsOk()) bundle = detail::resolve_icon(icon[0].text, icon[1].text, size);
+                // As upstream, a name no icon answers to shows its category's icon instead.
+                auto [bundle, found] = detail::resolve_icon(icon[0].text, icon[1].text, size, colour);
                 if (bundle.IsOk()) button->SetBitmap(bundle);
                 // Without art the name stays visible, so the button is never blank.
                 button->SetLabelText(bundle.IsOk() ? wxString{} : text);
-                widget.media_error = bundle.IsOk() ? nullptr : "icon-unavailable";
+                widget.media_error = found ? nullptr : "icon-unavailable";
                 widget.data = std::move(data);
                 changed = true;
             }

@@ -1387,40 +1387,54 @@ save = Button("Save")
                        "toggle choices did not reach the form");
     }
 
-    // Common Lucide names and aliases draw the same outline icon on every desktop.
+    // Every Lucide icon draws the same on every desktop, found by name as upstream finds it,
+    // and a name no icon answers to shows its category's icon, or a dotted circle, and is reported.
     bool verify_vector_icons() {
         const auto session = panel_->begin_stream();
-        if (!require(session && panel_->replace_document(session, R"OPENUI(root = Stack([spark, done, done2, nothing])
+        if (!require(session && panel_->replace_document(session, R"OPENUI(root = Stack([spark, done, done2, reordered, nothing, dot, money, dollar])
 spark = Icon("sparkles")
 done = Icon("circle-check")
-done2 = Icon("Check-Circle")
+done2 = Icon("CheckCircle2")
+reordered = Icon("check-circle")
 nothing = Icon("no-such-icon")
+dot = Icon("circle-dot")
+money = Icon("no-such-icon", "Finance")
+dollar = Icon("dollar-sign")
 )OPENUI") == UpdateResult::applied, "vector icon fixture failed")) return false;
         wxTheApp->Yield(true);
-        const auto drawn = [this](const char* id) -> wxBitmap {
+        const auto alpha = [this](const char* id) {
             auto* holder = named<wxWindow>(*panel_, id);
             auto* bitmap = holder ? wxDynamicCast(find_child(*holder, [](wxWindow& child) {
                 return wxDynamicCast(&child, wxStaticBitmap) != nullptr;
             }), wxStaticBitmap) : nullptr;
-            return bitmap && bitmap->IsShown() ? bitmap->GetBitmap() : wxBitmap{};
+            std::vector<unsigned char> pixels;
+            if (!bitmap || !bitmap->IsShown() || !bitmap->GetBitmap().IsOk()) return pixels;
+            const auto image = bitmap->GetBitmap().ConvertToImage();
+            if (!image.HasAlpha()) return pixels;
+            pixels.assign(image.GetAlpha(), image.GetAlpha() + image.GetWidth() * image.GetHeight());
+            return pixels;
         };
-        const auto inked = [](const wxBitmap& bitmap) {
-            if (!bitmap.IsOk()) return 0;
-            const auto image = bitmap.ConvertToImage();
-            int opaque = 0;
-            for (int y = 0; y < image.GetHeight(); ++y) {
-                for (int x = 0; x < image.GetWidth(); ++x) opaque += image.HasAlpha() && image.GetAlpha(x, y) > 128;
-            }
-            return opaque;
+        const auto inked = [](const std::vector<unsigned char>& pixels) {
+            return std::count_if(pixels.begin(), pixels.end(), [](unsigned char value) { return value > 128; });
         };
-        const auto spark = drawn("spark"), done = drawn("done"), alias = drawn("done2");
-        auto* nothing = named<wxWindow>(*panel_, "nothing");
-        return require(inked(spark) > 20 && inked(done) > 20 && inked(alias) == inked(done) && nothing
-                           && find_child(*nothing, [](wxWindow& child) {
-                                  auto* text = wxDynamicCast(&child, wxStaticText);
-                                  return text && text->IsShown() && text->GetLabelText() == "Icon unavailable: no-such-icon";
-                              }),
-                       "vector icons did not draw, match aliases or fall back for unknown names");
+        const auto diagnosed = [this](std::string_view statement) {
+            return std::ranges::any_of(panel_->diagnostics(), [statement](const auto& item) {
+                return item.code == "icon-unavailable" && item.statement == statement;
+            });
+        };
+        const auto captioned = [this](const char* id) {
+            auto* holder = named<wxWindow>(*panel_, id);
+            return holder && find_child(*holder, [](wxWindow& child) {
+                auto* text = wxDynamicCast(&child, wxStaticText);
+                return text && text->IsShown() && text->GetLabelText().StartsWith("Icon unavailable");
+            });
+        };
+        const auto spark = alpha("spark"), done = alpha("done"), check_circle = alpha("reordered");
+        return require(inked(spark) > 20 && inked(done) > 20 && alpha("done2") == done && check_circle != done
+                           && inked(check_circle) > 20 && alpha("nothing") == alpha("dot") && inked(alpha("dot")) > 20
+                           && alpha("money") == alpha("dollar") && inked(alpha("dollar")) > 20 && !captioned("nothing")
+                           && diagnosed("nothing") && diagnosed("money") && !diagnosed("done2") && !diagnosed("dot"),
+                       "Lucide icons did not draw, resolve as upstream or fall back to their category");
     }
 
     // A gallery shows five tiles in upstream's layout and opens a modal preview of every image.
@@ -1541,7 +1555,8 @@ badge = Tag("Ready", Icon("check"), "lg", "success")
                      && blocked_frame && blocked_frame->GetSize().y == blocked_frame->FromDIP(240)
                      && fallback(*local, "Image unavailable: Private file")
                      && bitmap(*icon) && bitmap(*icon)->IsShown()
-                     && fallback(*unknown, "Icon unavailable: unrecognized-name")
+                     && bitmap(*unknown) && bitmap(*unknown)->IsShown()
+                     && !fallback(*unknown, "Icon unavailable: unrecognized-name") && diagnosed("icon-unavailable", "unknown")
                      && button->GetBitmapLabel().IsOk() && !button->IsEnabled()
                      && button->GetLabelText().empty() && button->GetToolTipText() == "Send"
                      && named<wxPanel>(*panel_, "badge") && bitmap(*named<wxPanel>(*panel_, "badge"))

@@ -51,11 +51,6 @@ private:
     std::size_t scaled_pixels_ = 0;
 };
 
-// An icon by name, drawn in `colour`, or the category's stock icon.
-wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size, const wxColour& colour);
-// The same, in the theme's ink.
-wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size);
-
 // How a picture spans the width it is given: upstream's Image at 3:2, its ImageBlock band, or
 // ImageTextLarge's 180-pixel banner.
 enum class PictureLook { none, image, block, banner };
@@ -91,7 +86,8 @@ class MediaControl final : public DisplayPanel {
 public:
     explicit MediaControl(wxWindow* parent);
     bool update(const MediaSpec& spec, ImageRegistry& images);
-    bool unavailable() const { return unavailable_; }
+    // True when its picture could not be shown, or its icon's name found no icon.
+    bool unavailable() const { return unavailable_ || missing_icon_; }
     void set_on_link(std::function<void(const std::string&)> on_link);
 
 private:
@@ -103,6 +99,7 @@ private:
     TextLines* lines_;
     std::optional<MediaSpec> spec_;
     bool unavailable_ = false;
+    bool missing_icon_ = false;
 };
 
 class GalleryTile;

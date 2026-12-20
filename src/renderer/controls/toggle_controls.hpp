@@ -65,7 +65,7 @@ class ToggleTile final : public wxToggleButton {
 public:
     explicit ToggleTile(wxWindow* parent, bool card);
     bool update(const TileSpec& spec, ImageRegistry& images);
-    // True when the item names art that could not be shown.
+    // True when the item names art that could not be shown, or an icon its name did not find.
     bool unavailable() const { return unavailable_; }
 
 private:

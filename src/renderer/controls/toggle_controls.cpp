@@ -232,18 +232,19 @@ bool ToggleTile::update(const TileSpec& spec, ImageRegistry& images) {
         || spec.art_detail != spec_.art_detail || spec.on != spec_.on;
     if (redraw_art) {
         wxBitmapBundle art;
-        unavailable_ = false;
+        bool missing_icon = false;
         if (spec.art == "icon") {
             const auto& palette = calm_palette();
             const int size = spec.card ? 28 : 16;
-            art = vector_icon(spec.art_source, size, spec.on ? palette.accent_ink : palette.ink);
-            if (!art.IsOk()) art = resolve_icon(spec.art_source, spec.art_detail, size);
+            auto resolved = resolve_icon(spec.art_source, spec.art_detail, size, spec.on ? palette.accent_ink : palette.ink);
+            art = std::move(resolved.art);
+            missing_icon = !resolved.found;
         } else if (spec.art == "image") {
             const auto bitmap = images.cover(spec.art_source.utf8_string(), *this, spec.card ? 120 : 16,
                                              spec.card ? 68 : 16);
             if (bitmap.IsOk()) art = wxBitmapBundle(bitmap);
         }
-        unavailable_ = !spec.art.empty() && !art.IsOk();
+        unavailable_ = missing_icon || (!spec.art.empty() && !art.IsOk());
         if (art.IsOk()) {
             SetBitmap(art);
             SetBitmapPosition(spec.card ? wxTOP : wxLEFT);

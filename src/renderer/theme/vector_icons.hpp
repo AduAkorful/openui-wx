@@ -4,16 +4,20 @@
 #include <wx/colour.h>
 #include <wx/string.h>
 
-#include <cstddef>
-
 namespace openui::wx::detail {
 
-// Draws a named icon in the outline style upstream's Lucide icons use: a 24-unit grid with
-// 2-unit round strokes in one colour. Covers the common Lucide names and their aliases, so an
-// Icon looks the same on every desktop. Returns an invalid bundle for a name it does not draw.
+// Draws a Lucide icon of the version upstream pins, found by name as upstream's Icon finds
+// one, as Lucide draws it: a 24-unit grid stroked 2 units wide with round ends and joins, in
+// one colour, at normal and doubled resolution. Returns an invalid bundle for a name no icon
+// answers to, or a size outside 1 to 512 pixels.
 wxBitmapBundle vector_icon(const wxString& name, int size, const wxColour& colour);
 
-// The number of names, aliases included, that vector_icon draws.
-std::size_t vector_icon_count();
+// What upstream's Icon shows: the icon its name finds, or else the representative icon of
+// its category, or a dotted circle. `found` says whether the name itself found the icon.
+struct ResolvedIcon {
+    wxBitmapBundle art;
+    bool found = false;
+};
+ResolvedIcon resolve_icon(const wxString& name, const wxString& category, int size, const wxColour& colour);
 
 } // namespace openui::wx::detail

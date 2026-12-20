@@ -56,6 +56,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - ImageText draws upstream's avatar, its picture cropped to fill a 40-pixel rounded square.
 - Markdown and card text can be selected with the pointer and copied with Ctrl+C or the text's menu, as a browser's can. Tab still passes over the text. Text in clickable rows and cards stays part of the row or card.
 - SnippetCardItem keeps each line on one line, ending in an ellipsis, and sets its value side against the card's end, as upstream.
+- Every Lucide 0.575.0 icon, the version upstream pins, generated from `lucide-react` by `tools/icons/generate_lucide.py` and drawn from Lucide's own outlines. Icon names resolve as upstream resolves them, and a name no icon answers to shows its category's icon or a dotted circle, as upstream, in place of native art or text. Lucide's license is installed with the SDK.
 
 ### Changed
 
