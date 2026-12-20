@@ -170,6 +170,8 @@ public:
         viewport_->SetScrollRate(panel_.FromDIP(16), panel_.FromDIP(16));
         // Calm surfaces sit on a page tone a step away from the window colour.
         viewport_->SetBackgroundColour(detail::calm_palette().page);
+        // Cards' shadows and focus outlines show over the page between them.
+        detail::paint_outside_beneath(*viewport_);
         viewport_->Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
             viewport_->SetBackgroundColour(detail::calm_palette().page);
             viewport_->Refresh();

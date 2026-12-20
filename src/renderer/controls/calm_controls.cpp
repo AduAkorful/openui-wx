@@ -227,6 +227,8 @@ void TextBlock::paint() {
     wxPaintDC dc(this);
     std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
     if (!gc) return;
+    // Hairlines are placed on pixel centres already; the context must not shift them again.
+    gc->DisableOffset();
     const auto palette = calm_palette();
     const double scale = GetDPIScaleFactor();
     const auto size = GetClientSize();

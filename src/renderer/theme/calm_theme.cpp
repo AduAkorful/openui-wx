@@ -238,20 +238,6 @@ void paint_raised(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radi
     paint_rounded(gc, rect, radius, fill);
 }
 
-void paint_glow(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radius, const CalmPalette& palette,
-                double level, double scale) {
-    if (level <= 0) return;
-    auto ring = gc.CreatePath();
-    rounded_path(ring, inflate(rect, 2 * scale), radius + 2 * scale);
-    gc.SetBrush(*wxTRANSPARENT_BRUSH);
-    gc.SetPen(wxPen(with_alpha(palette.accent, 0.32 * level), static_cast<int>(std::lround(4 * scale))));
-    gc.StrokePath(ring);
-    auto edge = gc.CreatePath();
-    rounded_path(edge, rect, radius);
-    gc.SetPen(wxPen(with_alpha(palette.accent_ink, 0.9 * level), std::max(1, static_cast<int>(std::lround(scale)))));
-    gc.StrokePath(edge);
-}
-
 void paint_icon(wxGraphicsContext& gc, CalmIcon icon, const wxRect2DDouble& box, const wxColour& colour,
                 double scale) {
     const double cx = box.m_x + box.m_width / 2;

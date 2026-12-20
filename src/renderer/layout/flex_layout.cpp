@@ -72,11 +72,19 @@ void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
     }
 }
 
+namespace {
+
+// Upstream's sunk card: radius-3xl.
+constexpr int sunk_radius = 16;
+
+} // namespace
+
 FlexPanel::FlexPanel(wxWindow* parent) : DisplayPanel(parent), arrival_(*this) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     apply_background();
+    follow_outside(*this);
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
-        if (variant_ != 0) Refresh(false);
+        if (variant_ == 2) Refresh(false);
         event.Skip();
     });
     Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
@@ -87,35 +95,50 @@ FlexPanel::FlexPanel(wxWindow* parent) : DisplayPanel(parent), arrival_(*this) {
     });
 }
 
+FlexPanel::~FlexPanel() { refresh_outside(*this); }
+
 void FlexPanel::apply_background() {
     // Children read their surroundings from this colour, so it names the surface they sit on.
     const auto palette = calm_palette();
     const auto inherited = GetParent() ? GetParent()->GetBackgroundColour() : palette.surface;
-    SetBackgroundColour(variant_ == 1 ? palette.surface : variant_ == 2 ? palette.sunk : inherited);
+    // Upstream's sunk colour is a 4% wash of ink over whatever lies behind the card.
+    SetBackgroundColour(variant_ == 2 ? mix(inherited, palette.ink, 0.04) : inherited);
+}
+
+void FlexPanel::paint_outside(wxGraphicsContext& gc, const wxRect2DDouble& bounds) {
+    if (variant_ != 2) return;
+    shadow_.paint(gc, bounds, FromDIP(sunk_radius), Shadow::m, calm_palette(), *this);
 }
 
 void FlexPanel::paint() {
     wxPaintDC dc(this);
     const auto size = GetClientSize();
-    const auto outside = variant_ == 0 ? GetBackgroundColour()
-        : GetParent() ? GetParent()->GetBackgroundColour() : calm_palette().surface;
+    const auto outside = variant_ == 2 && GetParent() ? GetParent()->GetBackgroundColour() : GetBackgroundColour();
     dc.SetPen(*wxTRANSPARENT_PEN);
     dc.SetBrush(wxBrush(outside));
     dc.DrawRectangle(wxRect(size));
-    if (variant_ != 1 && variant_ != 2) return;
     std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
     if (!gc) return;
-    const auto palette = calm_palette();
-    const double radius = FromDIP(12);
+    // Hairlines are placed on pixel centres already; the context must not shift them again.
+    gc->DisableOffset();
     if (variant_ == 2) {
-        paint_rounded(*gc, wxRect2DDouble(0, 0, size.x, size.y), radius, palette.sunk);
-        return;
+        const auto palette = calm_palette();
+        const double radius = FromDIP(sunk_radius);
+        const wxRect2DDouble surface(0, 0, size.x, size.y);
+        // The shadow shows past the rounded corners, as it does past the edges.
+        paint_outside(*gc, surface);
+        paint_rounded(*gc, surface, radius, GetBackgroundColour());
+        // A card arriving during a stream fades in an accent tint, as callouts do.
+        if (const double glow = arrival_.level(); glow > 0) {
+            paint_rounded(*gc, surface, radius, with_alpha(palette.accent, 0.12 * glow));
+        }
+        auto edge = gc->CreatePath();
+        edge.AddRoundedRectangle(0.5, 0.5, size.x - 1, size.y - 1, radius);
+        gc->SetBrush(*wxTRANSPARENT_BRUSH);
+        gc->SetPen(wxPen(mix(palette.line, palette.accent_ink, 0.85 * arrival_.level()), 1));
+        gc->StrokePath(edge);
     }
-    const double margin = raised_margin(*this);
-    const wxRect2DDouble surface(margin, margin, size.x - 2 * margin, size.y - 2 * margin);
-    const double scale = GetDPIScaleFactor();
-    paint_raised(*gc, surface, radius, palette.surface, palette, scale);
-    paint_glow(*gc, surface, radius, palette, arrival_.level(), scale);
+    paint_elevated_within(*this, *gc);
 }
 
 bool FlexPanel::set_variant(int variant) {
@@ -123,11 +146,12 @@ bool FlexPanel::set_variant(int variant) {
     variant_ = variant;
     apply_background();
     Refresh();
+    refresh_outside(*this);
     return true;
 }
 
 void FlexPanel::arrive() {
-    if (variant_ == 1 || variant_ == 2) arrival_.start();
+    if (variant_ == 2) arrival_.start();
 }
 
 } // namespace openui::wx::detail

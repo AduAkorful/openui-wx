@@ -8,7 +8,7 @@ Every interactive component is a native, focusable control. Tab order follows th
 
 Components with their own keyboard behavior:
 
-- **ListItem** with an action, and the card items of the card blocks: the row or card is one focusable button. Enter or Space runs it, and an accent ring marks focus. Tab reaches a card before the controls inside it, such as a CompositeCardItem's footer button, which keeps its own clicks. A row or card that loses its action lets go of focus.
+- **ListItem** with an action, and the card items of the card blocks: the row or card is one focusable button. Enter or Space runs it. An accent ring marks a focused row, and an accent outline 2 pixels outside a focused card, as upstream's focus-visible outline. Tab reaches a card before the controls inside it, such as a CompositeCardItem's footer button, which keeps its own clicks. A row or card that loses its action lets go of focus.
 - **Carousel**: the Previous slide and Next slide buttons page one slide at a time and are shown only while there are slides beyond their edge. Paging to an end moves focus to the other button. Tab into a slide's controls scrolls the slide into view.
 - **ImageGallery**: each tile is a focusable button named for its image's alt text, and Enter, Space or a click opens the preview at that image. The preview dialog steps through the images with Left and Right, or its Previous and Next buttons, and Escape closes it.
 - **Slider** in range mode: one focusable control with two thumbs. Left, Right, Page Up, Page Down, Home and End move the active thumb, which a ring marks. Tab moves from the lower thumb to the upper one, then on to the next control; Shift+Tab goes back. The accessible name gives the label and both values.

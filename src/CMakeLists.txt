@@ -50,6 +50,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/range_slider.cpp
     renderer/layout/flex_layout.cpp
     renderer/theme/calm_theme.cpp
+    renderer/theme/elevation.cpp
     renderer/theme/typography.cpp
     renderer/theme/vector_icons.cpp
     renderer/markdown/highlight.cpp

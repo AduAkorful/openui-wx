@@ -53,9 +53,6 @@ int raised_margin(const wxWindow& window);
 void paint_raised(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radius, const wxColour& fill,
                   const CalmPalette& palette, double scale);
 void paint_rounded(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radius, const wxColour& fill);
-// A ring in the accent around a surface, faded by level from 1 to 0.
-void paint_glow(wxGraphicsContext& gc, const wxRect2DDouble& rect, double radius, const CalmPalette& palette,
-                double level, double scale);
 
 enum class CalmIcon { info, success, warning, danger };
 void paint_icon(wxGraphicsContext& gc, CalmIcon icon, const wxRect2DDouble& box, const wxColour& colour,

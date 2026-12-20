@@ -8,8 +8,8 @@
     ],
     "Card": [
       "Native",
-      "Native flex container sharing Stack's layout parameters. The card variant is a raised surface with a 12-pixel radius and layered hairline shadows, sunk paints a recessed rounded panel, both with 18-pixel padding, and clear pads only the sides. A card that arrives while a stream is open shows a fading accent highlight. Cards in a row share its width, as upstream's flex: 1.",
-      "Shadows are drawn inside the card's own bounds, so they do not spill over neighbours. Baseline alignment is approximated by centring.",
+      "Native flex container sharing Stack's layout parameters. As upstream, the card variant is a plain container inside a transparent 1-pixel border; sunk is a recessed panel with a hairline border, a 16-pixel radius, 18-pixel padding and upstream's shadow-m; clear pads only the sides. A sunk card that arrives while a stream is open fades in an accent tint. Cards in a row share its width, as upstream's flex: 1. The shadows and focus outlines of cards fall over the stacks, cards, card blocks and page around them, as upstream's CSS draws them.",
+      "Baseline alignment is approximated by centring. Inside other containers, such as a tab's page, a shadow stops at the card's edge.",
       "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "CardHeader": [
@@ -345,7 +345,7 @@
     "ImageGallery": [
       "Native",
       "Upstream's one- to five-tile grid layouts with the first image largest, reflowing to the panel width with height capped at 376 pixels, and narrow layouts up to 768 pixels wide. Tiles are rounded, cover-cropped buttons that open the preview at their image; past five, a \"Show All\" button sits in the last tile. The modal preview has captions, thumbnails, previous and next, and arrow-key navigation. Unapproved sources show a recessed fallback.",
-      "None",
+      "",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media, installed_sdk.gallery_preview"
     ],
     "Icon": [
@@ -375,7 +375,7 @@
     "ImageTextLarge": [
       "Native",
       "A full-width banner, 180 pixels tall with rounded corners and cover-cropped like upstream, 12 pixels above a heavy title and subtitle in inline Markdown, with an alt fallback.",
-      "None",
+      "",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "EntityList": [
@@ -411,60 +411,60 @@
     "SnippetCardBlock": [
       "Native",
       "Upstream's two-column grid of keyed snippet cards with a shared action; a responsive block shows one column up to 480 pixels wide. Rows share their tallest card's height, and the gap is upstream's space-m 12 pixels unless set.",
-      "Gaps below the 10 pixels of the two cards' shadow margins show as 10.",
+      "",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "SnippetCardItem": [
       "Native",
-      "A rounded card with rendered IconText or ImageText and optional Text or BoldText, stable explicit ID and typed item context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron stands in for a missing value. While a side is cut short, its full heading and content show as a tooltip, as upstream.",
+      "A rounded card with rendered IconText or ImageText and optional Text or BoldText, stable explicit ID and typed item context. With an action the whole card is one focusable button: a click, Enter or Space runs it, it casts upstream's shadow-s, which pointing at it drops, and focus draws upstream's 2-pixel accent outline 2 pixels out. A chevron stands in for a missing value. While a side is cut short, its full heading and content show as a tooltip, as upstream.",
       "",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "OverviewCardBlock": [
       "Native",
-      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (240-pixel cards, 200 in a block up to 480 wide) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards.",
-      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
+      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (240-pixel cards, 200 in a block up to 480 wide) pads its cards by upstream's 4 pixels above and below, clips their shadows past that, scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards.",
+      "Edge fades need GTK 3.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "OverviewCardItem": [
       "Native",
-      "A rounded column card with rendered media or text heading and optional metric, stable explicit ID and current shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron sits in its top row.",
+      "A rounded column card with rendered media or text heading and optional metric, stable explicit ID and current shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, it casts upstream's shadow-m, which pointing at it drops, and focus draws upstream's 2-pixel accent outline 2 pixels out. A chevron sits in its top row.",
       "",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "ContextCardBlock": [
       "Native",
-      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (280-pixel cards, 240 when responsive and narrow) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
-      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
+      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (280-pixel cards, 240 when responsive and narrow) pads its cards by upstream's 4 pixels above and below, clips their shadows past that, scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
+      "Edge fades need GTK 3.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "ContextCardItem": [
       "Native",
-      "A borderless rounded card with a plain or Tag title in secondary text above a heavy inline Markdown body, a gray wash and a stable explicit ID. A host-approved background image fills the card under a dark overlay, with white text and translucent tags. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron sits beside the title. A card on a picture is named by the picture's alt text, as upstream.",
+      "A borderless rounded card with a plain or Tag title in secondary text above a heavy inline Markdown body, a gray wash and a stable explicit ID. A host-approved background image fills the card under a dark overlay, with white text and translucent tags. With an action the whole card is one focusable button: a click, Enter or Space runs it, focus draws upstream's 2-pixel accent outline 2 pixels out. A chevron sits beside the title. A card on a picture is named by the picture's alt text, as upstream.",
       "",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "CompositeCardBlock": [
       "Native",
-      "Upstream's two-column grid with rows of two and a lone last card spanning the row, one column in a responsive block up to 480 pixels wide. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track of 320-pixel cards (280 when responsive and narrow) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
-      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
+      "Upstream's two-column grid with rows of two and a lone last card spanning the row, one column in a responsive block up to 480 pixels wide. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track of 320-pixel cards (280 when responsive and narrow) pads its cards by upstream's 4 pixels above and below, clips their shadows past that, scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
+      "Edge fades need GTK 3.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "CompositeCardItem": [
       "Native",
-      "A bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. The footer button keeps its own clicks and follows the card in Tab order.",
+      "A bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, it casts upstream's shadow-m, which pointing at it drops, and focus draws upstream's 2-pixel accent outline 2 pixels out. The footer button keeps its own clicks and follows the card in Tab order.",
       "Body sizing is not compacted.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "VisualCardBlock": [
       "Native",
-      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (320-pixel cards, 280 when responsive and narrow; visual cards are 280 tall) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
-      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
+      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (320-pixel cards, 280 when responsive and narrow; visual cards are 280 tall) pads its cards by upstream's 4 pixels above and below, clips their shadows past that, scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
+      "Edge fades need GTK 3.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "VisualCardItem": [
       "Native",
-      "A card at least 280 pixels tall: a host-approved picture fills it behind a darkening gradient, a translucent Tag sits at the top, and the BoldText body sits on a panel at its foot. Stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron badge sits at the top right, and the card is named by the picture's alt text, as upstream.",
+      "A card at least 280 pixels tall: a host-approved picture fills it behind a darkening gradient, a translucent Tag sits at the top, and the BoldText body sits on a panel at its foot. Stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, it casts upstream's shadow-s, which pointing at it drops, and focus draws upstream's 2-pixel accent outline 2 pixels out. A chevron badge sits at the top right, and the card is named by the picture's alt text, as upstream.",
       "",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],

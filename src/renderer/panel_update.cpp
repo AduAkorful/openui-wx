@@ -108,10 +108,10 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         const auto spec = detail::FlexSpec::from(node.extent);
         if (auto* flex = dynamic_cast<detail::FlexBoxSizer*>(children)) changed |= flex->set_justify(spec.justify);
         changed |= static_cast<detail::FlexPanel*>(widget.window)->set_variant(spec.variant);
-        // Upstream sunk cards pad all sides by space-l; clear cards pad only the sides.
-        // Raised cards keep a margin inside their edge for the shadow.
-        const int padding = spec.variant == 1 ? panel_.FromDIP(18) + detail::raised_margin(panel_)
-            : spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) : 0;
+        // Upstream's cards all have a 1 pixel border, transparent but for sunk cards, inside
+        // which sunk cards pad all sides by space-l and clear cards only the sides.
+        const int padding = spec.variant == 1 ? 1
+            : spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) + 1 : 0;
         const int sides = spec.variant == 1 || spec.variant == 2 ? wxALL : spec.variant == 3 ? wxLEFT | wxRIGHT : 0;
         if (auto* item = widget.window->GetSizer()->GetItem(widget.children)) {
             if (item->GetBorder() != padding || (item->GetFlag() & wxALL) != sides) {

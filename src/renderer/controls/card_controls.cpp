@@ -49,6 +49,8 @@ constexpr int narrow_window = 400;
 constexpr int snap_delay_ms = 150;
 // Pixels a carousel moves for one line of wheel scrolling.
 constexpr int wheel_line = 16;
+// Upstream's carousel tracks: space-2xs above and below.
+constexpr int track_padding = 4;
 
 int max_per_row(CardBlockKind kind) {
     return kind == CardBlockKind::snippet || kind == CardBlockKind::composite ? 2 : 3;
@@ -274,6 +276,9 @@ CardBlockControl::CardBlockControl(wxWindow* parent)
     // Cards paint their rounded corners and shadows over the page, so the block takes its colour.
     SetBackgroundColour(parent->GetBackgroundColour());
     viewport_->SetBackgroundColour(parent->GetBackgroundColour());
+    // The cards' shadows and focus outlines show over the track and past the block.
+    open_outside(*this);
+    paint_outside_beneath(*viewport_);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     layout->Add(viewport_, 1, wxEXPAND);
     SetSizer(layout);
@@ -336,8 +341,8 @@ bool CardBlockControl::update(CardBlockKind kind, bool carousel, bool responsive
     carousel_ = carousel;
     responsive_ = responsive;
     gap_ = gap;
-    // Each card keeps a margin for its shadow, so the gap between their surfaces is upstream's.
-    items_->set_gap(std::max(0, FromDIP(gap_) - 2 * raised_margin(*this)));
+    // Shadows and focus outlines show past the cards, so the gap is upstream's exactly.
+    items_->set_gap(FromDIP(gap_));
     reflow();
     return true;
 }
@@ -350,9 +355,10 @@ void CardBlockControl::reflow(bool notify_parent) {
     if (carousel_) {
         const auto* top = wxGetTopLevelParent(this);
         const bool narrow_top = top && top->GetClientSize().x <= FromDIP(narrow_window);
-        // The cards' shadow margins already hold upstream's space-2xs above and below the track.
+        // Upstream pads the track by space-2xs above and below, room for the cards' shadows
+        // and focus outlines inside the scrolling track that clips them.
         const int width = FromDIP(track_item_width(kind_, narrow_block, responsive_, narrow_top));
-        items_->set_track(width + 2 * raised_margin(*this), 0);
+        items_->set_track(width, FromDIP(track_padding));
     } else if (responsive_ && narrow_block) {
         items_->set_grid(1);
     } else if (responsive_ && width > 0 && width <= FromDIP(two_columns)) {
@@ -621,11 +627,14 @@ CardItemControl::CardItemControl(wxWindow* parent, CardLook look, bool action, b
     accessory_ = row->Add(0, 0, 0, align | wxLEFT, FromDIP(8));
     accessory_->Show(false);
     auto* layout = new wxBoxSizer(wxVERTICAL);
-    layout->Add(row, 1, wxEXPAND | wxALL, raised_margin(*this) + FromDIP(card_padding(look)));
+    layout->Add(row, 1, wxEXPAND | wxALL, FromDIP(card_padding(look)));
     SetSizer(layout);
+    follow_outside(*this);
     // The block sets each card's width; upstream's visual cards are at least 280 tall.
     if (look == CardLook::visual) SetMinSize({wxDefaultCoord, FromDIP(280)});
 }
+
+CardItemControl::~CardItemControl() { refresh_outside(*this); }
 
 wxColour CardItemControl::behind() const {
     return GetParent() ? GetParent()->GetBackgroundColour() : calm_palette().page;
@@ -751,7 +760,7 @@ bool CardItemControl::Layout() {
     // Upstream pushes the body to the card's foot when the card is taller than its content.
     if (foot_ && foot_->IsShown() && foot_->GetParent() == this) {
         const int inset = spec_.look == CardLook::visual ? FromDIP(panel_padding) : 0;
-        const int bottom = GetClientSize().y - raised_margin(*this) - FromDIP(card_padding(spec_.look)) - inset;
+        const int bottom = GetClientSize().y - FromDIP(card_padding(spec_.look)) - inset;
         const auto rect = foot_->GetRect();
         if (bottom - rect.height > rect.y) foot_->Move(rect.x, bottom - rect.height);
     }
@@ -842,19 +851,37 @@ void CardItemControl::paint_accessory(wxGraphicsContext& gc, const wxRect2DDoubl
     }
 }
 
+void CardItemControl::paint_outside(wxGraphicsContext& gc, const wxRect2DDouble& bounds) {
+    const double scale = GetDPIScaleFactor();
+    const double radius = card_radius(spec_.look) * scale;
+    // Upstream's clickable snippet and visual cards cast shadow-s, overview and composite
+    // cards shadow-m, and context cards none. Pointing at one drops its shadow, where
+    // upstream also shrinks it slightly.
+    if (can_activate() && !hovered()) {
+        const auto shadow = spec_.look == CardLook::snippet || spec_.look == CardLook::visual ? Shadow::s
+            : spec_.look == CardLook::overview || spec_.look == CardLook::composite             ? Shadow::m
+                                                                                                 : Shadow::none;
+        shadow_.paint(gc, bounds, radius, shadow, calm_palette(), *this);
+    }
+    if (focused()) {
+        // Upstream's focus-visible outline: 2 pixels of the accent, 2 pixels out.
+        auto ring = gc.CreatePath();
+        ring.AddRoundedRectangle(bounds.m_x - 3 * scale, bounds.m_y - 3 * scale, bounds.m_width + 6 * scale,
+                                 bounds.m_height + 6 * scale, radius + 3 * scale);
+        gc.SetBrush(*wxTRANSPARENT_BRUSH);
+        gc.SetPen(wxPen(calm_palette().accent, std::max(1, static_cast<int>(std::lround(2 * scale)))));
+        gc.StrokePath(ring);
+    }
+}
+
 void CardItemControl::paint(wxGraphicsContext& gc, const CalmPalette& palette) {
     const double scale = GetDPIScaleFactor();
-    const double margin = raised_margin(*this);
     const auto size = GetClientSize();
-    const wxRect2DDouble rect(margin, margin, size.x - 2 * margin, size.y - 2 * margin);
+    const wxRect2DDouble rect(0, 0, size.x, size.y);
     const double radius = card_radius(spec_.look) * scale;
-    const auto surface = fill(palette);
-    // Pointing at a clickable card drops its shadow, where upstream also shrinks it slightly.
-    if (can_activate() && !hovered()) {
-        paint_raised(gc, rect, radius, surface, palette, scale);
-    } else {
-        paint_rounded(gc, rect, radius, surface);
-    }
+    // The shadow and focus outline show past the rounded corners, as past the edges.
+    paint_outside(gc, rect);
+    paint_rounded(gc, rect, radius, fill(palette));
     if (pictured()) paint_picture(gc, rect, radius, palette);
     // Upstream's context cards have no outline; the others are outlined, more firmly when
     // they can be clicked.
@@ -878,14 +905,6 @@ void CardItemControl::paint(wxGraphicsContext& gc, const CalmPalette& palette) {
         gc.StrokePath(edge);
     }
     paint_accessory(gc, rect, palette);
-    if (focused()) {
-        auto ring = gc.CreatePath();
-        ring.AddRoundedRectangle(rect.m_x - 3 * scale, rect.m_y - 3 * scale, rect.m_width + 6 * scale,
-                                 rect.m_height + 6 * scale, radius + 3 * scale);
-        gc.SetBrush(*wxTRANSPARENT_BRUSH);
-        gc.SetPen(wxPen(palette.accent, std::max(1, static_cast<int>(std::lround(2 * scale)))));
-        gc.StrokePath(ring);
-    }
 }
 
 } // namespace openui::wx::detail

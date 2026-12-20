@@ -172,6 +172,8 @@ void ChartTooltip::paint() {
 #endif
     std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
     if (!gc) return;
+    // Hairlines are placed on pixel centres already; the context must not shift them again.
+    gc->DisableOffset();
     dc.SetFont(GetFont());
     const auto& palette = calm_palette();
     const int margin = raised_margin(*this);

@@ -4,6 +4,7 @@
 
 #include "controls/surface.hpp"
 #include "theme/calm_theme.hpp"
+#include "theme/elevation.hpp"
 
 #include <wx/panel.h>
 #include <wx/sizer.h>
@@ -155,9 +156,10 @@ struct CardItemSpec {
 // One card of a card block, drawn as upstream's card of its kind: a rounded panel that is
 // raised and outlined when the block's action makes the whole card one button. Context and
 // visual cards can carry a picture behind their content, darkened so text reads over it.
-class CardItemControl final : public ClickSurface, public TagSurface {
+class CardItemControl final : public ClickSurface, public TagSurface, public Elevated {
 public:
     CardItemControl(wxWindow* parent, CardLook look, bool action, bool tinted);
+    ~CardItemControl() override;
     bool update(const CardItemSpec& spec, ImageRegistry& images);
     wxBoxSizer* contents() const { return contents_; }
     // Places one of the card's parts the way upstream's card lays out that slot. The panel
@@ -167,6 +169,8 @@ public:
     bool unavailable() const { return !spec_.image.empty() && !picture_.IsOk(); }
     bool Layout() override;
     std::optional<Tone> tag_tone(const wxString& tone) const override;
+    // Upstream's shadow under a clickable card, and its focus outline.
+    void paint_outside(wxGraphicsContext& gc, const wxRect2DDouble& bounds) override;
 
 protected:
     void paint(wxGraphicsContext& gc, const CalmPalette& palette) override;
@@ -190,6 +194,7 @@ private:
     wxBitmap covered_;
     bool initialized_ = false;
     bool tooltips_pending_ = false;
+    ShadowPainter shadow_;
 };
 
 } // namespace openui::wx::detail

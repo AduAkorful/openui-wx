@@ -52,6 +52,7 @@ private:
     void on_release(wxMouseEvent& event);
     void on_hover(wxMouseEvent& event);
     void set_hovered(bool hovered);
+    void repaint();
     void activate();
     void apply_cursor();
     void keep_text(wxWindow& window) const;

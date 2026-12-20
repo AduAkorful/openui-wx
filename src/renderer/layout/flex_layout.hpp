@@ -6,6 +6,7 @@
 #include <wx/sizer.h>
 
 #include "../theme/calm_theme.hpp"
+#include "../theme/elevation.hpp"
 
 namespace openui::wx::detail {
 
@@ -41,14 +42,18 @@ private:
     int justify_ = 0;
 };
 
-// The container window for Stack and Card. Cards paint a raised surface with a soft shadow,
-// sunk cards a recessed panel, and stacks and clear cards take their parent's background.
-class FlexPanel final : public DisplayPanel, public Arrives {
+// The container window for Stack and Card. As upstream, a card is a plain container, a sunk
+// card a recessed, outlined panel casting upstream's shadow-m, and stacks and clear cards
+// take their parent's background. Each paints the shadows and focus outlines of the
+// elevated windows inside it.
+class FlexPanel final : public DisplayPanel, public Arrives, public Elevated {
 public:
     explicit FlexPanel(wxWindow* parent);
+    ~FlexPanel() override;
     bool set_variant(int variant);
     int variant() const { return variant_; }
     void arrive() override;
+    void paint_outside(wxGraphicsContext& gc, const wxRect2DDouble& bounds) override;
 
 private:
     void apply_background();
@@ -56,6 +61,7 @@ private:
 
     int variant_ = 0;
     Arrival arrival_;
+    ShadowPainter shadow_;
 };
 
 } // namespace openui::wx::detail

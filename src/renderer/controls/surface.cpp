@@ -2,6 +2,7 @@
 
 #include "controls/markdown_control.hpp"
 #include "theme/calm_theme.hpp"
+#include "theme/elevation.hpp"
 
 #include <wx/dcclient.h>
 #include <wx/brush.h>
@@ -57,18 +58,21 @@ ClickSurface::ClickSurface(wxWindow* parent) : wxPanel(parent) {
         dc.SetBrush(wxBrush(outside));
         dc.DrawRectangle(wxRect(GetClientSize()));
         std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
-        if (gc) paint(*gc, calm_palette());
+        if (!gc) return;
+        // Hairlines are placed on pixel centres already; the context must not shift them again.
+        gc->DisableOffset();
+        paint(*gc, calm_palette());
     });
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
         Refresh(false);
         event.Skip();
     });
     Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent& event) {
-        Refresh(false);
+        repaint();
         event.Skip();
     });
     Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& event) {
-        Refresh(false);
+        repaint();
         event.Skip();
     });
     Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& event) {
@@ -125,7 +129,7 @@ bool ClickSurface::set_action(bool clickable, bool enabled, const wxString& name
     atk.set_role(GetHandle(), clickable && atk.button_role() ? atk.button_role() : default_role_);
     set_gtk_accessible_name(GetHandle(), clickable ? name : wxString());
 #endif
-    Refresh(false);
+    repaint();
     return true;
 }
 
@@ -203,7 +207,13 @@ void ClickSurface::on_hover(wxMouseEvent& event) {
 void ClickSurface::set_hovered(bool hovered) {
     if (hovered_ == hovered) return;
     hovered_ = hovered;
-    if (can_activate()) Refresh(false);
+    if (can_activate()) repaint();
+}
+
+void ClickSurface::repaint() {
+    Refresh(false);
+    // A shadow or focus outline past the surface is painted by the containers behind it.
+    if (dynamic_cast<Elevated*>(this)) refresh_outside(*this);
 }
 
 void ClickSurface::activate() {

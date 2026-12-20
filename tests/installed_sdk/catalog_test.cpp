@@ -9,6 +9,7 @@
 #include <wx/datectrl.h>
 #include <wx/dialog.h>
 #include <wx/dateevt.h>
+#include <wx/dcscreen.h>
 #include <wx/evtloop.h>
 #include <wx/frame.h>
 #include <wx/image.h>
@@ -78,8 +79,8 @@ std::vector<int> card_rows(const wxSizer& layout) {
     return rows;
 }
 
-// The space a block leaves between its first two cards. Each card keeps a 5 pixel shadow margin
-// inside its bounds, so the visible gap is this plus twice that margin.
+// The space a block leaves between its first two cards. Shadows and focus outlines are painted
+// past the cards, so this is the gap a person sees.
 int card_spacing(wxSizer& layout) {
     if (layout.GetItemCount() < 2) return -1;
     const auto first = layout.GetItem(std::size_t{0})->GetWindow()->GetRect();
@@ -1707,17 +1708,18 @@ margin = Text("text", "Margin")
         auto* overview_track = track(*overview);
         auto* snippet_grid = snippet_track ? snippet_track->GetSizer() : nullptr;
         auto* overview_grid = overview_track ? overview_track->GetSizer() : nullptr;
-        const auto margins = 2 * snippets->FromDIP(5);
-        // Upstream's carousel cards keep one width, 240 pixels for an overview, past the shadow.
+        // Upstream's carousel cards keep one width, 240 pixels for an overview.
         const auto card_width = [overview_grid](std::size_t index) {
             return overview_grid->GetItem(index)->GetWindow()->GetSize().x;
         };
         if (!require(!north_card->AcceptsFocus() && !revenue_card->AcceptsFocus()
                      && snippet_grid && snippet_grid->GetItemCount() == 2 && card_rows(*snippet_grid) == std::vector{2}
-                     && card_spacing(*snippet_grid) + margins == snippets->FromDIP(12)
+                     && card_spacing(*snippet_grid) == snippets->FromDIP(12)
                      && overview_grid && overview_grid->GetItemCount() == 4 && card_rows(*overview_grid) == std::vector{4}
-                     && card_width(0) == overview->FromDIP(240) + margins && card_width(3) == card_width(0)
-                     && card_spacing(*overview_grid) == 0,
+                     && card_width(0) == overview->FromDIP(240) && card_width(3) == card_width(0)
+                     // Gaps below 10 pixels hold, and upstream's track pads by space-2xs.
+                     && card_spacing(*overview_grid) == overview->FromDIP(6)
+                     && overview_grid->GetItem(std::size_t{0})->GetWindow()->GetPosition().y == overview->FromDIP(4),
                      "card grid, carousel, gaps or streaming action state is incorrect")) return false;
         overview_track->Scroll(overview->FromDIP(60), 0);
         const auto carousel_offset = overview_track->GetViewStart().x;
@@ -1753,7 +1755,7 @@ revenueMetric = MetricIndicatorInline("$44", "Total", {direction: "up", value: 8
                      && named<wxPanel>(*panel_, "north") == north && north->GetParent() == north_card
                      && named<wxPanel>(*panel_, "south") == south && south->GetParent() == south_card
                      && snippet_grid->GetItem(1)->GetWindow() == north_card
-                     && wxWindow::FindFocus() == north_card && card_spacing(*snippet_grid) == 0
+                     && wxWindow::FindFocus() == north_card && card_spacing(*snippet_grid) == snippets->FromDIP(4)
                      && named<wxPanel>(*panel_, "overview") == overview && revenue->GetParent() == revenue_card
                      && named<wxPanel>(*panel_, "revenueMetric") == metric
                      && card_rows(*overview_grid) == std::vector{2, 2}
@@ -1865,7 +1867,7 @@ lisbon = VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:w
         auto* product_grid = grid(*products);
         auto* place_grid = grid(*places);
         if (!require(!plan->AcceptsFocus() && !lamp->AcceptsFocus() && !lisbon->AcceptsFocus()
-                     && context_grid && card_rows(*context_grid) == std::vector{2} && card_spacing(*context_grid) == 0
+                     && context_grid && card_rows(*context_grid) == std::vector{2} && card_spacing(*context_grid) == contexts->FromDIP(8)
                      && product_grid && card_rows(*product_grid) == std::vector{2}
                      && place_grid && place_grid->GetItemCount() == 1,
                      "rich card layout or streaming action state is incorrect")) return false;
@@ -2640,11 +2642,13 @@ e = Button("Epsilon")
 f = Button("Zeta")
 centred = Stack([narrow], "column", "m", "center")
 narrow = Button("Narrow")
-cards = Stack([sunk, clear], "row", "none")
+cards = Stack([sunk, clear, plain], "row", "none")
 sunk = Card([one], "sunk")
 one = TextContent("Sunk card")
 clear = Card([two], "clear")
 two = TextContent("Clear card")
+plain = Card([three])
+three = TextContent("Plain card")
 wrapped = Stack([)OPENUI";
         for (int index = 0; index < 14; ++index) source += (index ? ", " : "") + std::string("Button(\"Wrapping button ") + std::to_string(index) + "\")";
         source += "], \"row\", \"s\", \"start\", \"start\", true)\n";
@@ -2679,11 +2683,36 @@ wrapped = Stack([)OPENUI";
         auto* clear = window("clear");
         auto* one = window("one");
         auto* two = window("two");
+        auto* plain = window("plain");
+        auto* three = window("three");
+        auto* cards = window("cards");
         const int padding = panel_->FromDIP(18);
-        if (!require(sunk && clear && one && two && std::abs(sunk->GetSize().x - clear->GetSize().x) <= slack
+        // Upstream's default card is a plain container; a sunk card is a recessed panel.
+        if (!require(sunk && clear && plain && one && two && three && cards
+                     && std::abs(sunk->GetSize().x - clear->GetSize().x) <= slack
+                     && std::abs(plain->GetSize().x - clear->GetSize().x) <= slack
                      && one->GetPosition().x >= padding && one->GetPosition().y >= padding
-                     && two->GetPosition().x >= padding && two->GetPosition().y < padding,
-                     "cards did not share the row or pad by variant")) return false;
+                     && two->GetPosition().x >= padding && two->GetPosition().y < padding
+                     && three->GetPosition().x < padding && three->GetPosition().y < padding
+                     && plain->GetBackgroundColour() == cards->GetBackgroundColour()
+                     && sunk->GetBackgroundColour() != cards->GetBackgroundColour(),
+                     "cards did not share the row or pad and fill by variant")) return false;
+        // Upstream's shadow-m falls past the sunk card's bottom edge, over what lies beneath.
+        panel_->Refresh();
+        panel_->Update();
+        wxTheApp->Yield(true);
+        const auto below = [&](int offset) {
+            const auto point = sunk->ClientToScreen(wxPoint(sunk->GetSize().x / 2, sunk->GetSize().y + offset));
+            wxScreenDC screen;
+            wxColour colour;
+            screen.GetPixel(point, &colour);
+            return colour;
+        };
+        const auto shade = below(panel_->FromDIP(2));
+        const auto clean = below(panel_->FromDIP(10));
+        if (!require(shade.IsOk() && clean.IsOk() && shade.Red() + shade.Green() + shade.Blue()
+                                                         < clean.Red() + clean.Green() + clean.Blue(),
+                     "the sunk card's shadow did not fall past its bounds")) return false;
         auto* wrapped = window("wrapped");
         auto* sizer = wrapped ? wxDynamicCast(wrapped->GetSizer()->GetItem(std::size_t{1})->GetSizer(), wxWrapSizer) : nullptr;
         bool lines = false;

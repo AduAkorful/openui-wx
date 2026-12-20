@@ -395,8 +395,15 @@ void ChartCanvas::paint() {
     wxAutoBufferedPaintDC buffer(this);
     wxGCDC dc(buffer);
     auto* gc = dc.GetGraphicsContext();
-    Ink ink{wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW), wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT),
-            {}, calm_palette()};
+    // Upstream's charts are see-through, showing the card or page behind them.
+    auto background = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+    for (const wxWindow* ancestor = GetParent(); ancestor; ancestor = ancestor->GetParent()) {
+        if (ancestor->UseBackgroundColour()) {
+            background = ancestor->GetBackgroundColour();
+            break;
+        }
+    }
+    Ink ink{background, wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT), {}, calm_palette()};
     ink.series = chart_colours(ink.background);
     dc.SetFont(GetFont());
     dc.SetBackground(wxBrush(ink.background));
@@ -435,11 +442,11 @@ void ChartCanvas::paint() {
 
 void ChartCanvas::paint_active_dot(wxGraphicsContext& gc, CurvePoint centre, const wxColour& colour,
                                    const Ink& ink) const {
-    // Upstream's active dot: a ring in the surface colour around a dot in the series colour.
+    // Upstream's active dot: a ring in the background colour around a dot in the series colour.
     const double outer = FromDIP(4);
     const double inner = FromDIP(2);
     gc.SetPen(wxPen(ink.palette.line, FromDIP(1)));
-    gc.SetBrush(wxBrush(ink.palette.surface));
+    gc.SetBrush(wxBrush(ink.background));
     gc.DrawEllipse(centre.x - outer, centre.y - outer, 2 * outer, 2 * outer);
     gc.SetPen(*wxTRANSPARENT_PEN);
     gc.SetBrush(wxBrush(colour));

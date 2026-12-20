@@ -18,8 +18,8 @@ Colours come from the desktop theme, so the same page follows light and dark the
 
 <table>
   <tr>
-    <td><img src="docs/images/report-light.png" alt="The finished sales report in the Adwaita light theme: white raised cards on a pale grey page, a tinted warning callout, a bar chart, a form with blue primary, secondary, flat and destructive buttons, status tag pills and numbered steps."></td>
-    <td><img src="docs/images/report-dark.png" alt="The same sales report in the Adwaita dark theme, with dark cards on a darker page and the callouts, tags and buttons recoloured to match."></td>
+    <td><img src="docs/images/report-light.png" alt="The finished sales report in the Adwaita light theme on a pale grey page: three recessed metric tiles, a tinted warning callout, a bar chart, a form with blue primary, secondary, flat and destructive buttons, status tag pills and numbered steps."></td>
+    <td><img src="docs/images/report-dark.png" alt="The same sales report in the Adwaita dark theme, with lighter tiles on a dark page and the callouts, tags and buttons recoloured to match."></td>
   </tr>
 </table>
 

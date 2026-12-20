@@ -10,9 +10,9 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - `CONTRIBUTING.md`, `SECURITY.md`, `.clang-format` and `.editorconfig`.
 - An MIT `LICENSE`, installed with the SDK in `share/OpenUIWX/licenses/`, at the root of the Linux archive and in the wheel, which now declares its license in its metadata.
 
-- A theme-derived appearance. Cards are raised surfaces with layered shadows on a page tone; sunk cards are recessed panels. Callout and TextCallout panels are tinted for their variant and carry a status icon. Tags and TagBlock tags are tinted pills. Steps have numbered markers joined by a connector. CardHeader titles are larger.
+- A theme-derived appearance. As upstream, Card is a plain container and a sunk card a recessed, outlined panel casting upstream's shadow-m, on a page tone. Callout and TextCallout panels are tinted for their variant and carry a status icon. Tags and TagBlock tags are tinted pills. Steps have numbered markers joined by a connector. CardHeader titles are larger.
 - Button variants, destructive type and sizes, mapped on GTK to the desktop theme's button styles through renderer-scoped style classes.
-- An accent highlight that fades on cards and callouts arriving while a stream is open, skipped when the desktop turns animations off.
+- An accent highlight that fades on sunk cards and callouts arriving while a stream is open, skipped when the desktop turns animations off.
 - DatePicker range mode: start and end pickers that submit upstream's `{from, to}` value with YYYY-MM-DD dates, the earlier date first.
 - A blocked form submission moves keyboard focus to the first visible invalid field.
 - Table cells can hold components. A column built with `@Each`, such as an action column of Buttons or a status column of Tags, renders as a grid of native controls with a header band and row rules. A grid holds at most 256 cells.
@@ -20,7 +20,9 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - `ActionEvent::url` carries the address of an `open_url` action. `message` stays empty for it, as upstream.
 - ImageGallery uses upstream's one- to five-tile layouts with rounded, cover-cropped tiles, a "Show All" button past five images, and a modal preview with captions, thumbnails, previous and next, and arrow keys. The grid reflows to the panel width, capped at 376 pixels tall, with upstream's narrow layouts up to 768 pixels wide, and each tile is a button that opens the preview at its image.
 - ImageTextLarge shows a full-width, 180-pixel banner with rounded corners above its text.
-- Card blocks lay out their grids as upstream: rows of three with pairs placed as upstream's row plans, or two for snippet and composite cards, one or two columns in narrow responsive blocks, and rows that share their tallest card's height. Carousels are fixed-width tracks with upstream's card widths, no scrollbar, a horizontal or Shift wheel, and faded edges where more cards lie beyond. The default gap is upstream's 12 pixels.
+- Card blocks lay out their grids as upstream: rows of three with pairs placed as upstream's row plans, or two for snippet and composite cards, one or two columns in narrow responsive blocks, and rows that share their tallest card's height. Carousels are fixed-width tracks with upstream's card widths and 4-pixel padding, no scrollbar, a horizontal or Shift wheel, and faded edges where more cards lie beyond. The default gap is upstream's 12 pixels, and smaller gaps hold.
+- Shadows and focus outlines fall past the cards over the page, stacks and card tracks around them, as upstream's CSS draws them: upstream's downward shadow-s and shadow-m, blurred, under clickable cards and sunk cards, and a 2-pixel accent outline 2 pixels out on a focused card.
+- Charts are see-through, as upstream's, showing the card or page behind them.
 - Carousel fades its edges, floats round chevron buttons over them only while there is more to see, and snaps to the nearest slide after a wheel or trackpad scroll.
 - Modal is drawn over the panel as upstream's dialog: a dimmed backdrop, a rounded card with a header holding the title and a close X, and a scrolling body. A click on the backdrop dismisses it, as do the X and Escape.
 - EditableTable date cells open upstream's calendar popover over the page: month and year dropdowns above Sunday-first days, picked by a click or the keyboard as in react-day-picker, and shown as "Jan 5, 2026" or "Select a date" with a chevron. Column headers carry upstream's type icons.
@@ -86,6 +88,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Axis captions round an exact half away from zero, as upstream's do, so a tick at 12,500 reads 13K rather than 12K. A tick near the largest number a double holds was captioned with hundreds of digits; it now takes an exponent, as upstream's does.
 - Pie and radial chart legends wrote values from 1,000 up in exponent notation. They now group thousands, as the tooltip does.
 - Radar chart legend names could run past the chart's edge. The legend now makes room for its widest name and shortens longer names.
+- Hairline outlines on cards, sunk cards, callouts, the modal and chart tooltips were drawn half a pixel off, blurring across two pixels on their top and left edges. They are now one crisp pixel.
 
 ## 0.1.0 - 2026-12-19
 

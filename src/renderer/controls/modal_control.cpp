@@ -91,6 +91,8 @@ private:
         wxPaintDC dc(this);
         std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
         if (!gc) return;
+        // Hairlines are placed on pixel centres already; the context must not shift them again.
+        gc->DisableOffset();
         const auto& palette = calm_palette();
         const auto size = GetClientSize();
         const double radius = FromDIP(card_radius);
