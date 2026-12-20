@@ -179,6 +179,13 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = table;
         break;
     }
+    case NodeKind::table_grid: {
+        // Component cells are real controls, laid out row by row like upstream's table.
+        auto* grid = new detail::TableGrid(parent);
+        widget.window = grid;
+        widget.children = grid->cells();
+        break;
+    }
     case NodeKind::notebook:
         widget.notebook = new wxNotebook(parent, wxID_ANY);
         widget.window = widget.notebook;

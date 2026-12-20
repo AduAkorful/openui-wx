@@ -38,6 +38,7 @@ const CARD_ITEM: u32 = 26;
 const MODAL: u32 = 27;
 const EDITABLE_TABLE: u32 = 28;
 const DATE_RANGE: u32 = 29;
+const TABLE_GRID: u32 = 30;
 
 #[repr(C)]
 #[derive(Default)]
@@ -547,6 +548,7 @@ impl Snapshot {
         let mut form_name = form;
         let mut card_item = false;
         let mut carousel = false;
+        let mut table_grid = false;
         match element.name.as_str() {
             "Stack" | "Card" => {
                 node.kind = layout(false);
@@ -725,7 +727,7 @@ impl Snapshot {
             }
             "Slider" if self.slider(element, form, runtime, &mut node) => {}
             "DatePicker" => self.date_picker(element, form, runtime, &mut node),
-            "Table" => self.table(element, &mut node),
+            "Table" => table_grid = self.table(element, &mut node),
             "BarChart" | "HorizontalBarChart" | "LineChart" | "AreaChart" | "RadarChart" => {
                 self.chart(element, &mut node)
             }
@@ -903,6 +905,9 @@ impl Snapshot {
         }
         if carousel {
             self.carousel_slides(element, index, form_name, runtime)?;
+        }
+        if table_grid {
+            self.table_cells(element, index, form_name, runtime)?;
         }
         if element.name == "Steps" {
             // Each step carries its 1-based position and the step count, so the renderer can

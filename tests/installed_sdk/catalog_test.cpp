@@ -33,6 +33,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -271,7 +272,7 @@ more = AccordionItem("details", "Renamed section", [code])
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
-            || !verify_password() || !verify_invalid_focus() || !verify_date_range()
+            || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_table_grid()
             || !verify_flex_layout()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
@@ -1325,6 +1326,32 @@ when = DatePicker("when", "range", {required: true})
         return require(actions_ == before + 1 && action_ && action_->form_name == "trip"
                        && action_->form_json.find(R"("value":{"from":"2026-12-20","to":"2026-12-24"})") != std::string::npos,
                        "the range did not submit both dates");
+    }
+
+    bool verify_table_grid() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI($people = [{name: "Ada", state: "Active"}, {name: "Lin", state: "Away"}]
+root = Stack([people])
+people = Table([Col("Name", $people.name), Col("Status", @Each($people, "p", Tag(p.state))), Col("Actions", @Each($people, "p", Button("Edit", @ToAssistant("Edit " + p.name))), "action")])
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "table grid fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* grid = named<wxWindow>(*panel_, "people");
+        std::vector<wxButton*> buttons;
+        if (grid) {
+            for (auto* child : grid->GetChildren()) {
+                if (auto* button = wxDynamicCast(child, wxButton); button && button->GetLabelText() == "Edit") {
+                    buttons.push_back(button);
+                }
+            }
+        }
+        auto* sizer = grid ? wxDynamicCast(grid->GetSizer(), wxFlexGridSizer) : nullptr;
+        if (!require(sizer && sizer->GetCols() == 3 && sizer->GetItemCount() == 9 && buttons.size() == 2,
+                     "a table with component cells is not a grid of native controls")) return false;
+        const auto before = actions_;
+        command(*buttons[1], wxEVT_BUTTON);
+        return require(actions_ == before + 1 && action_ && action_->message == "Edit Lin",
+                       "an action column button did not dispatch its row's action");
     }
 
     bool verify_flex_layout() {

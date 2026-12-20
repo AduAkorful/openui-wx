@@ -31,6 +31,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/card_controls.cpp
     renderer/controls/data_table.cpp
     renderer/controls/date_range_control.cpp
+    renderer/controls/table_grid.cpp
     renderer/controls/editable_table_control.cpp
     renderer/controls/list_controls.cpp
     renderer/controls/markdown_control.cpp

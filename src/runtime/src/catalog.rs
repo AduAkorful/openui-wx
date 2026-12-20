@@ -50,6 +50,8 @@ pub(super) const PASSWORD: u32 = 2147483648;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
+// Component cells are native controls, so a grid table has a smaller budget than a data view.
+const MAX_GRID_CELLS: usize = 256;
 pub(super) const MAX_TABLE_ROWS: usize = 1024;
 const MAX_CATEGORIES: usize = 128;
 const MAX_SERIES: usize = 12;
@@ -719,7 +721,11 @@ impl Snapshot {
         node.interaction = Interaction::Field(Box::new(field));
     }
 
-    pub(super) fn table(&mut self, element: &Element, node: &mut Node) {
+    /// Projects a Table. Text and number cells become a native data view. When any cell is a
+    /// component, such as an action column's Button or a Tag made with Each, the table becomes
+    /// a grid of native controls, as upstream renders cell components in place; returns true
+    /// so the caller projects the cells with `table_cells`.
+    pub(super) fn table(&mut self, element: &Element, node: &mut Node) -> bool {
         node.kind = TABLE;
         let mut headers = Vec::new();
         let mut columns = Vec::new();
@@ -729,10 +735,15 @@ impl Snapshot {
             };
             headers.push(Cell::label(prop(column, "label")));
             columns.push(items(column, "data"));
-            if prop(column, "type") == "action" {
-                self.diagnostics
-                    .push(("unsupported-table-column-action", node.statement.clone()));
-            }
+        }
+        if columns
+            .iter()
+            .any(|column| column.iter().any(|cell| matches!(cell, Value::Element(_))))
+        {
+            node.kind = TABLE_GRID;
+            node.key.push_str(":grid");
+            node.aux = i32::try_from(headers.len()).unwrap_or(i32::MAX);
+            return true;
         }
         let rows = columns.iter().map(|column| column.len()).max().unwrap_or(0);
         if items(element, "columns").len() > MAX_COLUMNS || rows > MAX_TABLE_ROWS {
@@ -750,6 +761,82 @@ impl Snapshot {
                     .collect(),
             );
         }
+        false
+    }
+
+    /// Pushes a grid table's cells in row order: a bold header label per column, then each
+    /// row's cells. A component cell is projected as itself; any other value, or a component
+    /// that projects nothing, becomes a label, so every cell holds exactly one grid position.
+    pub(super) fn table_cells(
+        &mut self,
+        element: &Element,
+        index: usize,
+        form: Option<&str>,
+        runtime: &Runtime,
+    ) -> Result<(), ()> {
+        let columns: Vec<_> = items(element, "columns")
+            .iter()
+            .take(MAX_COLUMNS)
+            .filter_map(|value| match value {
+                Value::Element(column) => Some((prop(column, "label"), items(column, "data"))),
+                _ => None,
+            })
+            .collect();
+        let rows = columns
+            .iter()
+            .map(|(_, data)| data.len())
+            .max()
+            .unwrap_or(0);
+        let fit = (MAX_GRID_CELLS / columns.len().max(1)).saturating_sub(1);
+        if rows > fit {
+            self.diagnostics
+                .push(("table-size-limit", self.nodes[index].statement.clone()));
+        }
+        for (column, (label, _)) in columns.iter().enumerate() {
+            self.cell_label(index, &format!("header:{column}"), label.to_string(), true)?;
+        }
+        for row in 0..rows.min(fit) {
+            for (column, (_, data)) in columns.iter().enumerate() {
+                let occurrence = format!("{row}:{column}");
+                let before = self.nodes.len();
+                match data.get(row) {
+                    Some(Value::Element(cell)) => {
+                        self.push(cell, index, "cell", &occurrence, form, runtime)?
+                    }
+                    other => {
+                        let text = other.map_or_else(String::new, label_value);
+                        self.cell_label(index, &occurrence, text, false)?;
+                    }
+                }
+                if self.nodes.len() == before {
+                    self.cell_label(index, &occurrence, String::new(), false)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn cell_label(
+        &mut self,
+        parent: usize,
+        place: &str,
+        text: String,
+        bold: bool,
+    ) -> Result<(), ()> {
+        if self.nodes.len() == MAX_NODES {
+            return Err(());
+        }
+        let key = format!("{}/cell:Label:{place}", self.nodes[parent].key);
+        self.nodes.push(Node {
+            parent,
+            kind: LABEL,
+            key,
+            component: "Label".to_owned(),
+            text,
+            bold,
+            ..Node::default()
+        });
+        Ok(())
     }
 
     pub(super) fn card_block(&mut self, element: &Element, node: &mut Node) {
@@ -2868,6 +2955,58 @@ stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", 
                 .form_json
                 .contains(r#""topic":{"componentType":"select","value":"2"}"#)
         );
+    }
+
+    #[test]
+    fn a_table_with_component_cells_becomes_a_grid_of_controls() {
+        let mut page = Session::new().unwrap();
+        page.ingest(
+            r#"$people = [{name: "Ada", state: "Active"}, {name: "Lin", state: "Away"}]
+root = Stack([people])
+people = Table([Col("Name", $people.name), Col("Status", @Each($people, "p", Tag(p.state, null, "sm", "success"))), Col("Actions", @Each($people, "p", Button("Edit", @ToAssistant("Edit " + p.name))), "action")])
+"#,
+            2,
+        )
+        .unwrap();
+        let grid = page
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.statement == "people")
+            .unwrap();
+        assert_eq!(page.snapshot.nodes[grid].kind, TABLE_GRID);
+        assert_eq!(page.snapshot.nodes[grid].aux, 3);
+        let cells: Vec<_> = page
+            .snapshot
+            .nodes
+            .iter()
+            .filter(|node| node.parent == grid)
+            .map(|node| (node.component.as_str(), node.text.as_str(), node.bold))
+            .collect();
+        assert_eq!(
+            cells,
+            [
+                ("Label", "Name", true),
+                ("Label", "Status", true),
+                ("Label", "Actions", true),
+                ("Label", "Ada", false),
+                ("Tag", "Active", false),
+                ("Button", "Edit", false),
+                ("Label", "Lin", false),
+                ("Tag", "Away", false),
+                ("Button", "Edit", false),
+            ]
+        );
+        assert!(page.snapshot.diagnostics.is_empty());
+        let lin = page
+            .snapshot
+            .nodes
+            .iter()
+            .rposition(|node| node.kind == BUTTON)
+            .unwrap();
+        page.click(lin).unwrap();
+        assert_eq!(page.events.len(), 1);
+        assert_eq!(page.events[0].message, "Edit Lin");
     }
 
     #[test]

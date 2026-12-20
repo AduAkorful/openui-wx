@@ -16,6 +16,7 @@
 #include "controls/modal_control.hpp"
 #include "layout/flex_layout.hpp"
 #include "controls/date_range_control.hpp"
+#include "controls/table_grid.hpp"
 #include "controls/editable_table_control.hpp"
 #include "platform/gtk_accessibility.hpp"
 

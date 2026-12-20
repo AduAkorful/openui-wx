@@ -241,16 +241,16 @@
       "installed_sdk.native_catalog"
     ],
     "Table": [
-      "Partial",
-      "Native read-only data view with bounded rows and columns.",
-      "Action-typed columns are not supported. No virtualization or rich cell semantics.",
-      "duplicate_tabs_and_wide_tables_have_bounded_projection, installed_sdk.native_catalog"
+      "Native",
+      "Native data view with bounded rows and columns for text and number cells. When any cell is a component, such as an action column's Button or a Tag made with @Each, the table becomes a grid of native controls with a header band and row rules, and each cell's actions dispatch as they would outside the table.",
+      "No virtualization or column sorting. A grid table holds at most 256 cells.",
+      "duplicate_tabs_and_wide_tables_have_bounded_projection, a_table_with_component_cells_becomes_a_grid_of_controls, installed_sdk.native_catalog"
     ],
     "Col": [
       "Data mapping",
-      "Table consumes the label and scalar data.",
-      "Action-typed cells are not supported.",
-      "installed_sdk.native_catalog"
+      "Table consumes the label, scalar data and component cells. The type hint does not change rendering, as upstream.",
+      "None.",
+      "a_table_with_component_cells_becomes_a_grid_of_controls, installed_sdk.native_catalog"
     ],
     "BarChart": [
       "Native",

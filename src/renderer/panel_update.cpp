@@ -264,6 +264,10 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux,
             (node.flags & detail::carousel_paged) != 0);
         break;
+    case NodeKind::table_grid: {
+        changed = static_cast<detail::TableGrid*>(widget.window)->set_columns(node.aux);
+        break;
+    }
     case NodeKind::date_range:
         changed = static_cast<detail::DateRangeControl*>(widget.window)->update(text);
         break;

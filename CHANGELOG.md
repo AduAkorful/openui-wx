@@ -15,6 +15,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - An accent highlight that fades on cards and callouts arriving while a stream is open, skipped when the desktop turns animations off.
 - DatePicker range mode: start and end pickers that submit upstream's `{from, to}` value with YYYY-MM-DD dates, the earlier date first.
 - A blocked form submission moves keyboard focus to the first visible invalid field.
+- Table cells can hold components. A column built with `@Each`, such as an action column of Buttons or a status column of Tags, renders as a grid of native controls with a header band and row rules. A grid holds at most 256 cells.
 
 ### Changed
 

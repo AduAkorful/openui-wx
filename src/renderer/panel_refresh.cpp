@@ -116,6 +116,11 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
             const bool in_steps = node.parent != no_parent && detail::copy(views[node.parent].component) == "Steps";
             int flags = wxEXPAND | (in_card_block || in_steps ? 0 : wxALL);
             int border = in_card_block || in_steps ? 0 : panel_.FromDIP(node.parent == no_parent ? 12 : 4);
+            if (node.parent != no_parent && views[node.parent].kind == NodeKind::table_grid) {
+                // Cells keep their natural size, so buttons and tags do not stretch to the column.
+                flags = wxALIGN_CENTER_VERTICAL | wxALL;
+                border = panel_.FromDIP(6);
+            }
             if (node.parent != no_parent && (views[node.parent].kind == NodeKind::column
                                              || views[node.parent].kind == NodeKind::row)) {
                 const auto spec = detail::FlexSpec::from(views[node.parent].extent);
