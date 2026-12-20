@@ -2,7 +2,7 @@
 
 include(CMakeFindDependencyMacro)
 if(@OPENUIWX_BUILD_RENDERER@)
-    find_dependency(wxWidgets 3.2 COMPONENTS core base adv richtext)
+    find_dependency(wxWidgets 3.2 COMPONENTS core base adv)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/OpenUIWXTargets.cmake")
 check_required_components(OpenUIWX)

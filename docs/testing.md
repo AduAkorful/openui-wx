@@ -37,7 +37,9 @@ ctest --preset dev -L native          # tests that need a display
 | `core.bar_layout`, `core.polar_layout`, `core.point_layout` | Chart geometry: scales, stacking, signed values, polar angles, gaps and bounds |
 | `core.axis_scale` | Axis ticks and niced domains against d3's own output, tick captions and caption fitting against upstream's, and domains too large to nice |
 | `core.chart_hover` | Chart curves against d3's paths, the tooltip number format, hit testing and the text read for a focused part |
-| `core.markdown` | The bounded Markdown parser and its truncation rules |
+| `core.markdown` | Block and inline structure against micromark's, the parser upstream uses, with and without GitHub extensions, plus the parser's bounds and truncation rules |
+| `core.markdown_layout` | Block spacing as upstream's stylesheet collapses it, list and quote indents, list markers, quote marks and the Pango markup for inline styles and links |
+| `core.highlight` | Code colours against Prism's under vscDarkPlus and oneLight for every highlighted language, and a fuzzed tokenizer that always ends |
 | `runtime.adapter` | `cargo test` for the runtime adapter, including the conformance fixtures |
 | `native.wxwidgets_smoke` | A wxWidgets window can be created and shown |
 | `native.workbench` | Offline replay with typing during the stream: focus, caret and form submission survive new chunks |

@@ -73,11 +73,13 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     case NodeKind::label: {
         const auto component = detail::copy(node.component);
         if (node.flags & detail::markdown_label) {
-            auto* label = new detail::MarkdownLabel(parent);
-            label->set_on_link([this, key, label, lifetime](const std::string& url) {
-                if (!lifetime.expired() && is_current(key, label)) follow_link(key, url);
+            // TextContent reads GitHub Flavored Markdown with line breaks, as upstream's
+            // TextContentWrapper adds remark-gfm and remark-breaks.
+            auto* text = new detail::MarkdownView(parent, {.gfm = true, .breaks = true});
+            text->set_on_link([this, key, text, lifetime](const std::string& url) {
+                if (!lifetime.expired() && is_current(key, text)) follow_link(key, url);
             });
-            widget.window = label;
+            widget.window = text;
         } else if (component == "Callout" || component == "TextCallout") {
             widget.window = new detail::TextBlock(parent, detail::BlockKind::callout);
         } else if (component == "StepsItem") {
@@ -294,6 +296,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     }
     case NodeKind::modal: {
         auto* modal = new detail::ModalControl(parent);
+        // A dialog keeps its events to itself, so its content asks for layout here.
+        modal->dialog()->Bind(detail::EVT_OPENUI_RELAYOUT, [this](wxCommandEvent&) { schedule_relayout(); });
         widget.window = modal;
         widget.child_parent = modal->content();
         widget.children = modal->children();
@@ -340,7 +344,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = new detail::GalleryControl(parent);
         break;
     case NodeKind::markdown: {
-        auto* markdown = new detail::MarkdownControl(parent);
+        auto* markdown = new detail::MarkdownView(parent, {});
         markdown->set_on_link([this, key, markdown, lifetime](const std::string& url) {
             if (!lifetime.expired() && is_current(key, markdown)) follow_link(key, url);
         });
@@ -348,13 +352,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     case NodeKind::code: {
-        auto* code = new wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
-                                    wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
-        auto font = code->GetFont();
-        font.SetFamily(wxFONTFAMILY_TELETYPE);
-        code->SetFont(font);
-        code->SetMinSize({panel_.FromDIP(180), panel_.FromDIP(100)});
-        widget.window = code;
+        // Upstream's CodeBlock is always drawn in vscDarkPlus, whatever the page's theme.
+        widget.window = new detail::CodeView(parent, true);
         break;
     }
     }

@@ -92,7 +92,7 @@ class Verification:
 
     def saved_label(self) -> str:
         label = self.named("saved")
-        return label.GetLabelText() if label else ""
+        return label.GetLabel() if label else ""
 
     def edit(self, text: str) -> None:
         self.named("draft").SetValue(text)

@@ -19,7 +19,7 @@ if(WIN32 AND NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
 endif()
 
 if(OPENUIWX_BUILD_RENDERER)
-    find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base adv richtext)
+    find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base adv)
     include(RustRuntime)
 elseif(BUILD_TESTING AND OPENUIWX_NATIVE_SMOKE)
     find_package(wxWidgets 3.2 REQUIRED COMPONENTS core base)

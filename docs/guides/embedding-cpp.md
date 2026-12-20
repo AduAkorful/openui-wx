@@ -14,7 +14,7 @@ add_executable(my_host WIN32 main.cpp)
 target_link_libraries(my_host PRIVATE OpenUIWX::Renderer)
 ```
 
-Configure with `-DCMAKE_PREFIX_PATH=/path/to/sdk`. The package finds wxWidgets 3.2 for you. `OpenUIWX::Renderer` brings in the wxWidgets core, base, adv and richtext libraries; you do not need Cargo or Rust.
+Configure with `-DCMAKE_PREFIX_PATH=/path/to/sdk`. The package finds wxWidgets 3.2 for you. `OpenUIWX::Renderer` brings in the wxWidgets core, base and adv libraries; you do not need Cargo or Rust.
 
 ## Create a panel
 

@@ -223,9 +223,9 @@ private:
         if (!expect(panel_->append_chunk(session_, beginning) == UpdateResult::applied,
                     "first chunk was rejected")) return;
         input_ = control<wxTextCtrl>(*panel_, "name");
-        auto* intro = control<wxStaticText>(*panel_, "intro");
+        auto* intro = control<wxWindow>(*panel_, "intro");
         if (!expect(input_ && input_->IsShownOnScreen() && intro && intro->IsShownOnScreen()
-                    && input_->GetValue() == "Ari" && !control<wxStaticText>(*panel_, "later"),
+                    && input_->GetValue() == "Ari" && !control<wxWindow>(*panel_, "later"),
                     "first chunk did not render visible controls and leave its forward reference pending")) return;
         input_->SetFocus();
         advance(Phase::focused);
@@ -237,13 +237,13 @@ private:
     }
 
     void verify_late_prefix() {
-        auto* echo = control<wxStaticText>(*panel_, "echo");
-        if (!expect(echo && echo->GetLabelText() == "Current name: Axri",
+        auto* echo = control<wxWindow>(*panel_, "echo");
+        if (!expect(echo && echo->GetLabel() == "Current name: Axri",
                     "the first native edit did not update reactive content")) return;
         if (!expect(panel_->append_chunk(session_, first_tail) == UpdateResult::applied,
                     "split UTF-8 prefix was rejected")) return;
-        auto* later = control<wxStaticText>(*panel_, "later");
-        if (!expect(later && later->GetLabelText() == "Arrived later: caf"
+        auto* later = control<wxWindow>(*panel_, "later");
+        if (!expect(later && later->GetLabel() == "Arrived later: caf"
                     && later->GetPosition().y < input_->GetPosition().y && same_focused_input(2),
                     "resolving the forward reference did not preserve widget identity, focus and caret")) return;
         if (!expect(simulator_.Text("y"), "could not send native key y while streaming")) return;
@@ -254,11 +254,11 @@ private:
         if (!expect(panel_->append_chunk(session_, last_tail) == UpdateResult::applied
                     && panel_->finish_stream(session_) == UpdateResult::applied,
                     "could not finish the stream")) return;
-        auto* later = control<wxStaticText>(*panel_, "later");
-        auto* echo = control<wxStaticText>(*panel_, "echo");
+        auto* later = control<wxWindow>(*panel_, "later");
+        auto* echo = control<wxWindow>(*panel_, "echo");
         auto* button = control<wxButton>(*panel_, "send");
-        if (!expect(later && later->GetLabelText() == wxString::FromUTF8("Arrived later: caf\xc3\xa9")
-                    && echo && echo->GetLabelText() == "Current name: Axyri"
+        if (!expect(later && later->GetLabel() == wxString::FromUTF8("Arrived later: caf\xc3\xa9")
+                    && echo && echo->GetLabel() == "Current name: Axyri"
                     && same_focused_input(3) && button && panel_->diagnostics().empty(),
                     "final stream did not retain text, focus, caret or the split UTF-8 scalar")) return;
         const auto centre = button->GetClientSize() / 2;
@@ -415,8 +415,8 @@ submit = Button("Save", Action([@Run(save), @ToAssistant("Saved")]))
                     && panel->complete_tool(session, old_query, true, R"({"name":"Stale"})") == UpdateResult::tool_rejected
                     && panel->complete_tool(session, requests[0].id, true, R"({"name":"Found B"})") == UpdateResult::applied,
                     "a stale reply was applied or the current reply was rejected")) return false;
-        auto* label = control<wxStaticText>(*panel, "label");
-        if (!expect(label && label->GetLabelText() == "Found B", "the query result did not update the label")) return false;
+        auto* label = control<wxWindow>(*panel, "label");
+        if (!expect(label && label->GetLabel() == "Found B", "the query result did not update the label")) return false;
 
         std::optional<ActionEvent> saved;
         panel->set_action_handler([&saved](const ActionEvent& event) { saved = event; });
@@ -440,7 +440,7 @@ label = TextContent("Edited: " + lookup.name)
 )";
         if (!expect(panel->apply_edit(session, patch) == UpdateResult::applied
                     && control<wxTextCtrl>(*panel, "field") == input && input->GetValue() == "B"
-                    && label->GetLabelText() == "Edited: Found B",
+                    && label->GetLabel() == "Edited: Found B",
                     "an edit lost the native input, dirty value, or completed query")) return false;
         return expect(panel->cancel_stream(session) == UpdateResult::applied
                       && panel->poll_tools(session).empty(), "finished session did not close its tool lifecycle");

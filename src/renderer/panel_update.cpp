@@ -105,12 +105,12 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             changed = tags->update(labels, hint, text, node.extent, icon, category);
             break;
         }
-        auto* label = static_cast<wxStaticText*>(widget.window);
-        const auto weight = node.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL;
         if (node.flags & detail::markdown_label) {
-            changed = static_cast<detail::MarkdownLabel*>(widget.window)->update(detail::copy(node.text), hint, node.bold);
+            changed = static_cast<detail::MarkdownView*>(widget.window)->update(detail::copy(node.text), {}, hint, node.bold);
             break;
         }
+        auto* label = static_cast<wxStaticText*>(widget.window);
+        const auto weight = node.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL;
         if (label->GetLabelText() != text) {
             label->SetLabelText(text);
             changed = true;
@@ -408,18 +408,10 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         break;
     }
     case NodeKind::markdown:
-        changed = static_cast<detail::MarkdownControl*>(widget.window)->update(detail::copy(node.text), hint);
+        changed = static_cast<detail::MarkdownView*>(widget.window)->update(detail::copy(node.text), hint, {}, false);
         break;
     case NodeKind::code: {
-        auto* code = static_cast<wxTextCtrl*>(widget.window);
-        if (code->GetValue() != text) {
-            code->ChangeValue(text);
-            changed = true;
-        }
-        if (code->GetToolTipText() != hint) {
-            code->SetToolTip(hint);
-            changed = true;
-        }
+        changed = static_cast<detail::CodeView*>(widget.window)->update(text, hint);
         break;
     }
     case NodeKind::native:

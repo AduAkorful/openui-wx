@@ -209,6 +209,32 @@ void RendererPanel::Impl::sync_clock() {
     detail::ouwx_runtime_set_clock(runtime_.get(), elapsed_millis());
 }
 
+void RendererPanel::Impl::relayout() {
+    panel_.InvalidateBestSize();
+    panel_.Layout();
+    viewport_->FitInside();
+    viewport_->Layout();
+    for (const auto& key : order_) {
+        auto& widget = widgets_.at(key);
+        if (widget.children) {
+            if (widget.child_parent) widget.child_parent->Layout();
+            widget.window->Layout();
+        }
+        if (widget.kind == NodeKind::modal) static_cast<detail::ModalControl*>(widget.window)->fit();
+    }
+    update_backdrop();
+}
+
+void RendererPanel::Impl::schedule_relayout() {
+    if (relayout_pending_) return;
+    relayout_pending_ = true;
+    // CallAfter is dropped with the panel, so it never runs on a destroyed document.
+    panel_.CallAfter([this] {
+        relayout_pending_ = false;
+        if (!applying_) relayout();
+    });
+}
+
 void RendererPanel::Impl::update_backdrop() {
     const bool blocked = std::any_of(widgets_.begin(), widgets_.end(), [](const auto& entry) {
         return entry.second.kind == NodeKind::modal

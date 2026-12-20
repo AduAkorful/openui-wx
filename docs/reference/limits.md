@@ -23,7 +23,7 @@ Only the source byte limit is configurable. The other bounds are fixed in this r
 | `EntityList` and `ListBlock` | 128 entries |
 | Card blocks | 32 items. Gaps are clamped to 0–32 DIP. |
 | `ImageGallery` | 16 entries |
-| `MarkDownRenderer` and `TextContent` | 32 KiB of UTF-8 and 512 source lines. Inline formatting is limited to 512 tokens and 1 KiB per matched span. Truncation is shown in the control. |
+| `MarkDownRenderer` and `TextContent` | 32 KiB of UTF-8 and 512 source lines. Inline formatting is limited to 512 tokens and 1 KiB per matched span, a table to 64 columns and 1,024 cells, and quotes and lists to 32 levels. Truncation is shown in the control. |
 | `Modal` | Width 400, 560 or 720 pixels by size, capped at 90% of the display. Height fits the content up to 85% of the display. |
 
 ## Images

@@ -39,6 +39,7 @@ struct Icon {
 const std::vector<Icon>& icons() {
     static const std::vector<Icon> all{
         {{"check"}, {"M 20 6 L 9 17 L 4 12"}},
+        {{"check-check"}, {"M 18 6 L 7 17 L 2 12 M 22 10 L 14.5 17.5 L 13 16"}},
         {{"x", "close"}, {"M 18 6 L 6 18 M 6 6 L 18 18"}},
         {{"plus"}, {"M 12 5 L 12 19 M 5 12 L 19 12"}},
         {{"minus"}, {"M 5 12 L 19 12"}},

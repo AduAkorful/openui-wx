@@ -35,12 +35,16 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Charts are keyboard accessible. A plot with values is one focusable part with the chart role. The arrow keys, Home and End move through its categories, slices, rings, segments or points, and the accessible name reads the chosen one as its tooltip shows it, such as "Bar chart, Q1, Score: 2". Escape clears the choice, and a value that streams in under it is read again.
 - LineChart and AreaChart draw upstream's default natural curve, d3's monotone curve, and its step curve as d3 does. Charts are anti-aliased, and areas fade with upstream's gradient.
 - The screenshot tool registers generated sample pictures as `asset:sample-1` to `asset:sample-8`.
+- TextContent and MarkDownRenderer render Markdown as native blocks laid out as upstream's stylesheet spaces them: wrapping paragraphs and headings, nested bullet and ordered lists, block quotes with a bar and curly quote marks, rules and highlighted fenced code. TextContent also reads GitHub Flavored Markdown as upstream does, with tables that align their columns, task lists and bare web addresses as links, and each newline a line break.
+- CodeBlock is highlighted as upstream's Prism highlighter colours it in vscDarkPlus, in 20 languages, and has upstream's Copy code button, which shows Copied to clipboard for a second.
 
 ### Changed
 
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
 - TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
-- MarkDownRenderer has inner padding.
+- MarkDownRenderer draws its card and sunk variants as upstream's rounded panels, and is no longer a rich text control.
+- TextContent and MarkDownRenderer are each a panel holding one native control per block, rather than a single `wxStaticText` or `wxRichTextCtrl`. The panel's label is the whole text, one block per line, so a host reads it with `GetLabel()`.
+- The SDK no longer needs the wxWidgets richtext library.
 - A LineChart or AreaChart without a variant draws upstream's natural curve rather than straight segments.
 - Single-choice Chips and OptionCards are toggle buttons rather than a radio box. As before, a choice moves between items and is never cleared.
 - The C++ API reference and embedding guide said an `open_url` action's address was in `message`; it is in the new `url` field.
@@ -50,6 +54,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Long TextContent paragraphs ran past the right edge of the panel. They now wrap to the panel's width.
 - Text, pictures and layout panels were invisible Tab stops. They no longer take keyboard focus; the controls inside them still do.
 - A row or card that loses its action lets go of keyboard focus instead of keeping it.
 - A card's tags take the picture's look when the picture streams in after them.

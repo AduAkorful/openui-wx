@@ -176,19 +176,7 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
         }
         widget.window->InvalidateBestSize();
     }
-    panel_.InvalidateBestSize();
-    panel_.Layout();
-    viewport_->FitInside();
-    viewport_->Layout();
-    for (const auto& key : order_) {
-        auto& widget = widgets_.at(key);
-        if (widget.children) {
-            if (widget.child_parent) widget.child_parent->Layout();
-            widget.window->Layout();
-        }
-        if (widget.kind == NodeKind::modal) static_cast<detail::ModalControl*>(widget.window)->fit();
-    }
-    update_backdrop();
+    relayout();
 
     if (profile) profile->reconciliation_ns = elapsed_ns(start);
 

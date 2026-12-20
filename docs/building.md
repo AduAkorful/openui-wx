@@ -9,7 +9,7 @@ OpenUI WX builds with CMake. The Rust runtime adapter is compiled by Cargo as pa
 | CMake | 3.27 or newer | |
 | C++ compiler | C++20 | Verified with GCC 13, Clang 18 and Clang 21 |
 | Rust and Cargo | 1.85 or newer (edition 2024) | Build time only. Verified with Rust 1.98. |
-| wxWidgets | 3.2 | The core, base, adv and richtext libraries. The examples also need the UI action simulator. |
+| wxWidgets | 3.2 | The core, base and adv libraries. The examples also need the UI action simulator. |
 | libcurl and json-c | libcurl 7.85 or newer | Optional, for the Workbench live client |
 | Python and wxPython | CPython 3.12 or newer, the distribution's wxPython 4.2 | Optional, for the Python binding |
 | Xvfb | | Optional, for running native tests without a desktop |

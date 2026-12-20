@@ -30,6 +30,7 @@ add_library(openuiwx_renderer SHARED
     renderer/charts/chart_control.cpp
     renderer/controls/calm_controls.cpp
     renderer/controls/card_controls.cpp
+    renderer/controls/code_view.cpp
     renderer/controls/data_table.cpp
     renderer/controls/date_range_control.cpp
     renderer/controls/gallery_preview.cpp
@@ -45,6 +46,8 @@ add_library(openuiwx_renderer SHARED
     renderer/layout/flex_layout.cpp
     renderer/theme/calm_theme.cpp
     renderer/theme/vector_icons.cpp
+    renderer/markdown/highlight.cpp
+    renderer/markdown/markdown_layout.cpp
     renderer/markdown/markdown.cpp)
 add_library(OpenUIWX::Renderer ALIAS openuiwx_renderer)
 add_dependencies(openuiwx_renderer openuiwx_runtime_build)

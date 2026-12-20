@@ -13,7 +13,9 @@
 #include "controls/list_controls.hpp"
 #include "controls/calm_controls.hpp"
 #include "controls/card_controls.hpp"
+#include "controls/code_view.hpp"
 #include "controls/modal_control.hpp"
+#include "controls/relayout.hpp"
 #include "layout/flex_layout.hpp"
 #include "controls/date_range_control.hpp"
 #include "controls/range_slider.hpp"
@@ -37,6 +39,7 @@
 #include <wx/slider.h>
 #include <wx/statline.h>
 #include <wx/sizer.h>
+#include <wx/dialog.h>
 #include <wx/wrapsizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -171,6 +174,7 @@ public:
             viewport_->Refresh();
             event.Skip();
         });
+        panel_.Bind(detail::EVT_OPENUI_RELAYOUT, [this](wxCommandEvent&) { schedule_relayout(); });
     }
 
     bool register_image(std::string_view source, const wxBitmap& bitmap);
@@ -221,6 +225,10 @@ private:
         return status;
     }
 
+    // Lays the document out again after widgets changed their minimum sizes.
+    void relayout();
+    // Coalesces requests from controls that resized themselves, such as wrapped text.
+    void schedule_relayout();
     // An open modal blocks the generated content behind it, as upstream's backdrop does.
     void update_backdrop();
     void deactivate();
@@ -275,6 +283,7 @@ private:
     std::function<void(std::string_view, std::string_view)> text_edit_handler_;
     bool started_ = false;
     bool applying_ = false;
+    bool relayout_pending_ = false;
     std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
 };
 

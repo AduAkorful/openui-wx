@@ -14,7 +14,7 @@
 #include <wx/image.h>
 #include <wx/notebook.h>
 #include <wx/radiobox.h>
-#include <wx/richtext/richtextctrl.h>
+#include <wx/clipbrd.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
@@ -86,6 +86,50 @@ wxWindow* native_switch(wxWindow& row) {
     return nullptr;
 }
 #endif
+
+// The shown labels under a window, in the order they were created.
+std::vector<wxStaticText*> texts(wxWindow& root) {
+    std::vector<wxStaticText*> found;
+    const std::function<void(wxWindow&)> walk = [&](wxWindow& window) {
+        for (auto* child : window.GetChildren()) {
+            if (auto* label = wxDynamicCast(child, wxStaticText); label && label->IsShown()) found.push_back(label);
+            walk(*child);
+        }
+    };
+    walk(root);
+    return found;
+}
+
+wxStaticText* text_with(wxWindow& root, const wxString& text) {
+    for (auto* label : texts(root)) {
+        if (label->GetLabelText() == text) return label;
+    }
+    return nullptr;
+}
+
+// The Pango markup GTK shows for a label, or its plain text elsewhere.
+wxString markup_of(wxStaticText& label) {
+#if defined(__WXGTK3__)
+    static const auto get = gtk<const char* (*)(void*)>("gtk_label_get_label");
+    if (get) return wxString::FromUTF8(get(label.GetHandle()));
+#endif
+    return label.GetLabelText();
+}
+
+// Activates a GTK label link as a click or Enter does; returns whether the label handled it.
+bool activate_link(wxStaticText* label, const char* url) {
+#if defined(__WXGTK3__)
+    using Emit = void (*)(void*, const char*, ...);
+    const auto emit = reinterpret_cast<Emit>(dlsym(RTLD_DEFAULT, "g_signal_emit_by_name"));
+    int handled = 0;
+    if (label && emit) emit(label->GetHandle(), "activate-link", url, &handled);
+    return handled != 0;
+#else
+    (void)label;
+    (void)url;
+    return false;
+#endif
+}
 
 // 1 or 0 for a SwitchItem's native switch, or -1 when the row has none.
 int switch_on(wxWindow& row) {
@@ -333,7 +377,10 @@ private:
         auto* accordion = named<wxCollapsiblePane>(*panel_, "more");
         if (!require(accordion && accordion->IsCollapsed(), "accordion was not initially collapsed")) return;
         accordion->Expand();
-        auto* code = named<wxTextCtrl>(*panel_, "code");
+        auto* code_view = named<wxPanel>(*panel_, "code");
+        auto* code = code_view ? wxDynamicCast(find_child(*code_view, [](wxWindow& window) {
+            return wxDynamicCast(&window, wxTextCtrl) != nullptr;
+        }), wxTextCtrl) : nullptr;
         if (!require(code && !code->IsEditable() && code->GetValue() == "A literal line",
                      "accordion content did not offer a literal read-only code block")) return;
 
@@ -370,7 +417,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_table_grid()
@@ -715,79 +762,150 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
                        "Down did not read a scatter point with its axis names");
     }
 
+    // Markdown renders as native blocks: wrapping labels with Pango styles, list markers,
+    // quotes, highlighted code and inert markup. Streamed text keeps the blocks it had.
     bool verify_markdown() {
         const auto session = panel_->begin_stream();
         constexpr std::string_view source = R"OPENUI(root = Stack([field, summary, md])
 field = Input("name", "Name")
 summary = TextContent("**Summary** & <safe>", "large-heavy")
-md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n- List\n> Quote\n[Docs](https://example.invalid)\n<script>literal</script>\n![Alt](file:///secret)\n*unfinished)OPENUI";
+md = MarkDownRenderer("# Overview\n**Bold** *italic* `code`\n\n- List\n\n> Quote\n\n[Docs](https://example.invalid) <script>literal</script> ![Alt](file:///secret)\n\n```js\nlet a = 1\n```\n\n*unfinished)OPENUI";
         if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
                      "Markdown streaming fixture failed")) return false;
         auto* field = named<wxTextCtrl>(*panel_, "field");
-        auto* md = named<wxRichTextCtrl>(*panel_, "md");
-        auto* summary = named<wxStaticText>(*panel_, "summary");
-        if (!require(field && md && !md->IsEditable() && summary
-                     && summary->GetLabelText() == "Summary & <safe>" && summary->GetFont().GetWeight() == wxFONTWEIGHT_BOLD,
+        auto* md = named<wxPanel>(*panel_, "md");
+        auto* summary = named<wxPanel>(*panel_, "summary");
+        auto* summary_text = summary ? text_with(*summary, "Summary & <safe>") : nullptr;
+        if (!require(field && md && summary_text && summary->GetLabel() == "Summary & <safe>"
+                     && summary_text->GetFont().GetWeight() == wxFONTWEIGHT_BOLD,
                      "Markdown and formatted native text were not materialized")) return false;
-        const auto initial = md->GetValue();
-        const auto bold = initial.Find("Bold");
-        const auto italic = initial.Find("italic");
-        const auto code = initial.Find("code");
-        const auto link = initial.Find("Docs");
-        wxRichTextAttr bold_style, italic_style, code_style, heading_style, link_style, body_style;
-        if (!require(bold != wxNOT_FOUND && italic != wxNOT_FOUND && code != wxNOT_FOUND && link != wxNOT_FOUND
-                     && md->GetStyle(bold, bold_style) && bold_style.GetFontWeight() == wxFONTWEIGHT_BOLD
-                     && md->GetStyle(italic, italic_style) && italic_style.GetFontStyle() == wxFONTSTYLE_ITALIC
-                     && md->GetStyle(code, code_style) && code_style.GetFontFamily() == wxFONTFAMILY_TELETYPE
-                     && md->GetStyle(0, heading_style) && md->GetStyle(link, body_style)
-                     && heading_style.GetFontSize() > body_style.GetFontSize()
-                     && md->GetStyle(link, link_style) && link_style.GetURL() == "https://example.invalid"
-                     && link_style.GetFontUnderlined() && !initial.Contains("(https://example.invalid)")
-                     && initial.Contains("<script>literal</script>") && initial.Contains("![Alt](file:///secret)")
-                     && initial.EndsWith("*unfinished"), "native Markdown styles, inert markup or partial text are incorrect")) return false;
+        auto* heading = text_with(*md, "Overview");
+        auto* styled = text_with(*md, "Bold italic code");
+        auto* quote = text_with(*md, L"\u201cQuote\u201d");
+        auto* linked = text_with(*md, "Docs <script>literal</script> ![Alt](file:///secret)");
+        auto* code = wxDynamicCast(find_child(*md, [](wxWindow& window) { return wxDynamicCast(&window, wxTextCtrl) != nullptr; }), wxTextCtrl);
+        const auto blocks = texts(*md);
+        if (!require(heading && styled && quote && linked && text_with(*md, L"\u2022") && text_with(*md, "List")
+                     && code && code->GetValue() == "let a = 1" && !code->IsEditable()
+                     && !blocks.empty() && blocks.back()->GetLabelText() == "*unfinished",
+                     "Markdown blocks, inert markup or partial text are incorrect")) return false;
+#if defined(__WXGTK3__)
+        if (!require(markup_of(*heading).Contains("weight=\"600\"")
+                     && markup_of(*styled).Contains("<span weight=\"560\">Bold</span>")
+                     && markup_of(*styled).Contains("<i>italic</i>") && markup_of(*styled).Contains("background=")
+                     && markup_of(*quote).StartsWith("<i>")
+                     && markup_of(*linked).Contains("<a href=\"https://example.invalid\">Docs</a>")
+                     && markup_of(*linked).Contains("&lt;script&gt;"),
+                     "native Markdown styles or links are incorrect")) return false;
+#endif
         field->SetValue("Edited name");
         field->SetFocus();
         field->SetInsertionPoint(6);
         if (!require(panel_->append_chunk(session, R"OPENUI(*\nMore", "sunk")
 )OPENUI") == UpdateResult::applied
                      && panel_->finish_stream(session) == UpdateResult::applied
-                     && named<wxRichTextCtrl>(*panel_, "md") == md && named<wxTextCtrl>(*panel_, "field") == field
+                     && named<wxPanel>(*panel_, "md") == md && named<wxTextCtrl>(*panel_, "field") == field
                      && wxWindow::FindFocus() == field && field->GetValue() == "Edited name" && field->GetInsertionPoint() == 6
-                     && md->GetValue().EndsWith("unfinished\nMore"),
-                     "Markdown streaming lost focus, form edits, or rich-text identity")) return false;
-        md->SetFocus();
-        md->SetSelection(0, 4);
+                     && text_with(*md, "Overview") == heading && text_with(*md, "unfinished More"),
+                     "Markdown streaming lost focus, form edits, or block identity")) return false;
         if (!require(panel_->apply_edit(session, R"OPENUI(md = MarkDownRenderer("# Overview\n**Changed** and `code`", "card")
-)OPENUI") == UpdateResult::applied && named<wxRichTextCtrl>(*panel_, "md") == md
-                     && wxWindow::FindFocus() == md && !md->IsEditable()
-                     && md->GetValue() == "Overview\nChanged and code" && field->GetValue() == "Edited name",
-                     "completed Markdown edit replaced a widget or modified the form")) return false;
-        long from = 0, to = 0;
-        md->GetSelection(&from, &to);
-        return require(from == 0 && to == 4, "Markdown edit lost its text selection");
+)OPENUI") == UpdateResult::applied && named<wxPanel>(*panel_, "md") == md
+                     && text_with(*md, "Overview") == heading && texts(*md).size() == 2
+                     && md->GetLabel() == "Overview\nChanged and code" && field->GetValue() == "Edited name",
+                     "completed Markdown edit replaced a block or modified the form")) return false;
+        return true;
     }
 
-    // A link click asks the host to open the address, only on a panel that allows open_url,
-    // and the default panel reports it as unsupported instead.
+    // TextContent reads GitHub Flavored Markdown: tables, tasks and nested lists, with each
+    // newline a line break, and long paragraphs wrap to the width they are given.
+    bool verify_text_content_blocks() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([body])
+body = TextContent("A line\nthen the next, in a paragraph long enough to wrap when the panel is narrower than its natural width.\n- [x] Done\n  - Nested\n1. First\n\n| Name | Qty |\n| :--- | --: |\n| Apples | 3 |\n\n---\nVisit https://example.invalid/docs today.")
+)OPENUI";
+        if (!require(session && panel_->replace_document(session, source) == UpdateResult::applied,
+                     "TextContent block fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* body = named<wxPanel>(*panel_, "body");
+        auto* paragraph = body ? text_with(*body, "A line\nthen the next, in a paragraph long enough to wrap when the panel is narrower than its natural width.") : nullptr;
+        auto* task = body ? wxDynamicCast(find_child(*body, [](wxWindow& window) { return wxDynamicCast(&window, wxCheckBox) != nullptr; }), wxCheckBox) : nullptr;
+        auto* done = body ? text_with(*body, "Done") : nullptr;
+        auto* nested = body ? text_with(*body, "Nested") : nullptr;
+        std::vector<wxStaticText*> bullets;
+        if (body) {
+            for (auto* label : texts(*body)) {
+                if (label->GetLabelText() == L"\u2022") bullets.push_back(label);
+            }
+        }
+        auto* apples = body ? text_with(*body, "Apples") : nullptr;
+        auto* quantity = body ? text_with(*body, "3") : nullptr;
+        auto* rule = body ? find_child(*body, [](wxWindow& window) { return wxDynamicCast(&window, wxStaticLine) != nullptr; }) : nullptr;
+        if (!require(paragraph && task && task->GetValue() && !task->IsEnabled() && done && nested && bullets.size() == 2
+                     && bullets[1]->GetScreenPosition().x > bullets[0]->GetScreenPosition().x
+                     && done->GetScreenPosition().x > task->GetScreenPosition().x && text_with(*body, "1.")
+                     && apples && quantity && quantity->GetScreenPosition().x > apples->GetScreenPosition().x && rule
+                     && text_with(*body, "Visit https://example.invalid/docs today."),
+                     "TextContent lists, tasks, tables or rules did not render natively")) return false;
+#if defined(__WXGTK3__)
+        if (!require(markup_of(*text_with(*body, "Visit https://example.invalid/docs today.")).Contains("<a href=\"https://example.invalid/docs\">"),
+                     "a bare web address was not a link")) return false;
+        // The paragraph asks for a readable width, wraps to the width it is given and never
+        // runs past the panel's edge.
+        const auto best = paragraph->GetBestSize();
+        if (!require(best.x <= paragraph->FromDIP(280) && best.y >= 3 * paragraph->GetCharHeight()
+                     && paragraph->GetSize().x <= body->GetClientSize().x && paragraph->GetSize().y >= 2 * paragraph->GetCharHeight(),
+                     "a long TextContent paragraph did not wrap")) return false;
+#endif
+        return true;
+    }
+
+    // A CodeBlock is highlighted as Prism highlights it in vscDarkPlus, and its copy button
+    // puts the code on the clipboard and says so for a second, as upstream's does.
+    bool verify_code_block() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([code])
+code = CodeBlock("typescript", "const a = 1; // note")
+)OPENUI";
+        if (!require(session && panel_->replace_document(session, source) == UpdateResult::applied,
+                     "CodeBlock fixture failed")) return false;
+        auto* view = named<wxPanel>(*panel_, "code");
+        auto* text = view ? wxDynamicCast(find_child(*view, [](wxWindow& window) { return wxDynamicCast(&window, wxTextCtrl) != nullptr; }), wxTextCtrl) : nullptr;
+        auto* copy = view ? wxDynamicCast(find_child(*view, [](wxWindow& window) { return wxDynamicCast(&window, wxButton) != nullptr; }), wxButton) : nullptr;
+        wxTextAttr keyword, comment;
+        if (!require(text && copy && text->GetValue() == "const a = 1; // note" && !text->IsEditable()
+                     && text->GetToolTipText() == "typescript" && copy->GetToolTipText() == "Copy code"
+                     && text->GetStyle(1, keyword) && keyword.GetTextColour() == wxColour(0x56, 0x9c, 0xd6)
+                     && text->GetStyle(15, comment) && comment.GetTextColour() == wxColour(0x6a, 0x99, 0x55),
+                     "CodeBlock was not highlighted with vscDarkPlus colours")) return false;
+        command(*copy, wxEVT_BUTTON);
+        wxString copied;
+        if (wxTheClipboard->Open()) {
+            wxTextDataObject data;
+            if (wxTheClipboard->GetData(data)) copied = data.GetText();
+            wxTheClipboard->Close();
+        }
+        if (!require(copied == "const a = 1; // note" && copy->GetToolTipText() == "Copied to clipboard",
+                     "the copy button did not copy the code or say so")) return false;
+        return require(wait_for([copy] { return copy->GetToolTipText() == "Copy code"; }),
+                       "the copy button did not return to Copy code");
+    }
+
+    // A link asks the host to open the address, only on a panel that allows open_url, and the
+    // default panel reports it as unsupported instead. Links are the GTK labels' own, which a
+    // click or Enter activates.
     bool verify_markdown_links() {
         constexpr auto source = R"OPENUI(root = Stack([notes, body])
 notes = MarkDownRenderer("See [the guide](https://example.invalid/guide).")
 body = TextContent("Read [the plan](https://example.invalid/plan) first.")
 )OPENUI";
-        const auto click_link = [](wxRichTextCtrl& md) {
-            const auto start = md.GetValue().Find("the guide");
-            wxMouseEvent mouse(wxEVT_LEFT_UP);
-            wxTextUrlEvent event(md.GetId(), mouse, start, start + 9);
-            event.SetEventObject(&md);
-            md.GetEventHandler()->ProcessEvent(event);
-        };
         const auto blocked_session = panel_->begin_stream();
         if (!require(blocked_session && panel_->replace_document(blocked_session, source) == UpdateResult::applied,
                      "Markdown link fixture failed")) return false;
-        auto* blocked = named<wxRichTextCtrl>(*panel_, "notes");
-        const auto before = actions_;
+        auto* blocked = named<wxPanel>(*panel_, "notes");
         if (!require(blocked != nullptr, "Markdown link control is missing")) return false;
-        click_link(*blocked);
+#if defined(__WXGTK3__)
+        const auto before = actions_;
+        activate_link(text_with(*blocked, "See the guide."), "https://example.invalid/guide");
         const auto diagnostics = panel_->diagnostics();
         if (!require(actions_ == before && std::ranges::any_of(diagnostics, [](const Diagnostic& diagnostic) {
                          return diagnostic.code == "unsupported-action" && diagnostic.statement == "notes";
@@ -800,27 +918,25 @@ body = TextContent("Read [the plan](https://example.invalid/plan) first.")
         std::optional<ActionEvent> opened;
         panel->set_action_handler([&opened](const ActionEvent& action) { opened = action; });
         const auto session = panel->begin_stream();
-        auto* md = session && panel->replace_document(session, source) == UpdateResult::applied
-            ? named<wxRichTextCtrl>(*panel, "notes") : nullptr;
-        if (md) click_link(*md);
-        const bool passed = opened && opened->kind == ActionKind::open_url && opened->statement == "notes"
+        auto* notes = session && panel->replace_document(session, source) == UpdateResult::applied
+            ? named<wxPanel>(*panel, "notes") : nullptr;
+        const bool handled = notes && activate_link(text_with(*notes, "See the guide."), "https://example.invalid/guide");
+        const bool passed = handled && opened && opened->kind == ActionKind::open_url && opened->statement == "notes"
             && opened->parameters_json == R"({"url":"https://example.invalid/guide"})"
             && opened->url == "https://example.invalid/guide" && opened->message.empty();
-        // TextContent's links are the GTK label's own, activated as GTK does on a click or Enter.
         opened.reset();
-        auto* body = named<wxStaticText>(*panel, "body");
-        bool label_passed = body && body->GetLabelText() == "Read the plan first.";
-#if defined(__WXGTK3__)
-        using Emit = void (*)(void*, const char*, ...);
-        const auto emit = reinterpret_cast<Emit>(dlsym(RTLD_DEFAULT, "g_signal_emit_by_name"));
-        int handled = 0;
-        if (body && emit) emit(body->GetHandle(), "activate-link", "https://example.invalid/plan", &handled);
-        label_passed = label_passed && handled && opened && opened->statement == "body"
-            && opened->url == "https://example.invalid/plan";
-#endif
+        auto* body = named<wxPanel>(*panel, "body");
+        auto* label = body ? text_with(*body, "Read the plan first.") : nullptr;
+        const bool label_passed = label && activate_link(label, "https://example.invalid/plan") && opened
+            && opened->statement == "body" && opened->url == "https://example.invalid/plan";
         panel->Destroy();
         return require(passed, "an allowed link did not reach the host as open_url")
             && require(label_passed, "a TextContent link was not a native link that opens through the host");
+#else
+        // Without GTK links the address follows the link text.
+        return require(text_with(*blocked, "See the guide (https://example.invalid/guide)."),
+                       "a Markdown link did not show its address");
+#endif
     }
 
     // Chips and OptionCards are native toggle buttons and SwitchItems are the platform's own

@@ -10,7 +10,7 @@ Thank you for helping improve OpenUI WX. This guide covers how to set up a devel
 
 ## Development setup
 
-You need CMake 3.27 or newer, a C++20 compiler, a Rust toolchain with Cargo (edition 2024), and wxWidgets 3.2 with the core, base, adv and richtext libraries. [Building from source](docs/building.md) lists the packages for each platform.
+You need CMake 3.27 or newer, a C++20 compiler, a Rust toolchain with Cargo (edition 2024), and wxWidgets 3.2 with the core, base and adv libraries. [Building from source](docs/building.md) lists the packages for each platform.
 
 ```sh
 cmake --preset dev

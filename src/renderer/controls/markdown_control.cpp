@@ -1,137 +1,117 @@
 #include "controls/markdown_control.hpp"
-#include "markdown/markdown.hpp"
+
+#include "controls/code_view.hpp"
+#include "controls/relayout.hpp"
+#include "controls/table_grid.hpp"
+#include "markdown/markdown_layout.hpp"
 #include "platform/gtk_label_links.hpp"
 #include "theme/calm_theme.hpp"
 
-#include <wx/settings.h>
-#include <wx/stattext.h>
+#include <wx/checkbox.h>
+#include <wx/dcbuffer.h>
+#include <wx/graphics.h>
+#include <wx/sizer.h>
+#include <wx/statline.h>
 #include <wx/wupdlock.h>
 
 #include <algorithm>
-#include <vector>
+#include <initializer_list>
 
 namespace openui::wx::detail {
+
+wxDEFINE_EVENT(EVT_OPENUI_RELAYOUT, wxCommandEvent);
+
 namespace {
 
 wxString utf8(std::string_view value) {
     return value.empty() ? wxString{} : wxString::FromUTF8(value.data(), value.size());
 }
 
-wxString escape_markup(wxString text) {
-    text.Replace("&", "&amp;");
-    text.Replace("<", "&lt;");
-    text.Replace(">", "&gt;");
-    return text;
-}
+std::string hex(const wxColour& colour) { return colour.GetAsString(wxC2S_HTML_SYNTAX).utf8_string(); }
 
-unsigned line_format(const MarkdownLine& line) {
-    return (line.heading ? md_bold : md_plain) | (line.quote ? md_italic : md_plain)
-        | (line.code ? md_code : md_plain);
+#if defined(__linux__) && defined(__WXGTK3__)
+template <typename Function>
+Function gtk(const char* name) {
+    return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
 }
+#endif
 
-struct StyleRange {
-    long start;
-    long end;
-    unsigned format;
-    int heading;
-    bool quote;
-    std::string link;
-};
+constexpr int cell_readable_width = 160;
+constexpr int cell_padding = 6;
+constexpr int check_gap = 4;
 
 } // namespace
 
-MarkdownControl::MarkdownControl(wxWindow* parent)
-    : wxRichTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                     wxRE_MULTILINE | wxRE_READONLY | wxBORDER_SIMPLE) {
-    SetMinSize({FromDIP(200), FromDIP(64)});
-    Bind(wxEVT_TEXT_URL, [this](wxTextUrlEvent& event) {
-        wxRichTextAttr style;
-        if (!on_link_ || !GetStyle(event.GetURLStart(), style) || style.GetURL().empty()) return;
-        on_link_(style.GetURL().utf8_string());
+WrapLabel::WrapLabel(wxWindow* parent, int readable_width)
+    : wxStaticText(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE),
+      readable_width_(readable_width) {
+#if defined(__linux__) && defined(__WXGTK3__)
+    static const auto set_wrap = gtk<void (*)(GtkWidget*, int)>("gtk_label_set_line_wrap");
+    static const auto set_mode = gtk<void (*)(GtkWidget*, int)>("gtk_label_set_line_wrap_mode");
+    if (set_wrap) set_wrap(GetHandle(), 1);
+    // PANGO_WRAP_WORD_CHAR: words wrap whole, and a word wider than the line breaks.
+    if (set_mode) set_mode(GetHandle(), 2);
+#endif
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        fit_height();
+        event.Skip();
     });
 }
 
-bool MarkdownControl::update(std::string source, const wxString& variant) {
-    if (initialized_ && source_ == source && variant_ == variant) return false;
-    initialized_ = true;
-    source_ = std::move(source);
-    variant_ = variant;
-
-    const auto document = parse_markdown(source_);
-    wxString value;
-    std::vector<StyleRange> styles;
-    std::size_t estimated_lines = 0;
-    for (std::size_t i = 0; i < document.size(); ++i) {
-        if (i) value += '\n';
-        const auto& line = document[i];
-        const auto line_start = value.length();
-        for (const auto& span : line.spans) {
-            const auto start = static_cast<long>(value.length());
-            value += utf8(span.text);
-            const auto format = span.format | line_format(line);
-            if (format != md_plain) {
-                styles.push_back({start, static_cast<long>(value.length()), format, line.heading, line.quote, span.link});
-            }
-        }
-        estimated_lines += std::max<std::size_t>(1, (value.length() - line_start + 59) / 60);
-        if (line.heading) ++estimated_lines;
-    }
-
-    long from = 0, to = 0;
-    GetSelection(&from, &to);
-    const auto caret = GetInsertionPoint();
-    const auto view = GetViewStart();
-    wxWindowUpdateLocker lock(this);
-    const auto colour = variant == "sunk" ? wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE)
-                                         : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
-    SetBackgroundColour(colour);
-    const auto foreground = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
-    wxRichTextAttr base;
-    base.SetFont(GetFont());
-    base.SetTextColour(foreground);
-    SetBasicStyle(base);
-    SetDefaultStyle(base);
-    ChangeValue(value);
-    if (!value.empty()) {
-        SetStyleEx(wxRichTextRange(0, GetLastPosition()), base, wxRICHTEXT_SETSTYLE_RESET);
-    }
-    for (const auto& style : styles) {
-        if (style.end <= style.start) continue;
-        wxRichTextAttr attr;
-        auto font = GetFont();
-        if (style.heading) font.SetPointSize(font.GetPointSize() + std::max(1, 5 - style.heading));
-        if (style.format & md_bold) font.SetWeight(wxFONTWEIGHT_BOLD);
-        if (style.format & md_italic) font.SetStyle(wxFONTSTYLE_ITALIC);
-        if (style.format & md_code) {
-            font = wxFont(wxFontInfo(font.GetPointSize()).Family(wxFONTFAMILY_TELETYPE)
-                          .Weight(font.GetWeight()).Style(font.GetStyle()));
-        }
-        if (style.format & md_link) {
-            font.SetUnderlined(true);
-            attr.SetTextColour(calm_palette().accent_ink);
-            attr.SetURL(utf8(style.link));
-        }
-        attr.SetFont(font);
-        SetStyleEx(wxRichTextRange(style.start, style.end), attr, wxRICHTEXT_SETSTYLE_CHARACTERS_ONLY);
-        if (style.quote) {
-            wxRichTextAttr paragraph;
-            paragraph.SetLeftIndent(120);
-            SetStyleEx(wxRichTextRange(style.start, style.end), paragraph, wxRICHTEXT_SETSTYLE_PARAGRAPHS_ONLY);
+int WrapLabel::height_for(int width) const {
+#if defined(__linux__) && defined(__WXGTK3__)
+    // GTK's own height-for-width query includes the size request wxWidgets last set on the
+    // widget, so a label could never shrink back; the label's Pango layout is measured instead.
+    using Layout = void*;
+    static const auto get_layout = gtk<Layout (*)(GtkWidget*)>("gtk_label_get_layout");
+    static const auto copy = gtk<Layout (*)(Layout)>("pango_layout_copy");
+    static const auto set_width = gtk<void (*)(Layout, int)>("pango_layout_set_width");
+    static const auto set_wrap = gtk<void (*)(Layout, int)>("pango_layout_set_wrap");
+    static const auto pixel_size = gtk<void (*)(Layout, int*, int*)>("pango_layout_get_pixel_size");
+    static const auto unref = gtk<void (*)(void*)>("g_object_unref");
+    if (get_layout && copy && set_width && set_wrap && pixel_size && unref && width > 0) {
+        if (auto* label = get_layout(GetHandle())) {
+            auto* layout = copy(label);
+            constexpr int pango_scale = 1024;
+            set_width(layout, width * pango_scale);
+            set_wrap(layout, 2); // PANGO_WRAP_WORD_CHAR, as the label wraps
+            int measured_width = 0;
+            int height = 0;
+            pixel_size(layout, &measured_width, &height);
+            unref(layout);
+            return height;
         }
     }
-    const auto last = GetLastPosition();
-    if (from == to) SetInsertionPoint(std::clamp(caret, 0L, last));
-    else SetSelection(std::clamp(from, 0L, last), std::clamp(to, 0L, last));
-    const auto requested_height = static_cast<int>(std::min<std::size_t>(estimated_lines, 30)) * GetCharHeight() + FromDIP(24);
-    SetMinSize({FromDIP(200), std::clamp(requested_height, FromDIP(64), FromDIP(360))});
-    // The buffer's margins reset with its value, so the inner padding is set after each change.
-    GetBuffer().SetMargins(FromDIP(10), FromDIP(10), FromDIP(8), FromDIP(8));
-    LayoutContent();
-    Scroll(view.x, view.y);
-    return true;
+#endif
+    (void)width;
+    return wxStaticText::DoGetBestSize().y;
 }
 
-MarkdownLabel::MarkdownLabel(wxWindow* parent) : wxStaticText(parent, wxID_ANY, {}) {
+wxSize WrapLabel::DoGetBestSize() const {
+    // wxGTK measures the label unwrapped: the width of its longest line.
+    const auto natural = wxStaticText::DoGetBestSize();
+#if defined(__linux__) && defined(__WXGTK3__)
+    const int readable = FromDIP(readable_width_);
+    if (natural.x > readable) return {readable, height_for(readable)};
+#endif
+    return natural;
+}
+
+void WrapLabel::fit_height() {
+    const int width = GetSize().x;
+    if (width <= 0) return;
+    const int height = height_for(width);
+    if (GetMinSize().y == height) return;
+    SetMinSize({-1, height});
+    request_relayout(*this);
+}
+
+#if !(defined(__linux__) && defined(__WXGTK3__))
+// Without GTK links the class stays incomplete; nothing is ever allocated.
+class GtkLabelLinks {};
+#endif
+
+MarkdownLabel::MarkdownLabel(wxWindow* parent, int readable_width) : WrapLabel(parent, readable_width) {
 #if defined(__linux__) && defined(__WXGTK3__)
     links_ = std::make_unique<GtkLabelLinks>(GetHandle(), this, [](void* owner, const char* uri) {
         auto* label = static_cast<MarkdownLabel*>(owner);
@@ -140,86 +120,302 @@ MarkdownLabel::MarkdownLabel(wxWindow* parent) : wxStaticText(parent, wxID_ANY, 
 #endif
 }
 
-#if !(defined(__linux__) && defined(__WXGTK3__))
-// Without GTK links the class stays incomplete; nothing is ever allocated.
-class GtkLabelLinks {};
-#endif
-
 MarkdownLabel::~MarkdownLabel() = default;
 
-bool MarkdownLabel::update(std::string source, const wxString& size, bool bold) {
-    auto font = GetParent()->GetFont();
-    const int delta = size == "small" || size == "small-heavy" ? -1
-                    : (size == "large" || size == "large-heavy" ? 2 : 0);
-    font.SetPointSize(std::max(1, font.GetPointSize() + delta));
-    font.SetWeight(bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
-    const bool font_changed = GetFont() != font;
-    if (!font_changed && source_ == source) return false;
-    if (font_changed) SetFont(font);
-    render(source);
-    source_ = std::move(source);
+bool MarkdownLabel::native_links() const {
+#if defined(__linux__) && defined(__WXGTK3__)
+    return links_ && links_->ready();
+#else
+    return false;
+#endif
+}
+
+bool MarkdownLabel::set(const InlineMarkup& markup) {
+    const auto plain = utf8(markup.plain);
+    if (markup_ == markup.markup && plain_ == plain) return false;
+    markup_ = markup.markup;
+    // wxGTK's GetLabelText strips a decoded literal ampersand as a mnemonic, so the plain text
+    // is kept for hosts and label queries.
+    plain_ = plain;
+    linked_ = markup.linked;
+    wxStaticText::SetLabelText(plain_);
+#if defined(__linux__) && defined(__WXGTK3__)
+    // GTK takes the markup itself, since wxWidgets' markup has no links.
+    if (markup.styled && links_) links_->set_markup(utf8(markup.markup));
+#elif wxUSE_MARKUP
+    if (markup.styled) SetLabelMarkup(utf8(markup.markup));
+#endif
+    InvalidateBestSize();
+    fit_height();
     return true;
 }
 
-void MarkdownLabel::render(std::string_view source) {
-    const auto document = parse_markdown(source);
-#if defined(__linux__) && defined(__WXGTK3__)
-    const bool native_links = links_ && links_->ready();
-#else
-    const bool native_links = false;
-#endif
-    wxString plain;
-    wxString markup;
-    bool styled = false;
-    bool linked = false;
-    for (std::size_t i = 0; i < document.size(); ++i) {
-        if (i) {
-            plain += '\n';
-            markup += '\n';
+struct MarkdownView::Slot {
+    MarkdownBlock::Kind kind = MarkdownBlock::Kind::paragraph;
+    int depth = 0;
+    int quote = 0;
+    bool ordered = false;
+    bool task = false;
+    std::size_t columns = 0;
+    wxBoxSizer* row = nullptr;
+    wxStaticText* marker = nullptr;
+    wxCheckBox* check = nullptr;
+    MarkdownLabel* label = nullptr;
+    CodeView* code = nullptr;
+    TableGrid* table = nullptr;
+    std::vector<MarkdownLabel*> cells;
+    wxStaticLine* rule = nullptr;
+
+    // Whether the block can show in this slot's controls.
+    bool fits(const MarkdownBlock& block) const {
+        return block.kind == kind && block.depth == depth && block.quote == quote && (block.number > 0) == ordered
+            && (block.task != MarkdownTask::none) == task
+            && (kind != MarkdownBlock::Kind::table || block.table.align.size() == columns);
+    }
+};
+
+MarkdownView::MarkdownView(wxWindow* parent, MarkdownOptions options)
+    : DisplayPanel(parent), options_(options), blocks_(new wxBoxSizer(wxVERTICAL)) {
+    SetBackgroundStyle(wxBG_STYLE_PAINT);
+    auto* outer = new wxBoxSizer(wxVERTICAL);
+    outer->Add(blocks_, 1, wxEXPAND);
+    SetSizer(outer);
+    Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        Refresh(false);
+        event.Skip();
+    });
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        render();
+        event.Skip();
+    });
+}
+
+MarkdownView::~MarkdownView() = default;
+
+bool MarkdownView::has_links() const {
+    return std::ranges::any_of(slots_, [](const Slot& slot) {
+        return (slot.label && slot.label->has_links())
+            || std::ranges::any_of(slot.cells, [](const MarkdownLabel* cell) { return cell->has_links(); });
+    });
+}
+
+wxColour MarkdownView::fill_colour() const {
+    const auto palette = calm_palette();
+    if (variant_ == "card") return palette.surface;
+    if (variant_ == "sunk") return palette.sunk;
+    return GetParent()->GetBackgroundColour();
+}
+
+bool MarkdownView::update(std::string source, const wxString& variant, const wxString& size, bool heavy) {
+    if (source_ == source && variant_ == variant && size_ == size && heavy_ == heavy) return false;
+    if (source_ != source) parsed_ = parse_markdown(source, options_);
+    source_ = std::move(source);
+    variant_ = variant;
+    size_ = size;
+    heavy_ = heavy;
+    render();
+    return true;
+}
+
+MarkdownLabel* MarkdownView::make_label(wxWindow* parent, int readable_width) {
+    auto* label = new MarkdownLabel(parent, readable_width);
+    label->set_on_link([this](const std::string& url) {
+        if (on_link_) on_link_(url);
+    });
+    return label;
+}
+
+MarkdownView::Slot MarkdownView::make_slot(const MarkdownBlock& block, std::size_t index) {
+    using Kind = MarkdownBlock::Kind;
+    Slot slot;
+    slot.kind = block.kind;
+    slot.depth = block.depth;
+    slot.quote = block.quote;
+    slot.ordered = block.number > 0;
+    slot.task = block.task != MarkdownTask::none;
+    slot.columns = block.kind == Kind::table ? block.table.align.size() : 0;
+    slot.row = new wxBoxSizer(wxHORIZONTAL);
+    // An item's marker hangs in its list's indent, right-aligned against the text.
+    const bool item = block.kind == Kind::item;
+    slot.row->AddSpacer(FromDIP(markdown_layout::indent(block) - (item ? markdown_layout::list_indent : 0)));
+    if (item) {
+        slot.marker = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                       wxALIGN_RIGHT | wxST_NO_AUTORESIZE);
+        slot.marker->SetMinSize({FromDIP(markdown_layout::list_indent - markdown_layout::marker_gap), -1});
+        slot.row->Add(slot.marker, 0, wxRIGHT, FromDIP(markdown_layout::marker_gap));
+        if (slot.task) {
+            // remark-gfm renders a task as a disabled checkbox before the item's text.
+            slot.check = new wxCheckBox(this, wxID_ANY, {});
+            slot.check->Disable();
+            slot.row->Add(slot.check, 0, wxRIGHT, FromDIP(check_gap));
         }
-        const auto& line = document[i];
-        if (line.heading) markup += "<big>";
-        for (const auto& span : line.spans) {
-            const bool link = (span.format & md_link) != 0;
-            // Without native links the address stays visible after the link text.
-            const auto text = link && !native_links ? utf8(span.text) + " (" + utf8(span.link) + ")" : utf8(span.text);
-            plain += text;
-            const auto format = span.format | line_format(line);
-            styled |= (format & ~md_link) != md_plain;
-            linked |= link && native_links;
-            if (link && native_links) {
-                auto href = escape_markup(utf8(span.link));
-                href.Replace("\"", "&quot;");
-                markup += "<a href=\"" + href + "\">";
+    }
+    switch (block.kind) {
+    case Kind::paragraph:
+    case Kind::heading:
+    case Kind::item:
+        slot.label = make_label(this);
+        slot.row->Add(slot.label, 1);
+        break;
+    case Kind::code:
+        slot.code = new CodeView(this, false, markdown_layout::code_padding);
+        slot.row->Add(slot.code, 1);
+        break;
+    case Kind::table:
+        slot.table = new TableGrid(this);
+        slot.table->set_columns(static_cast<int>(slot.columns));
+        slot.row->Add(slot.table, 1);
+        break;
+    case Kind::rule:
+        slot.rule = new wxStaticLine(this);
+        slot.row->Add(slot.rule, 1, wxALIGN_CENTER_VERTICAL);
+        break;
+    }
+    blocks_->Insert(index, slot.row, 0, wxEXPAND | wxTOP, 0);
+    return slot;
+}
+
+void MarkdownView::drop_slots(std::size_t from) {
+    while (slots_.size() > from) {
+        auto& slot = slots_.back();
+        // Removing the row deletes the sizer, not the windows it holds.
+        blocks_->Remove(static_cast<int>(slots_.size() - 1));
+        for (wxWindow* window :
+             std::initializer_list<wxWindow*>{slot.marker, slot.check, slot.label, slot.code, slot.table, slot.rule}) {
+            if (window) window->Destroy();
+        }
+        slots_.pop_back();
+    }
+}
+
+void MarkdownView::fill(Slot& slot, const MarkdownBlock& block, const std::string& before, const std::string& after) {
+    using Kind = MarkdownBlock::Kind;
+    const auto palette = calm_palette();
+    auto font = GetParent()->GetFont();
+    const int delta = size_ == "small" || size_ == "small-heavy" ? -1
+                    : (size_ == "large" || size_ == "large-heavy" ? 2 : 0);
+    font.SetPointSize(std::max(1, font.GetPointSize() + delta));
+    font.SetWeight(heavy_ ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
+    InlineMarkupStyle style;
+    // Upstream's inline code is a pill in the sunk tone; on a sunk card it steps darker.
+    style.code_background = hex(variant_ == "sunk" ? mix(palette.sunk, palette.line, 0.5) : palette.sunk);
+    style.strong_weight = "560"; // upstream's body-default-heavy
+    style.italic = block.quote > 0;
+    style.semibold = block.kind == Kind::heading;
+    const auto show = [&](MarkdownLabel& label, const MarkdownInline& spans, InlineMarkupStyle label_style,
+                          std::string_view open = {}, std::string_view close = {}) {
+        if (label.GetFont() != font) label.SetFont(font);
+        label_style.native_links = label.native_links();
+        label.set(inline_markup(spans, label_style, open, close));
+    };
+    if (slot.marker) {
+        const auto marker = utf8(markdown_layout::marker(block));
+        if (slot.marker->GetFont() != font) slot.marker->SetFont(font);
+        if (slot.marker->GetLabelText() != marker) slot.marker->SetLabelText(marker);
+        slot.marker->SetForegroundColour(palette.sub);
+    }
+    if (slot.check) slot.check->SetValue(block.task == MarkdownTask::done);
+    if (slot.label) show(*slot.label, block.spans, style, before, after);
+    if (slot.code) {
+        // Upstream trims the code it hands its CodeBlock.
+        auto code = utf8(block.code);
+        code.Trim(true).Trim(false);
+        slot.code->update(code, block.language.empty() ? wxString("text") : utf8(block.language));
+    }
+    if (slot.table) {
+        const auto& rows = block.table.rows;
+        const std::size_t count = rows.size() * slot.columns;
+        if (slot.cells.size() != count) {
+            slot.table->cells()->Clear(false);
+            for (auto* cell : slot.cells) cell->Destroy();
+            slot.cells.clear();
+            for (std::size_t i = 0; i < count; ++i) {
+                auto* cell = make_label(slot.table, cell_readable_width);
+                const auto align = block.table.align[i % slot.columns];
+                const int horizontal = align == MarkdownAlign::center ? wxALIGN_CENTER_HORIZONTAL
+                    : align == MarkdownAlign::right                   ? wxALIGN_RIGHT
+                                                                      : wxALIGN_LEFT;
+                slot.table->cells()->Add(cell, 0, horizontal | wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(cell_padding));
+                slot.cells.push_back(cell);
             }
-            if (format & md_bold) markup += "<b>";
-            if (format & md_italic) markup += "<i>";
-            if (format & md_code) markup += "<tt>";
-            markup += escape_markup(text);
-            if (format & md_code) markup += "</tt>";
-            if (format & md_italic) markup += "</i>";
-            if (format & md_bold) markup += "</b>";
-            if (link && native_links) markup += "</a>";
         }
-        if (line.heading) markup += "</big>";
+        slot.table->SetBackgroundColour(fill_colour());
+        for (std::size_t i = 0; i < count; ++i) {
+            auto cell_style = style;
+            cell_style.semibold = i < slot.columns; // the header row
+            show(*slot.cells[i], rows[i / slot.columns][i % slot.columns], cell_style);
+        }
     }
-    // wxGTK's GetLabelText strips a decoded literal ampersand as a mnemonic.
-    // Keep the semantic plain value for hosts and native label queries.
-    plain_ = plain;
-    linked_ = linked;
-#if defined(__linux__) && defined(__WXGTK3__)
-    if (linked) {
-        // wxWidgets' markup has no links, so the label takes this markup from GTK directly.
-        wxStaticText::SetLabelText(plain_);
-        links_->set_markup(markup);
-        InvalidateBestSize();
-        return;
+}
+
+void MarkdownView::render() {
+    wxWindowUpdateLocker freeze(this);
+    SetBackgroundColour(fill_colour());
+    std::size_t keep = 0;
+    while (keep < slots_.size() && keep < parsed_.size() && slots_[keep].fits(parsed_[keep])) ++keep;
+    drop_slots(keep);
+    for (std::size_t i = keep; i < parsed_.size(); ++i) slots_.push_back(make_slot(parsed_[i], i));
+
+    const auto gaps = markdown_layout::gaps(parsed_);
+    const auto marks = markdown_layout::quote_marks(parsed_);
+    wxString text;
+    for (std::size_t i = 0; i < parsed_.size(); ++i) {
+        auto& slot = slots_[i];
+        fill(slot, parsed_[i], marks[i].open, marks[i].close);
+        blocks_->GetItem(i)->SetBorder(FromDIP(gaps[i]));
+        if (i) text += '\n';
+        if (slot.label) text += slot.label->GetLabelText();
+        if (slot.code) text += slot.code->code();
+        for (std::size_t cell = 0; cell < slot.cells.size(); ++cell) {
+            if (cell) text += cell % slot.columns ? '\t' : '\n';
+            text += slot.cells[cell]->GetLabelText();
+        }
     }
-#endif
-#if wxUSE_MARKUP
-    if (styled && SetLabelMarkup(markup)) return;
-#endif
-    wxStaticText::SetLabelText(plain_);
+    text_ = std::move(text);
+    // The card and sunk variants pad their text by 1rem.
+    const bool card = variant_ == "card" || variant_ == "sunk";
+    auto* item = GetSizer()->GetItem(blocks_);
+    item->SetBorder(card ? FromDIP(markdown_layout::card_padding) : 0);
+    item->SetFlag(wxEXPAND | (card ? wxALL : 0));
+    InvalidateBestSize();
+    Layout();
+    Refresh(false);
+}
+
+void MarkdownView::paint() {
+    wxAutoBufferedPaintDC dc(this);
+    dc.SetBackground(GetParent()->GetBackgroundColour());
+    dc.Clear();
+    std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+    if (!gc) return;
+    const auto size = GetClientSize();
+    const bool card = variant_ == "card" || variant_ == "sunk";
+    if (card) {
+        paint_rounded(*gc, {0, 0, double(size.x), double(size.y)}, FromDIP(markdown_layout::card_radius),
+                      fill_colour());
+    }
+    // Each quote level draws one bar down the blocks it holds, at 70% of the text colour.
+    gc->SetBrush(wxBrush(mix(fill_colour(), calm_palette().ink, 0.7)));
+    gc->SetPen(*wxTRANSPARENT_PEN);
+    const int left = card ? FromDIP(markdown_layout::card_padding) : 0;
+    int deepest = 0;
+    for (const auto& slot : slots_) deepest = std::max(deepest, slot.quote);
+    for (int level = 1; level <= deepest; ++level) {
+        for (std::size_t first = 0; first < slots_.size();) {
+            if (slots_[first].quote < level) {
+                ++first;
+                continue;
+            }
+            std::size_t end = first;
+            while (end < slots_.size() && slots_[end].quote >= level) ++end;
+            const auto top = blocks_->GetItem(first)->GetRect();
+            const auto bottom = blocks_->GetItem(end - 1)->GetRect();
+            gc->DrawRectangle(left + FromDIP(markdown_layout::quote_indent) * (level - 1), top.y,
+                              FromDIP(markdown_layout::quote_bar), bottom.GetBottom() + 1 - top.y);
+            first = end;
+        }
+    }
 }
 
 } // namespace openui::wx::detail

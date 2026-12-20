@@ -20,9 +20,9 @@
     ],
     "TextContent": [
       "Native",
-      "Native static text with relative body sizes and weights for every size value. Markdown renders through native label markup: headings, bold, italic and inline code spans, bullets and quotes, with plain text where markup is unavailable. On GTK, http and https links are the label's own native links, opened as an `open_url` action when the host allows it.",
-      "Without native label links, a link shows as its text followed by the URL. Tables and nested lists are not formatted.",
-      "markdown_projects_source_and_bounds_unicode, text_content_links_open_like_markdown_links, core.markdown, installed_sdk.native_catalog, installed_sdk.offline_stream"
+      "Native blocks for GitHub Flavored Markdown with line breaks, as upstream's remark-gfm and remark-breaks read it, at relative body sizes and weights for every size value. Paragraphs, headings and list items are labels that wrap to the width they are given; headings take weight 600 and strong text 560, with emphasis, strikethrough and inline code pills. Bullet and ordered lists nest, task items show a disabled checkbox, block quotes have a bar and curly quote marks, tables align their columns under a header band, and fenced code is highlighted in the desktop's light or dark theme. Spacing follows upstream's stylesheet. On GTK, http and https links, including bare addresses, are the labels' own native links, opened as an `open_url` action when the host allows it. Streamed text keeps the blocks it already shows.",
+      "Text outside code blocks cannot be selected. Without native label links, a link shows as its text followed by the URL.",
+      "markdown_projects_source_and_bounds_unicode, text_content_links_open_like_markdown_links, markdown_links_match_whole_destinations, core.markdown, core.markdown_layout, core.highlight, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "Text": [
       "Native",
@@ -68,9 +68,9 @@
     ],
     "CodeBlock": [
       "Native",
-      "Selectable, read-only monospaced literal text with the language as help.",
-      "No syntax highlighting.",
-      "installed_sdk.native_catalog"
+      "Selectable, read-only monospaced text on upstream's vscDarkPlus panel, highlighted as Prism highlights it in 20 languages and their aliases, with the language as help. A Copy code button appears while the pointer or keyboard focus is in the block; it puts the code on the clipboard and reads Copied to clipboard, with a double check in the success colour, for one second, as upstream's does.",
+      "Blocks longer than 60 lines, and lines wider than the panel, scroll inside it.",
+      "core.highlight, installed_sdk.native_catalog"
     ],
     "Tag": [
       "Native",
@@ -326,9 +326,9 @@
     ],
     "MarkDownRenderer": [
       "Native",
-      "Selectable read-only wxRichTextCtrl with headings, emphasis, inline and fenced code, bullets, quotes, and clickable http and https links in the desktop accent. A click becomes an open_url action only when the link is in the source and the host allows open_url; other schemes, literal HTML and image syntax stay inert. Source and formatting are bounded.",
-      "Nested Markdown and tables render as plain lines.",
-      "markdown_projects_source_and_bounds_unicode, markdown_links_open_only_listed_web_addresses_when_allowed, core.markdown, installed_sdk.native_catalog"
+      "The same native blocks as TextContent for CommonMark without GitHub extensions, as upstream: headings, emphasis, inline code pills, nested lists, block quotes, rules and fenced code highlighted in the desktop's light or dark theme, with the clear, card and sunk variants as upstream's rounded panels. A link click becomes an `open_url` action only when the link is in the source and the host allows `open_url`; other schemes, literal HTML and image syntax stay inert text. Source and formatting are bounded, and streamed text keeps the blocks it already shows.",
+      "Text outside code blocks cannot be selected. Tables are GitHub syntax, which upstream's MarkDownRenderer does not read either.",
+      "markdown_projects_source_and_bounds_unicode, markdown_links_open_only_listed_web_addresses_when_allowed, markdown_links_match_whole_destinations, core.markdown, core.markdown_layout, installed_sdk.native_catalog"
     ],
     "Image": [
       "Native",

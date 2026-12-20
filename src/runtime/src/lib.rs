@@ -513,7 +513,7 @@ impl Session {
             component: node.key.clone(),
             statement: node.statement.clone(),
         };
-        let linked = node.text.contains(&format!("]({url})"));
+        let linked = mentions_link(&node.text, url);
         self.refresh(Vec::new())?;
         if !linked || !self.allowed_actions.contains("open_url") || !web_url(url) {
             self.snapshot
@@ -590,6 +590,43 @@ impl Session {
         self.snapshot = snapshot;
         Ok(())
     }
+}
+
+/// Whether `url` appears in Markdown `text` as a whole link destination: inside `[text](url)`,
+/// as an `<url>` autolink, or as a bare address, which GitHub Flavored Markdown links when it
+/// ends at a space or trailing punctuation. A bare `www.` address opens as `http://www.`.
+fn mentions_link(text: &str, url: &str) -> bool {
+    let ends_link = |rest: &str| {
+        rest.chars().next().is_none_or(|next| {
+            next.is_whitespace()
+                || matches!(
+                    next,
+                    ')' | '>'
+                        | ']'
+                        | '"'
+                        | '\''
+                        | '.'
+                        | ','
+                        | ':'
+                        | ';'
+                        | '!'
+                        | '?'
+                        | '*'
+                        | '_'
+                        | '~'
+                )
+        })
+    };
+    let found = |needle: &str| {
+        !needle.is_empty()
+            && text
+                .match_indices(needle)
+                .any(|(start, _)| ends_link(&text[start + needle.len()..]))
+    };
+    found(url)
+        || url
+            .strip_prefix("http://")
+            .is_some_and(|rest| rest.starts_with("www.") && found(rest))
 }
 
 /// Whether `url` is an http or https address with a host and no credentials, the only links
@@ -1997,6 +2034,24 @@ mod tests {
             .unwrap();
         assert!(rejected(&session), "only links in the source open");
         assert!(session.follow_link(0, "https://example.com/guide").is_err());
+    }
+
+    #[test]
+    fn markdown_links_match_whole_destinations() {
+        assert!(mentions_link("See [it](https://e.x/a).", "https://e.x/a"));
+        assert!(mentions_link("See <https://e.x/a>.", "https://e.x/a"));
+        assert!(mentions_link("Visit https://e.x/a, then", "https://e.x/a"));
+        assert!(mentions_link("Visit www.e.x/a.", "http://www.e.x/a"));
+        assert!(mentions_link(
+            "[a](https://e.x/a \"title\")",
+            "https://e.x/a"
+        ));
+        assert!(!mentions_link(
+            "See [it](https://e.x/abc).",
+            "https://e.x/a"
+        ));
+        assert!(!mentions_link("Visit www.e.x/a.", "https://www.e.x/a"));
+        assert!(!mentions_link("plain text", ""));
     }
 
     #[test]
