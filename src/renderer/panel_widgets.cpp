@@ -315,9 +315,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     case NodeKind::modal: {
-        auto* modal = new detail::ModalControl(parent);
-        // A dialog keeps its events to itself, so its content asks for layout here.
-        modal->dialog()->Bind(detail::EVT_OPENUI_RELAYOUT, [this](wxCommandEvent&) { schedule_relayout(); });
+        // The dialog covers the whole panel, whose relayout requests its content reaches.
+        auto* modal = new detail::ModalControl(parent, panel_);
         widget.window = modal;
         widget.child_parent = modal->content();
         widget.children = modal->children();
@@ -334,8 +333,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     }
     case NodeKind::card_item: {
         auto* card = new detail::CardItemControl(parent, detail::card_look(detail::copy(node.component)),
-                                                 node.flags & detail::card_action, node.flags & detail::card_tint,
-                                                 node.flags & detail::carousel_slide);
+                                                 node.flags & detail::card_action, node.flags & detail::card_tint);
         widget.window = card;
         widget.children = card->contents();
         card->set_on_click([this, key, card, lifetime] {

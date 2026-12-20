@@ -3,10 +3,13 @@
 #include "controls/markdown_control.hpp"
 #include "controls/media_controls.hpp"
 #include "platform/gtk_accessibility.hpp"
+#include "platform/gtk_overlay.hpp"
 #include "theme/calm_theme.hpp"
 #include "theme/vector_icons.hpp"
 
+#include <wx/bmpbuttn.h>
 #include <wx/button.h>
+#include <wx/dcclient.h>
 #include <wx/colour.h>
 #include <wx/scrolwin.h>
 #include <wx/brush.h>
@@ -15,74 +18,327 @@
 #include <wx/settings.h>
 #include <wx/image.h>
 #include <wx/stattext.h>
+#include <wx/toplevel.h>
+#include <wx/weakref.h>
 #include <wx/sizer.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace openui::wx::detail {
 
+namespace {
+
+// Upstream's carousel masks fade this far into the track: the card blocks' space-3xl, and
+// the Carousel's own 40 pixels.
+constexpr int block_fade = 48;
+constexpr int carousel_fade = 40;
+// Upstream's container queries: a responsive grid takes two columns once the block is at
+// most the first width, and one column at most the second.
+constexpr int two_columns = 768;
+constexpr int one_column = 480;
+// Upstream's Carousel narrows its slides while the window is at most this wide.
+constexpr int narrow_window = 400;
+// A scroll settles onto a slide once no further scrolling arrives for this long.
+constexpr int snap_delay_ms = 150;
+// Pixels a carousel moves for one line of wheel scrolling.
+constexpr int wheel_line = 16;
+
+int max_per_row(CardBlockKind kind) {
+    return kind == CardBlockKind::snippet || kind == CardBlockKind::composite ? 2 : 3;
+}
+
+// The width of one carousel card, as upstream's carousel-item rules set it.
+int track_item_width(CardBlockKind kind, bool narrow_block, bool responsive, bool narrow_top) {
+    switch (kind) {
+    case CardBlockKind::carousel:
+        return narrow_top ? 248 : 280;
+    case CardBlockKind::overview:
+        // Upstream narrows overview cards whether or not the block is responsive.
+        return narrow_block ? 200 : 240;
+    case CardBlockKind::composite:
+    case CardBlockKind::visual:
+        return responsive && narrow_block ? 280 : 320;
+    case CardBlockKind::snippet:
+    case CardBlockKind::context:
+        break;
+    }
+    return responsive && narrow_block ? 240 : 280;
+}
+
+// Whether a window can paint over others and let the pointer through to them.
+constexpr bool overlays_pass_input() {
+#if defined(__linux__) && defined(__WXGTK3__)
+    return true;
+#else
+    return false;
+#endif
+}
+
+// Paints the page colour fading into the track over the cards under it, as upstream's mask
+// fades them out, and lets the pointer through to them.
+class EdgeFade final : public wxWindow {
+public:
+    EdgeFade(wxWindow* parent, bool left) : left_(left) {
+        // Must precede Create, so the window composes over what is under it.
+        SetBackgroundStyle(wxBG_STYLE_TRANSPARENT);
+        Create(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
+        Hide();
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
+    }
+
+    bool AcceptsFocus() const override { return false; }
+    bool AcceptsFocusFromKeyboard() const override { return false; }
+
+    // Returns whether the pointer now passes through; it cannot before the window is realized.
+    bool pass_input() {
+#if defined(__linux__) && defined(__WXGTK3__)
+        if (!passes_) passes_ = pass_pointer_input(*this);
+#endif
+        return passes_;
+    }
+
+private:
+    void paint() {
+        wxPaintDC dc(this);
+        pass_input();
+        std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+        if (!gc) return;
+        const auto size = GetClientSize();
+        const auto solid = GetParent()->GetBackgroundColour();
+        const wxColour clear(solid.Red(), solid.Green(), solid.Blue(), 0);
+        gc->SetBrush(gc->CreateLinearGradientBrush(0, 0, size.x, 0, left_ ? solid : clear, left_ ? clear : solid));
+        gc->SetPen(*wxTRANSPARENT_PEN);
+        gc->DrawRectangle(0, 0, size.x, size.y);
+    }
+
+    bool left_;
+    bool passes_ = false;
+};
+
+// Holds a paging button over the track on upstream's rounded foreground plate, letting the
+// cards show past its corners.
+class FloatingPlate final : public wxPanel {
+public:
+    explicit FloatingPlate(wxWindow* parent) {
+        SetBackgroundStyle(wxBG_STYLE_TRANSPARENT);
+        Create(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
+        Hide();
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
+            wxPaintDC dc(this);
+            std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+            if (!gc) return;
+            const auto size = GetClientSize();
+            gc->SetBrush(wxBrush(calm_palette().surface));
+            gc->SetPen(*wxTRANSPARENT_PEN);
+            gc->DrawRoundedRectangle(0, 0, size.x, size.y, FromDIP(6));
+        });
+    }
+};
+
+// The scrolled window this one sits in, which takes the wheel the track does not use.
+wxWindow* scrolling_ancestor(wxWindow& window) {
+    for (auto* parent = window.GetParent(); parent; parent = parent->GetParent()) {
+        if (dynamic_cast<wxScrollHelperBase*>(parent)) return parent;
+        if (parent->IsTopLevel()) break;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+std::vector<int> card_rows(int count, int per_row) {
+    if (count <= 0) return {};
+    if (count == 1 || per_row <= 1) return std::vector<int>(static_cast<std::size_t>(count), 1);
+    if (per_row == 2) {
+        std::vector<int> rows(static_cast<std::size_t>(count / 2), 2);
+        if (count % 2) rows.push_back(1);
+        return rows;
+    }
+    if (count % 3 == 0) return std::vector<int>(static_cast<std::size_t>(count / 3), 3);
+    if (count % 3 == 2) {
+        // The pair goes in the middle, so the block opens and closes on full rows.
+        std::vector<int> rows(static_cast<std::size_t>(count / 3), 3);
+        rows.insert(rows.begin() + static_cast<std::ptrdiff_t>((rows.size() + 1) / 2), 2);
+        return rows;
+    }
+    std::vector<int> rows(static_cast<std::size_t>((count - 4) / 3), 3);
+    rows.insert(rows.end(), {2, 2});
+    return rows;
+}
+
+bool CardLayout::set_grid(int per_row) {
+    if (item_width_ == 0 && per_row_ == per_row) return false;
+    per_row_ = per_row;
+    item_width_ = 0;
+    padding_ = 0;
+    return true;
+}
+
+bool CardLayout::set_track(int item_width, int padding) {
+    if (item_width_ == item_width && padding_ == padding) return false;
+    item_width_ = item_width;
+    padding_ = padding;
+    return true;
+}
+
+bool CardLayout::set_gap(int gap) {
+    if (gap_ == gap) return false;
+    gap_ = gap;
+    return true;
+}
+
+std::vector<wxSizerItem*> CardLayout::shown() const {
+    std::vector<wxSizerItem*> items;
+    for (auto* item : GetChildren()) {
+        if (item->IsShown()) items.push_back(item);
+    }
+    return items;
+}
+
+std::vector<int> CardLayout::rows() const {
+    return item_width_ > 0 ? std::vector<int>{} : card_rows(static_cast<int>(shown().size()), per_row_);
+}
+
+wxSize CardLayout::CalcMin() {
+    const auto items = shown();
+    if (items.empty()) return {0, 0};
+    if (item_width_ > 0) {
+        int height = 0;
+        for (auto* item : items) height = std::max(height, item->CalcMin().y);
+        const int count = static_cast<int>(items.size());
+        return {count * item_width_ + (count - 1) * gap_, height + 2 * padding_};
+    }
+    // Rows share the width, so cards set only the height; each row is as tall as its tallest.
+    int height = 0;
+    std::size_t next = 0;
+    for (const int count : card_rows(static_cast<int>(items.size()), per_row_)) {
+        int row = 0;
+        for (int column = 0; column < count; ++column) row = std::max(row, items[next++]->CalcMin().y);
+        height += row + (next > static_cast<std::size_t>(count) ? gap_ : 0);
+    }
+    return {0, height};
+}
+
+void CardLayout::RepositionChildren(const wxSize&) {
+    const auto items = shown();
+    const auto origin = GetPosition();
+    const auto size = GetSize();
+    if (item_width_ > 0) {
+        // Like upstream's flex track, every card stretches to the tallest.
+        const int height = std::max(0, size.y - 2 * padding_);
+        int x = origin.x;
+        for (auto* item : items) {
+            item->SetDimension({x, origin.y + padding_}, {item_width_, height});
+            x += item_width_ + gap_;
+        }
+        return;
+    }
+    int y = origin.y;
+    std::size_t next = 0;
+    for (const int count : card_rows(static_cast<int>(items.size()), per_row_)) {
+        int row = 0;
+        for (int column = 0; column < count; ++column) row = std::max(row, items[next + column]->CalcMin().y);
+        // Spread the leftover pixels so the cards' edges line up with the block's.
+        const int free = std::max(0, size.x - gap_ * (count - 1));
+        int x = origin.x;
+        for (int column = 0; column < count; ++column) {
+            const int width = free * (column + 1) / count - free * column / count;
+            items[next + column]->SetDimension({x, y}, {width, row});
+            x += width + gap_;
+        }
+        next += static_cast<std::size_t>(count);
+        y += row + gap_;
+    }
+}
+
 CardBlockControl::CardBlockControl(wxWindow* parent)
     : DisplayPanel(parent),
-      previous_(new wxButton(this, wxID_ANY, wxString::FromUTF8("\u2039"), wxDefaultPosition, wxDefaultSize,
-                             wxBU_EXACTFIT)),
       viewport_(new Display<wxScrolledWindow>(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                                  wxHSCROLL | wxTAB_TRAVERSAL)),
-      next_(new wxButton(this, wxID_ANY, wxString::FromUTF8("\u203a"), wxDefaultPosition, wxDefaultSize,
-                         wxBU_EXACTFIT)),
-      items_(new wxGridSizer(2, FromDIP(8), FromDIP(8))) {
+      left_fade_(new EdgeFade(this, true)),
+      right_fade_(new EdgeFade(this, false)),
+      previous_holder_(new FloatingPlate(this)),
+      next_holder_(new FloatingPlate(this)),
+      previous_(new wxBitmapButton(previous_holder_, wxID_ANY, wxBitmapBundle{})),
+      next_(new wxBitmapButton(next_holder_, wxID_ANY, wxBitmapBundle{})),
+      items_(new CardLayout),
+      wheel_handler_(new wxEvtHandler),
+      snap_timer_(this) {
     // Cards paint their rounded corners and shadows over the page, so the block takes its colour.
     SetBackgroundColour(parent->GetBackgroundColour());
     viewport_->SetBackgroundColour(parent->GetBackgroundColour());
-    auto* layout = new wxBoxSizer(wxHORIZONTAL);
-    layout->Add(previous_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
+    auto* layout = new wxBoxSizer(wxVERTICAL);
     layout->Add(viewport_, 1, wxEXPAND);
-    layout->Add(next_, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(4));
     SetSizer(layout);
     viewport_->SetSizer(items_);
-    viewport_->SetScrollRate(FromDIP(16), 0);
+    // Pixel steps, so paging and snapping land exactly on a card's edge.
+    viewport_->SetScrollRate(1, 0);
+    // Upstream's tracks scroll without a scrollbar; the fades show there is more.
+    viewport_->ShowScrollbars(wxSHOW_SB_NEVER, wxSHOW_SB_NEVER);
     viewport_->SetMinSize({FromDIP(220), FromDIP(32)});
-    for (auto [button, name] : {std::pair{previous_, "Previous slide"}, std::pair{next_, "Next slide"}}) {
-        // Match the upstream small square icon button so the target stays easy to hit.
-        button->SetMinSize({FromDIP(28), FromDIP(28)});
+    // Keyboard order follows reading order: back, the slides, then forward.
+    previous_holder_->MoveBeforeInTabOrder(viewport_);
+    for (auto [holder, button, name] : {std::tuple{previous_holder_, previous_, "Previous slide"},
+                                        std::tuple{next_holder_, next_, "Next slide"}}) {
+        // Upstream's square, small, secondary IconButton.
+        style_button(*button, 1 | (1 << 3), true);
         button->SetToolTip(name);
 #if defined(__linux__) && defined(__WXGTK3__)
         set_gtk_accessible_name(button->GetHandle(), name);
 #endif
-        button->Hide();
+        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        sizer->Add(button, 1, wxEXPAND);
+        holder->SetSizer(sizer);
     }
+    style_paging();
     previous_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { page(-1); });
     next_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { page(1); });
-    // Scrollbar drags, wheel and keyboard scrolling all arrive as window scroll events.
-    for (const auto type : {wxEVT_SCROLLWIN_TOP, wxEVT_SCROLLWIN_BOTTOM, wxEVT_SCROLLWIN_LINEUP,
-                            wxEVT_SCROLLWIN_LINEDOWN, wxEVT_SCROLLWIN_PAGEUP, wxEVT_SCROLLWIN_PAGEDOWN,
-                            wxEVT_SCROLLWIN_THUMBTRACK, wxEVT_SCROLLWIN_THUMBRELEASE}) {
-        viewport_->Bind(type, [this](wxScrollWinEvent& event) {
-            event.Skip();
-            CallAfter([this] { update_paging(); });
+    wheel_handler_->Bind(wxEVT_MOUSEWHEEL, [this](wxMouseEvent& event) { wheel(event); });
+    wheel_handler_->Bind(wxEVT_CHILD_FOCUS, [this](wxChildFocusEvent& event) {
+        // Keyboard focus brings its card into view, as a browser scrolls a focused element.
+        event.Skip();
+        const wxWeakRef<wxWindow> focused(event.GetWindow());
+        CallAfter([this, focused] {
+            if (focused) reveal(*focused);
         });
-    }
+    });
+    viewport_->PushEventHandler(wheel_handler_);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { snap(); }, snap_timer_.GetId());
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
         reflow(true);
         event.Skip();
     });
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        style_paging();
+        left_fade_->Refresh();
+        right_fade_->Refresh();
+        event.Skip();
+    });
 }
 
-bool CardBlockControl::update(bool carousel, bool responsive, int gap, bool paged) {
-    if (carousel_ == carousel && responsive_ == responsive && gap_ == gap && paged_ == paged) return false;
+CardBlockControl::~CardBlockControl() {
+    snap_timer_.Stop();
+    // A window must not be destroyed with handlers still pushed onto it.
+    viewport_->PopEventHandler(true);
+}
+
+bool CardBlockControl::update(CardBlockKind kind, bool carousel, bool responsive, int gap) {
+    if (kind_ == kind && carousel_ == carousel && responsive_ == responsive && gap_ == gap) return false;
     if (carousel_ != carousel) viewport_->Scroll(0, 0);
-    if (paged_ != paged) {
-        previous_->Show(paged);
-        next_->Show(paged);
-    }
-    paged_ = paged;
+    kind_ = kind;
     carousel_ = carousel;
     responsive_ = responsive;
     gap_ = gap;
-    items_->SetHGap(FromDIP(gap_));
-    items_->SetVGap(FromDIP(gap_));
+    // Each card keeps a margin for its shadow, so the gap between their surfaces is upstream's.
+    items_->set_gap(std::max(0, FromDIP(gap_) - 2 * raised_margin(*this)));
+    reflow();
     return true;
 }
 
@@ -90,15 +346,24 @@ void CardBlockControl::reflow(bool notify_parent) {
     if (reflowing_) return;
     reflowing_ = true;
     const auto width = GetClientSize().x;
-    const auto count = static_cast<int>(items_->GetItemCount());
-    const int columns = carousel_ ? std::max(1, count)
-        : (count <= 1 || (responsive_ && width > 0 && width < FromDIP(560)) ? 1 : 2);
-    if (items_->GetCols() != columns) items_->SetCols(columns);
+    const bool narrow_block = width > 0 && width <= FromDIP(one_column);
+    if (carousel_) {
+        const auto* top = wxGetTopLevelParent(this);
+        const bool narrow_top = top && top->GetClientSize().x <= FromDIP(narrow_window);
+        // The cards' shadow margins already hold upstream's space-2xs above and below the track.
+        const int width = FromDIP(track_item_width(kind_, narrow_block, responsive_, narrow_top));
+        items_->set_track(width + 2 * raised_margin(*this), 0);
+    } else if (responsive_ && narrow_block) {
+        items_->set_grid(1);
+    } else if (responsive_ && width > 0 && width <= FromDIP(two_columns)) {
+        // Upstream's narrow grid is two columns with an odd last card across both, which is
+        // rows of two and a final row of one.
+        items_->set_grid(2);
+    } else {
+        items_->set_grid(max_per_row(kind_));
+    }
     const auto content = items_->CalcMin();
-    const auto track = paged_ ? width - previous_->GetBestSize().x - next_->GetBestSize().x - FromDIP(8) : width;
-    const auto scrollbar = track <= 0 || content.x > track
-        ? std::max(FromDIP(16), wxSystemSettings::GetMetric(wxSYS_HSCROLL_Y, this)) : 0;
-    const wxSize minimum(FromDIP(220), std::max(FromDIP(32), content.y + scrollbar));
+    const wxSize minimum(FromDIP(220), std::max(FromDIP(32), content.y));
     const bool changed = viewport_->GetMinSize() != minimum;
     if (changed) {
         viewport_->SetMinSize(minimum);
@@ -107,54 +372,142 @@ void CardBlockControl::reflow(bool notify_parent) {
     Layout();
     viewport_->FitInside();
     viewport_->Layout();
+    // A narrower or emptier track may end before the current offset.
+    if (offset() > scroll_range()) viewport_->Scroll(scroll_range(), -1);
     if (changed && notify_parent && GetParent() && !GetParent()->IsBeingDeleted()) {
         GetParent()->InvalidateBestSize();
         GetParent()->Layout();
     }
-    update_paging();
+    update_edges();
     reflowing_ = false;
 }
 
-void CardBlockControl::page(int direction) {
-    int unit = 0;
-    int unused = 0;
-    viewport_->GetScrollPixelsPerUnit(&unit, &unused);
-    if (!paged_ || unit <= 0) return;
+int CardBlockControl::offset() const {
+    int x = 0;
+    int y = 0;
+    viewport_->GetViewStart(&x, &y);
+    return x;
+}
+
+int CardBlockControl::scroll_range() const {
+    return std::max(0, viewport_->GetVirtualSize().x - viewport_->GetClientSize().x);
+}
+
+void CardBlockControl::scroll_to(int offset) {
+    viewport_->Scroll(std::clamp(offset, 0, scroll_range()), -1);
+    update_edges();
+}
+
+void CardBlockControl::reveal(const wxWindow& focused) {
+    // The event names the focused window, which may sit deep inside its card.
+    const wxWindow* within = &focused;
+    while (within && within->GetParent() != viewport_) within = within->GetParent();
+    if (!within) return;
+    const auto& card = *within;
+    const int left = viewport_->CalcUnscrolledPosition(card.GetPosition()).x;
+    const int width = viewport_->GetClientSize().x;
+    const int view = offset();
+    if (left < view || card.GetSize().x > width) scroll_to(left);
+    else if (left + card.GetSize().x > view + width) scroll_to(left + card.GetSize().x - width);
+    else update_edges();
+}
+
+std::vector<int> CardBlockControl::item_lefts() const {
     std::vector<int> lefts;
     for (const auto* item : items_->GetChildren()) {
-        if (const auto* window = item->GetWindow()) {
+        if (const auto* window = item->GetWindow(); window && window->IsShown()) {
             lefts.push_back(viewport_->CalcUnscrolledPosition(window->GetPosition()).x);
         }
     }
-    if (lefts.empty()) return;
-    int start = 0;
-    viewport_->GetViewStart(&start, &unused);
+    return lefts;
+}
+
+void CardBlockControl::page(int direction) {
+    const auto lefts = item_lefts();
+    if (kind_ != CardBlockKind::carousel || lefts.empty()) return;
+    snap_timer_.Stop();
     // Like upstream, the current slide is the first whose left edge is in view.
-    const auto view = start * unit - unit / 2;
+    const int view = offset();
     const auto found = std::find_if(lefts.begin(), lefts.end(), [view](int left) { return left >= view; });
     const auto current = found == lefts.end() ? static_cast<int>(lefts.size()) - 1
                                               : static_cast<int>(found - lefts.begin());
     const auto target = std::clamp(current + direction, 0, static_cast<int>(lefts.size()) - 1);
-    viewport_->Scroll((lefts[static_cast<std::size_t>(target)] + unit / 2) / unit, -1);
-    update_paging();
+    scroll_to(lefts[static_cast<std::size_t>(target)]);
 }
 
-void CardBlockControl::update_paging() {
-    if (!paged_) return;
-    int unit = 0;
-    int start = 0;
-    int unused = 0;
-    viewport_->GetScrollPixelsPerUnit(&unit, &unused);
-    viewport_->GetViewStart(&start, &unused);
-    const auto view = start * std::max(unit, 0);
-    const bool can_previous = view > 0;
-    const bool can_next = view + viewport_->GetClientSize().x < viewport_->GetVirtualSize().x;
-    // Keep keyboard focus on a usable button when paging reaches either end.
+void CardBlockControl::snap() {
+    if (kind_ != CardBlockKind::carousel || !carousel_) return;
+    // Upstream's Carousel snaps each slide's start to the track's, mandatorily; a start past
+    // the end of the track rests at the end.
+    const int view = offset();
+    const int range = scroll_range();
+    int best = view;
+    int distance = std::numeric_limits<int>::max();
+    for (const int left : item_lefts()) {
+        const int candidate = std::clamp(left, 0, range);
+        if (std::abs(candidate - view) < distance) {
+            distance = std::abs(candidate - view);
+            best = candidate;
+        }
+    }
+    if (best != view) scroll_to(best);
+}
+
+void CardBlockControl::wheel(wxMouseEvent& event) {
+    // Upstream's tracks scroll sideways; an upright wheel scrolls the page, as a browser does
+    // over a track that only overflows across.
+    const bool across = event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL || event.ShiftDown();
+    if (carousel_ && across && scroll_range() > 0 && event.GetWheelDelta() > 0) {
+        const int sign = event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL ? 1 : -1;
+        const int pixels = sign * event.GetWheelRotation() * event.GetLinesPerAction() * FromDIP(wheel_line)
+            / event.GetWheelDelta();
+        scroll_to(offset() + pixels);
+        if (kind_ == CardBlockKind::carousel) snap_timer_.StartOnce(snap_delay_ms);
+        return;
+    }
+    if (auto* page = scrolling_ancestor(*this)) page->GetEventHandler()->ProcessEvent(event);
+}
+
+void CardBlockControl::update_edges() {
+    const int view = offset();
+    const bool before = carousel_ && view > 0;
+    const bool after = carousel_ && view < scroll_range();
+    const bool fades = overlays_pass_input();
+    const bool paged = kind_ == CardBlockKind::carousel;
+    // A paging button leaves once its side cannot scroll; focus moves to the other one.
     const auto* focus = wxWindow::FindFocus();
-    if (focus == next_ && !can_next && can_previous) previous_->SetFocus();
-    if (focus == previous_ && !can_previous && can_next) next_->SetFocus();
-    previous_->Enable(can_previous);
-    next_->Enable(can_next);
+    if (focus == next_ && !after && before) previous_->SetFocus();
+    if (focus == previous_ && !before && after) next_->SetFocus();
+    left_fade_->Show(fades && before);
+    right_fade_->Show(fades && after);
+    previous_holder_->Show(paged && before);
+    next_holder_->Show(paged && after);
+    place_overlays();
+    // The fades compose over cards that just moved under them.
+    if (left_fade_->IsShown()) left_fade_->Refresh();
+    if (right_fade_->IsShown()) right_fade_->Refresh();
+}
+
+void CardBlockControl::place_overlays() {
+    const auto size = GetClientSize();
+    const int fade = FromDIP(kind_ == CardBlockKind::carousel ? carousel_fade : block_fade);
+    left_fade_->SetSize(0, 0, std::min(fade, size.x / 2), size.y);
+    right_fade_->SetSize(size.x - std::min(fade, size.x / 2), 0, std::min(fade, size.x / 2), size.y);
+    for (auto* holder : {previous_holder_, next_holder_}) {
+        const auto button = holder->GetBestSize();
+        const int x = holder == previous_holder_ ? 0 : size.x - button.x;
+        holder->SetSize(x, (size.y - button.y) / 2, button.x, button.y);
+    }
+}
+
+void CardBlockControl::style_paging() {
+    const auto ink = calm_palette().ink;
+    previous_->SetBitmap(vector_icon("chevron-left", 16, ink));
+    next_->SetBitmap(vector_icon("chevron-right", 16, ink));
+    for (auto* holder : {previous_holder_, next_holder_}) {
+        holder->InvalidateBestSize();
+        holder->Refresh();
+    }
 }
 
 namespace {
@@ -255,7 +608,7 @@ wxBitmap cover(const wxBitmap& picture, const wxSize& size) {
 
 } // namespace
 
-CardItemControl::CardItemControl(wxWindow* parent, CardLook look, bool action, bool tinted, bool slide)
+CardItemControl::CardItemControl(wxWindow* parent, CardLook look, bool action, bool tinted)
     : ClickSurface(parent), contents_(new wxBoxSizer(look == CardLook::snippet ? wxHORIZONTAL : wxVERTICAL)) {
     spec_.look = look;
     spec_.action = action;
@@ -270,8 +623,8 @@ CardItemControl::CardItemControl(wxWindow* parent, CardLook look, bool action, b
     auto* layout = new wxBoxSizer(wxVERTICAL);
     layout->Add(row, 1, wxEXPAND | wxALL, raised_margin(*this) + FromDIP(card_padding(look)));
     SetSizer(layout);
-    // Upstream carousel slides are 280 pixels wide, and visual cards at least 280 tall.
-    SetMinSize({FromDIP(slide ? 280 : 220), look == CardLook::visual ? FromDIP(280) : wxDefaultCoord});
+    // The block sets each card's width; upstream's visual cards are at least 280 tall.
+    if (look == CardLook::visual) SetMinSize({wxDefaultCoord, FromDIP(280)});
 }
 
 wxColour CardItemControl::behind() const {

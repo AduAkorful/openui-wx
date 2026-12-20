@@ -6,42 +6,115 @@
 #include "theme/calm_theme.hpp"
 
 #include <wx/panel.h>
+#include <wx/sizer.h>
 #include <wx/string.h>
+#include <wx/timer.h>
 
 #include <array>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 class wxBoxSizer;
 class wxButton;
-class wxGridSizer;
 class wxScrolledWindow;
 class wxSizerItem;
+class wxMouseEvent;
 
 namespace openui::wx::detail {
 
 class ImageRegistry;
 
+// The upstream card blocks, which set how many cards share a grid row and how wide a
+// carousel card is, and the Carousel component, which pages its slides.
+enum class CardBlockKind { snippet, overview, context, composite, visual, carousel };
+
+inline CardBlockKind card_block_kind(const wxString& component) {
+    if (component == "SnippetCardBlock") return CardBlockKind::snippet;
+    if (component == "ContextCardBlock") return CardBlockKind::context;
+    if (component == "CompositeCardBlock") return CardBlockKind::composite;
+    if (component == "VisualCardBlock") return CardBlockKind::visual;
+    if (component == "Carousel") return CardBlockKind::carousel;
+    return CardBlockKind::overview;
+}
+
+// Upstream's getRowConfiguration: rows of at most `per_row` (2 or 3) cards that avoid ending
+// on a lone card when they can.
+std::vector<int> card_rows(int count, int per_row);
+
+// Places card items as upstream's CardBlockLayout does: rows whose cards share the width
+// equally, each row as tall as its tallest card, or one track of fixed-width cards that are
+// all as tall as the tallest.
+class CardLayout final : public wxSizer {
+public:
+    // Rows of at most `per_row` cards, planned from the cards shown at each layout so a new
+    // card never waits for a reflow. Each setter returns whether anything changed.
+    bool set_grid(int per_row);
+    // One track of cards `item_width` wide, with `padding` above and below.
+    bool set_track(int item_width, int padding);
+    bool set_gap(int gap);
+    std::vector<int> rows() const;
+    // The width of each card on a track, or 0 for rows.
+    int item_width() const { return item_width_; }
+    int gap() const { return gap_; }
+
+    wxSize CalcMin() override;
+    void RepositionChildren(const wxSize& minimum) override;
+
+private:
+    std::vector<wxSizerItem*> shown() const;
+
+    int per_row_ = 2;
+    int item_width_ = 0;
+    int padding_ = 0;
+    int gap_ = 0;
+};
+
+// A card block or Carousel. A carousel scrolls one track without a scrollbar; like upstream's
+// masks, fades float over whichever edge has more cards beyond it, and a Carousel's paging
+// buttons float over the edges that can scroll.
 class CardBlockControl final : public DisplayPanel {
 public:
     explicit CardBlockControl(wxWindow* parent);
-    bool update(bool carousel, bool responsive, int gap, bool paged);
+    ~CardBlockControl() override;
+    CardBlockControl(const CardBlockControl&) = delete;
+    CardBlockControl& operator=(const CardBlockControl&) = delete;
+    bool update(CardBlockKind kind, bool carousel, bool responsive, int gap);
     void reflow(bool notify_parent = false);
     void page(int direction);
     wxScrolledWindow* viewport() const { return viewport_; }
-    wxGridSizer* items() const { return items_; }
+    CardLayout* items() const { return items_; }
     wxButton* previous_button() const { return previous_; }
     wxButton* next_button() const { return next_; }
+    // The horizontal scroll offset, in pixels.
+    int offset() const;
 
 private:
-    void update_paging();
+    void scroll_to(int offset);
+    // Scrolls just far enough to show the card holding a focused window, or the card's start
+    // if it is wider than the view.
+    void reveal(const wxWindow& focused);
+    int scroll_range() const;
+    void wheel(wxMouseEvent& event);
+    void update_edges();
+    void place_overlays();
+    void snap();
+    void style_paging();
+    std::vector<int> item_lefts() const;
 
-    wxButton* previous_;
     wxScrolledWindow* viewport_;
+    wxWindow* left_fade_;
+    wxWindow* right_fade_;
+    wxWindow* previous_holder_;
+    wxWindow* next_holder_;
+    wxButton* previous_;
     wxButton* next_;
-    wxGridSizer* items_;
-    bool paged_ = false;
+    CardLayout* items_;
+    // Takes the track's wheel events ahead of the scrolled window's own handling.
+    wxEvtHandler* wheel_handler_;
+    wxTimer snap_timer_;
+    CardBlockKind kind_ = CardBlockKind::overview;
     bool carousel_ = false;
     bool responsive_ = true;
     int gap_ = -1;
@@ -84,7 +157,7 @@ struct CardItemSpec {
 // visual cards can carry a picture behind their content, darkened so text reads over it.
 class CardItemControl final : public ClickSurface, public TagSurface {
 public:
-    CardItemControl(wxWindow* parent, CardLook look, bool action, bool tinted, bool slide);
+    CardItemControl(wxWindow* parent, CardLook look, bool action, bool tinted);
     bool update(const CardItemSpec& spec, ImageRegistry& images);
     wxBoxSizer* contents() const { return contents_; }
     // Places one of the card's parts the way upstream's card lays out that slot. The panel

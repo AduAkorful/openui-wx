@@ -991,7 +991,8 @@ impl Snapshot {
         if matches!(element.props.get("responsive"), Some(Value::Bool(false))) {
             node.flags |= CARD_FIXED;
         }
-        node.aux = 8;
+        // Upstream's card blocks default their gap to space-m.
+        node.aux = 12;
         if let Some(gap) = element.props.get("gap").filter(|value| !value.is_null()) {
             let pixels = match gap {
                 Value::Num(value) => Some(*value),
@@ -1468,7 +1469,8 @@ impl Snapshot {
     pub(super) fn carousel(&mut self, element: &Element, node: &mut Node) {
         node.kind = CARD_BLOCK;
         node.flags = CARD_CAROUSEL | CAROUSEL_PAGED;
-        node.aux = 8;
+        // Upstream's Carousel spaces its slides by space-m.
+        node.aux = 12;
         if items(element, "children").len() > MAX_CARD_ITEMS {
             self.diagnostics
                 .push(("card-size-limit", node.statement.clone()));
@@ -2901,7 +2903,7 @@ chart = PieChart(["A"], [1])
                 nodes[gallery].flags,
                 nodes[gallery].aux
             ),
-            (CARD_BLOCK, CARD_CAROUSEL | CAROUSEL_PAGED, 8)
+            (CARD_BLOCK, CARD_CAROUSEL | CAROUSEL_PAGED, 12)
         );
         let slides: Vec<usize> = (0..nodes.len())
             .filter(|&index| nodes[index].parent == gallery)

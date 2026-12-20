@@ -9,14 +9,14 @@ Every interactive component is a native, focusable control. Tab order follows th
 Components with their own keyboard behavior:
 
 - **ListItem** with an action, and the card items of the card blocks: the row or card is one focusable button. Enter or Space runs it, and an accent ring marks focus. Tab reaches a card before the controls inside it, such as a CompositeCardItem's footer button, which keeps its own clicks. A row or card that loses its action lets go of focus.
-- **Carousel**: Previous and Next buttons page one slide at a time and are disabled at either end. Paging to an end moves focus to the other button.
-- **ImageGallery**: the preview dialog steps through the images with Left and Right, or its Previous and Next buttons, and Escape closes it.
+- **Carousel**: the Previous slide and Next slide buttons page one slide at a time and are shown only while there are slides beyond their edge. Paging to an end moves focus to the other button. Tab into a slide's controls scrolls the slide into view.
+- **ImageGallery**: each tile is a focusable button named for its image's alt text, and Enter, Space or a click opens the preview at that image. The preview dialog steps through the images with Left and Right, or its Previous and Next buttons, and Escape closes it.
 - **Slider** in range mode: one focusable control with two thumbs. Left, Right, Page Up, Page Down, Home and End move the active thumb, which a ring marks. Tab moves from the lower thumb to the upper one, then on to the next control; Shift+Tab goes back. The accessible name gives the label and both values.
 - **SwitchItem**: on GTK, the platform's switch, named for the item's label. Space flips it, and so does clicking its label.
 - **Chips** and **OptionCards**: each item is a focusable toggle button that Space presses. In single mode, pressing the chosen item again leaves it chosen.
 - **IconButton**: shows only its icon. Its name is its tooltip and its accessible name.
 - **Charts**: a plot with values is one focusable part. The arrow keys, Home and End move through its categories, slices, rings, segments or points, and show the tooltip at the chosen one. Left or Up starts from the last. Escape clears the choice, and with nothing chosen it goes on to close a dialog around the chart. Tab moves on to the chart's **Show chart values** button, which opens every value in a grid.
-- **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. Escape closes it.
+- **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. The page behind is disabled, so Tab stays within the dialog. Escape and its Close button close it, as does a click on the backdrop.
 - **Tabs** and **Accordion**: the selected page survives reordering when its item still exists.
 - **Text**: Markdown and card text can be selected with the pointer, as a browser's can, and Ctrl+C or the text's menu copies it. A click focuses the text so it can be copied, but Tab passes over it, stopping at each of its links in turn, and Enter opens the focused link. A selection stays within one block of text. Text inside a clickable row or card belongs to the row or card and cannot be selected.
 
@@ -31,6 +31,7 @@ Custom controls should be named by the host: the Python binding provides `set_ac
 On Linux the renderer gives the GTK accessible objects these roles and links:
 
 - **CardHeader** and **InlineHeader** titles have the heading role.
+- **Modal**: the card has the dialog role and is named by its title, which has the heading role. The X button is named "Close".
 - **Callout** and **TextCallout** are one panel named by the title and described by the body. The error and warning variants have the alert role.
 - **Separator** has the separator role, or none when it is decorative, as upstream's Radix separator.
 - **FormControl**: the label names its input, with label-for and labelled-by links, and the hint describes it, with description-for and described-by links, as upstream's `<label htmlFor>`. A required input's label ends in upstream's asterisk and its description starts with "Required".

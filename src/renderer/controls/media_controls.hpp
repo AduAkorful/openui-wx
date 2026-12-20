@@ -9,6 +9,8 @@
 #include <wx/bmpbndl.h>
 #include <wx/panel.h>
 
+#include "controls/surface.hpp"
+
 #include <functional>
 #include <map>
 #include <optional>
@@ -19,7 +21,6 @@
 
 class wxBoxSizer;
 class wxButton;
-class wxGridBagSizer;
 class wxStaticBitmap;
 class wxStaticText;
 
@@ -34,6 +35,11 @@ public:
     wxBitmap cover(std::string_view source, wxWindow& window, int width, int height);
     // Scales an approved image without keeping it, for short-lived views such as a preview.
     wxBitmap render(std::string_view source, wxWindow& window, int width, int height) const;
+    // Crops an approved image to fill `size` pixels of `window` without keeping it, for views
+    // that follow their window's size, such as gallery tiles and banners.
+    wxBitmap cover_view(std::string_view source, const wxWindow& window, wxSize size) const;
+    // An approved image's own size, for layouts that follow its shape.
+    std::optional<wxSize> natural_size(std::string_view source) const;
     void clear_cache();
 
 private:
@@ -60,6 +66,8 @@ struct MediaSpec {
     wxString badge;
     // ImageText's picture, cropped to fill its square and rounded, as upstream's avatar.
     bool avatar = false;
+    // ImageTextLarge's banner: the picture cropped to fill the full width, 180 pixels tall.
+    bool banner = false;
     TextLinesStyle text;
     int width = 160;
     int height = 120;
@@ -67,6 +75,7 @@ struct MediaSpec {
 };
 
 class MediaTile;
+class BannerPicture;
 
 // Upstream's Image, ImageBlock, Icon, IconText, ImageText and ImageTextLarge: a picture or
 // icon, and for the last three a title and subtitle beside or below it.
@@ -80,6 +89,7 @@ public:
 private:
     wxBoxSizer* layout_;
     MediaTile* tile_;
+    BannerPicture* banner_;
     wxStaticBitmap* bitmap_;
     wxStaticText* caption_;
     TextLines* lines_;
@@ -89,8 +99,11 @@ private:
 
 class GalleryTile;
 
-// ImageGallery: up to five tiles in upstream's layout for that count, the first image
-// largest. Clicking a tile, or the button below, opens a preview of every image.
+// ImageGallery: up to five tiles in upstream's grid for that count, the first image largest,
+// filling the width it is given. Rows follow the pictures' shapes up to upstream's 376-pixel
+// cap, and windows no wider than 768 pixels take upstream's narrow layouts. Each tile is a
+// button that opens a preview of every image there, and past five images a Show All button
+// sits in the bottom-right corner.
 class GalleryControl final : public DisplayPanel {
 public:
     explicit GalleryControl(wxWindow* parent);
@@ -99,11 +112,15 @@ public:
     // Opens the modal preview at `index` and returns once it closes.
     void open_preview(std::size_t index);
 
+protected:
+    wxSize DoGetBestSize() const override;
+
 private:
+    struct Placement;
+    Placement place(int width) const;
     void arrange();
 
-    wxGridBagSizer* layout_;
-    wxButton* show_all_;
+    wxButton* show_all_ = nullptr;
     NativeRows data_;
     ImageRegistry* images_ = nullptr;
     std::vector<GalleryTile*> entries_;

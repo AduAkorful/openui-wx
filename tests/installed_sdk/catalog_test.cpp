@@ -61,6 +61,31 @@ wxWindow* find_child(wxWindow& root, Predicate predicate) {
     return nullptr;
 }
 
+// The cards a block shows on each row, read from where it placed them.
+std::vector<int> card_rows(const wxSizer& layout) {
+    std::vector<int> rows;
+    int top = 0;
+    for (const auto* item : layout.GetChildren()) {
+        const auto* card = item->GetWindow();
+        if (!card || !card->IsShown()) continue;
+        if (rows.empty() || card->GetPosition().y != top) {
+            rows.push_back(0);
+            top = card->GetPosition().y;
+        }
+        ++rows.back();
+    }
+    return rows;
+}
+
+// The space a block leaves between its first two cards. Each card keeps a 5 pixel shadow margin
+// inside its bounds, so the visible gap is this plus twice that margin.
+int card_spacing(wxSizer& layout) {
+    if (layout.GetItemCount() < 2) return -1;
+    const auto first = layout.GetItem(std::size_t{0})->GetWindow()->GetRect();
+    const auto second = layout.GetItem(std::size_t{1})->GetWindow()->GetRect();
+    return second.x - first.GetRight() - 1;
+}
+
 template <typename Control>
 Control* named(RendererPanel& panel, const wxString& statement) {
     const auto name = "openui:" + statement;
@@ -1256,7 +1281,8 @@ trip = ImageGallery([{src: "asset:wide", alt: "One", details: "First day"}, {src
         if (gallery) {
             for (auto* child : gallery->GetChildren()) tiles += wxDynamicCast(child, wxButton) ? 0 : 1;
         }
-        if (!require(show_all && show_all->GetLabel() == "Show all 7 images" && tiles == 5,
+        if (!require(show_all && show_all->GetLabel() == "Show All"
+                     && show_all->GetToolTipText() == "Show all 7 images" && tiles == 5,
                      "a large gallery does not show five tiles and a show-all button")) return false;
 
         // The preview is modal, so it is inspected from inside its own event loop.
@@ -1371,11 +1397,16 @@ badge = Tag("Ready", Icon("check"), "lg", "success")
         auto* icon_text = named<wxPanel>(*panel_, "iconText");
         auto* large = named<wxPanel>(*panel_, "large");
         // ImageText crops its picture to fill a square, and IconText draws its icon at 16 pixels
-        // on a 36 pixel badge, as upstream's avatar and large IconTag.
+        // on a 36 pixel badge, as upstream's avatar and large IconTag. ImageTextLarge spans its
+        // whole width with a 180 pixel banner.
         const auto* badge_tile = icon_text && bitmap(*icon_text) ? bitmap(*icon_text)->GetParent() : nullptr;
-        if (!require(thumb && icon_text && large && bitmap(*thumb)->GetBitmap().GetWidth() == 48
-                     && bitmap(*thumb)->GetBitmap().GetHeight() == 48
-                     && bitmap(*icon_text)->GetBitmap().IsOk() && bitmap(*large)->GetBitmap().IsOk()
+        auto* banner = large ? find_child(*large, [large](wxWindow& child) {
+            return child.GetName() == "Large" && child.GetParent() == large;
+        }) : nullptr;
+        if (!require(thumb && icon_text && large && banner && bitmap(*thumb)->GetBitmap().GetWidth() == 48
+                     && bitmap(*thumb)->GetBitmap().GetHeight() == 48 && bitmap(*icon_text)->GetBitmap().IsOk()
+                     && banner->IsShown() && banner->GetSize().y == banner->FromDIP(180)
+                     && banner->GetSize().x == large->GetClientSize().x
                      && bitmap(*icon_text)->GetBitmap().GetLogicalWidth() == 16 && badge_tile
                      && badge_tile->GetSize() == badge_tile->FromDIP(wxSize(36, 36))
                      && fallback(*gallery, "Image unavailable: Second"),
@@ -1579,18 +1610,21 @@ margin = Text("text", "Margin")
         };
         auto* snippet_track = track(*snippets);
         auto* overview_track = track(*overview);
-        const auto grid = [](wxScrolledWindow* track) {
-            return track ? wxDynamicCast(track->GetSizer(), wxGridSizer) : nullptr;
+        auto* snippet_grid = snippet_track ? snippet_track->GetSizer() : nullptr;
+        auto* overview_grid = overview_track ? overview_track->GetSizer() : nullptr;
+        const auto margins = 2 * snippets->FromDIP(5);
+        // Upstream's carousel cards keep one width, 240 pixels for an overview, past the shadow.
+        const auto card_width = [overview_grid](std::size_t index) {
+            return overview_grid->GetItem(index)->GetWindow()->GetSize().x;
         };
-        auto* snippet_grid = grid(snippet_track);
-        auto* overview_grid = grid(overview_track);
         if (!require(!north_card->AcceptsFocus() && !revenue_card->AcceptsFocus()
-                     && snippet_grid && snippet_grid->GetCols() == 2 && snippet_grid->GetItemCount() == 2
-                     && snippet_grid->GetHGap() == snippets->FromDIP(12)
-                     && overview_grid && overview_grid->GetCols() == 4 && overview_grid->GetItemCount() == 4
-                     && overview_grid->GetHGap() == overview->FromDIP(6),
+                     && snippet_grid && snippet_grid->GetItemCount() == 2 && card_rows(*snippet_grid) == std::vector{2}
+                     && card_spacing(*snippet_grid) + margins == snippets->FromDIP(12)
+                     && overview_grid && overview_grid->GetItemCount() == 4 && card_rows(*overview_grid) == std::vector{4}
+                     && card_width(0) == overview->FromDIP(240) + margins && card_width(3) == card_width(0)
+                     && card_spacing(*overview_grid) == 0,
                      "card grid, carousel, gaps or streaming action state is incorrect")) return false;
-        overview_track->Scroll(2, 0);
+        overview_track->Scroll(overview->FromDIP(60), 0);
         const auto carousel_offset = overview_track->GetViewStart().x;
         if (!require(overview_track->GetVirtualSize().x > overview_track->GetClientSize().x && carousel_offset > 0,
                      "overview carousel could not scroll horizontally")) return false;
@@ -1604,7 +1638,7 @@ margin = Text("text", "Margin")
 )") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied
                      && named<wxPanel>(*panel_, "snippets") == snippets && named<wxPanel>(*panel_, "north") == north
                      && north->GetParent() == north_card && south->GetParent() == south_card
-                     && snippet_grid->GetItemCount() == 3
+                     && snippet_grid->GetItemCount() == 3 && card_rows(*snippet_grid) == std::vector{2, 1}
                      && push_button(*north_card, "North") && push_button(*revenue_card, "Revenue")
                      && overview_track->GetViewStart().x == carousel_offset
                      && field->GetValue() == "Edited cards" && field->GetInsertionPoint() == 3
@@ -1624,9 +1658,10 @@ revenueMetric = MetricIndicatorInline("$44", "Total", {direction: "up", value: 8
                      && named<wxPanel>(*panel_, "north") == north && north->GetParent() == north_card
                      && named<wxPanel>(*panel_, "south") == south && south->GetParent() == south_card
                      && snippet_grid->GetItem(1)->GetWindow() == north_card
-                     && wxWindow::FindFocus() == north_card && snippet_grid->GetHGap() == snippets->FromDIP(4)
+                     && wxWindow::FindFocus() == north_card && card_spacing(*snippet_grid) == 0
                      && named<wxPanel>(*panel_, "overview") == overview && revenue->GetParent() == revenue_card
-                     && named<wxPanel>(*panel_, "revenueMetric") == metric && overview_grid->GetCols() == 2
+                     && named<wxPanel>(*panel_, "revenueMetric") == metric
+                     && card_rows(*overview_grid) == std::vector{2, 2}
                      && overview_track->GetViewStart().x == 0,
                      "card ID reorder or carousel-to-grid edit replaced a native card or lost focus")) return false;
         press_enter(*north_card);
@@ -1642,7 +1677,7 @@ revenueMetric = MetricIndicatorInline("$44", "Total", {direction: "up", value: 8
         wxTheApp->Yield(true);
         panel_->Layout();
         wxTheApp->Yield(true);
-        if (!require(snippet_grid->GetCols() == 1 && snippet_grid->GetItem(1)->GetWindow() == north_card
+        if (!require(card_rows(*snippet_grid) == std::vector{1, 1, 1} && snippet_grid->GetItem(1)->GetWindow() == north_card
                      && north->GetToolTipText().empty(),
                      "responsive card grid failed to reflow without replacing cards")) return false;
         if (!require(panel_->apply_edit(session, R"(overview = OverviewCardBlock([OverviewCardItem("revenue", revenue, revenueMetric), OverviewCardItem("cost", cost), OverviewCardItem("orders", orders), OverviewCardItem("margin", margin)], "grid", false, null, 6))") == UpdateResult::applied
@@ -1716,7 +1751,7 @@ lisbon = VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:w
             auto* track = wxDynamicCast(find_child(block, [](wxWindow& child) {
                 return wxDynamicCast(&child, wxScrolledWindow) != nullptr;
             }), wxScrolledWindow);
-            return track ? wxDynamicCast(track->GetSizer(), wxGridSizer) : nullptr;
+            return track ? track->GetSizer() : nullptr;
         };
         auto* field = named<wxTextCtrl>(*panel_, "field");
         auto* contexts = named<wxPanel>(*panel_, "contexts");
@@ -1735,8 +1770,9 @@ lisbon = VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:w
         auto* product_grid = grid(*products);
         auto* place_grid = grid(*places);
         if (!require(!plan->AcceptsFocus() && !lamp->AcceptsFocus() && !lisbon->AcceptsFocus()
-                     && context_grid && context_grid->GetCols() == 2 && context_grid->GetHGap() == contexts->FromDIP(8)
-                     && product_grid && product_grid->GetCols() == 2 && place_grid && place_grid->GetItemCount() == 1,
+                     && context_grid && card_rows(*context_grid) == std::vector{2} && card_spacing(*context_grid) == 0
+                     && product_grid && card_rows(*product_grid) == std::vector{2}
+                     && place_grid && place_grid->GetItemCount() == 1,
                      "rich card layout or streaming action state is incorrect")) return false;
         if (!require(has_text(*plan, "Plan") && has_text(*plan, "Ready") && !has_text(*plan, "**")
                      && has_text(*risk, "Risk") && has_text(*risk, "Low"),
@@ -1838,12 +1874,14 @@ four = TextContent("Four")
         if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
                      "carousel streaming fixture failed")) return false;
         wxTheApp->Yield(true);
-        const auto paging = [](wxWindow& block, const char* label) {
-            return wxDynamicCast(find_child(block, [label](wxWindow& child) {
+        // Upstream floats each paging button over its edge only while there is more to see.
+        const auto paging = [](wxWindow& block, const char* tip) {
+            return wxDynamicCast(find_child(block, [tip](wxWindow& child) {
                 auto* button = wxDynamicCast(&child, wxButton);
-                return button && button->IsShown() && button->GetLabelText() == wxString::FromUTF8(label);
+                return button && button->GetToolTipText() == tip;
             }), wxButton);
         };
+        const auto floating = [](const wxButton* button) { return button->GetParent()->IsShown(); };
         auto* gallery = named<wxPanel>(*panel_, "gallery");
         auto* field = named<wxTextCtrl>(*panel_, "field");
         auto* open = named<wxButton>(*panel_, "open");
@@ -1852,11 +1890,12 @@ four = TextContent("Four")
         auto* track = gallery ? wxDynamicCast(find_child(*gallery, [](wxWindow& child) {
             return wxDynamicCast(&child, wxScrolledWindow) != nullptr;
         }), wxScrolledWindow) : nullptr;
-        auto* slides = track ? wxDynamicCast(track->GetSizer(), wxGridSizer) : nullptr;
-        auto* previous = gallery ? paging(*gallery, "\u2039") : nullptr;
-        auto* next = gallery ? paging(*gallery, "\u203a") : nullptr;
+        auto* slides = track ? track->GetSizer() : nullptr;
+        auto* previous = gallery ? paging(*gallery, "Previous slide") : nullptr;
+        auto* next = gallery ? paging(*gallery, "Next slide") : nullptr;
         if (!require(gallery && field && open && one && four && track && slides && previous && next
-                     && slides->GetItemCount() == 4 && slides->GetCols() == 4 && one->GetParent() == open->GetParent()
+                     && slides->GetItemCount() == 4 && card_rows(*slides) == std::vector{4}
+                     && one->GetParent() == open->GetParent()
                      && one->GetParent()->GetParent() == track && four->GetParent()->GetParent() == track,
                      "carousel slides or paging buttons did not project")) return false;
         auto* first = one->GetParent();
@@ -1866,8 +1905,7 @@ four = TextContent("Four")
                             auto* button = wxDynamicCast(&child, wxButton);
                             return button && button->IsShown() && button->GetLabelText() == "Select";
                         })
-                     && previous->GetToolTipText() == "Previous slide"
-                     && next->GetToolTipText() == "Next slide" && !previous->IsEnabled() && next->IsEnabled(),
+                     && !floating(previous) && floating(next),
                      "carousel slide styling, width or initial paging state is incorrect")) return false;
         const auto sunk = first->GetBackgroundColour();
         const auto left = [track](wxWindow& slide) { return track->CalcUnscrolledPosition(slide.GetPosition()).x; };
@@ -1879,16 +1917,16 @@ four = TextContent("Four")
         };
         command(*next, wxEVT_BUTTON);
         auto* second = named<wxWindow>(*panel_, "two")->GetParent();
-        if (!require(previous->IsEnabled() && std::abs(view() - left(*second)) <= track->FromDIP(8),
+        if (!require(floating(previous) && std::abs(view() - left(*second)) <= track->FromDIP(8),
                      "next did not page to the second slide")) return false;
         next->SetFocus();
-        for (int step = 0; step < 4 && next->IsEnabled(); ++step) command(*next, wxEVT_BUTTON);
-        if (!require(!next->IsEnabled() && previous->IsEnabled() && wxWindow::FindFocus() == previous
+        for (int step = 0; step < 4 && floating(next); ++step) command(*next, wxEVT_BUTTON);
+        if (!require(!floating(next) && floating(previous) && wxWindow::FindFocus() == previous
                      && view() + track->GetClientSize().x >= track->GetVirtualSize().x,
                      "paging to the end left next enabled or lost keyboard focus")) return false;
         const auto end = view();
         command(*previous, wxEVT_BUTTON);
-        if (!require(view() < end && next->IsEnabled(), "previous did not page back")) return false;
+        if (!require(view() < end && floating(next), "previous did not page back")) return false;
         const auto paged = view();
         field->SetValue("Edited carousel");
         field->SetFocus();
@@ -1904,6 +1942,34 @@ five = TextContent("Five")
                      && field->GetValue() == "Edited carousel" && field->GetInsertionPoint() == 3
                      && wxWindow::FindFocus() == field,
                      "late slide replaced slides, kept the sunk fill, lost the page, focus or field edit")) return false;
+        // The wheel scrolls the slides only along their axis, as a trackpad or Shift and the wheel
+        // do, and the slides then settle with one at the edge, as upstream's scroll snapping.
+        const auto wheel = [track](wxMouseWheelAxis axis, int rotation) {
+            wxMouseEvent event(wxEVT_MOUSEWHEEL);
+            event.m_wheelAxis = axis;
+            event.m_wheelRotation = rotation;
+            event.m_wheelDelta = 120;
+            event.m_linesPerAction = 3;
+            event.SetEventObject(track);
+            track->GetEventHandler()->ProcessEvent(event);
+        };
+        const auto settled = [&] {
+            const auto at = view();
+            for (const auto* slide : {"one", "two", "three", "four", "five"}) {
+                if (std::abs(left(*named<wxWindow>(*panel_, slide)->GetParent()) - at) <= 1) return true;
+            }
+            return false;
+        };
+        wheel(wxMOUSE_WHEEL_VERTICAL, -120);
+        if (!require(view() == paged, "a vertical wheel scrolled the carousel")) return false;
+        wheel(wxMOUSE_WHEEL_HORIZONTAL, -120);
+        if (!require(view() != paged && wait_for(settled), "a horizontal wheel did not scroll and settle the slides")) {
+            return false;
+        }
+        open->SetFocus();
+        if (!require(wait_for([&] { return view() <= left(*first); }), "focusing a slide's control did not scroll it into view")) {
+            return false;
+        }
         const auto before = actions_;
         command(*open, wxEVT_BUTTON);
         if (!require(actions_ == before + 1 && action_ && action_->message == "Open one",
@@ -2430,14 +2496,18 @@ wrapped = Stack([)OPENUI";
                        "changing justify did not move children in place");
     }
 
-    static wxDialog* dialog_titled(const wxString& title) {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (dialog && !dialog->IsBeingDeleted() && dialog->GetTitle() == title) return dialog;
-        }
-        return nullptr;
+    // The dialog's backdrop over the panel, found by the title its card shows.
+    wxWindow* modal_titled(const wxString& title) const {
+        return find_child(*panel_, [&title](wxWindow& child) {
+            return child.GetName() == "openui-modal" && find_child(child, [&title](wxWindow& inner) {
+                auto* label = wxDynamicCast(&inner, wxStaticText);
+                return label && label->GetLabelText() == title;
+            });
+        });
     }
 
+    // Upstream's modal covers the page with a backdrop and closes on its X, on Escape and on a
+    // click outside its card, writing the binding back each time.
     bool verify_modal() {
         const auto session = panel_->begin_stream();
         if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Stack([field, edit, dialog])
@@ -2452,47 +2522,77 @@ nick = Input("nick", "Nickname")
         wxTheApp->Yield(true);
         auto* field = named<wxTextCtrl>(*panel_, "field");
         auto* edit = named<wxButton>(*panel_, "edit");
-        auto* dialog = dialog_titled("Edit profile");
+        auto* dialog = modal_titled("Edit profile");
         if (!require(field && edit && dialog && !dialog->IsShown() && !named<wxTextCtrl>(*panel_, "nick")
                      && field->IsEnabled(), "closed modal projected content or blocked the page")) return false;
-        const auto nick_in = [](wxDialog& owner) {
+        const auto nick_in = [](wxWindow& owner) {
             return wxDynamicCast(find_child(owner, [](wxWindow& child) {
                 return child.GetName() == "openui:nick" && wxDynamicCast(&child, wxTextCtrl);
             }), wxTextCtrl);
         };
-        const auto close_button = [](wxDialog& owner) {
+        const auto close_button = [](wxWindow& owner) {
             return wxDynamicCast(find_child(owner, [](wxWindow& child) {
                 return child.GetId() == wxID_CLOSE && wxDynamicCast(&child, wxButton);
             }), wxButton);
         };
+        // The card is the window that holds the close button, and upstream caps it at 90% of the
+        // width it covers.
+        const auto card = [&close_button](wxWindow& owner) { return close_button(owner)->GetParent(); };
+        const auto width = [this](int wanted) { return std::min(panel_->FromDIP(wanted), panel_->GetClientSize().x * 9 / 10); };
         edit->SetFocus();
         command(*edit, wxEVT_BUTTON);
         wxTheApp->Yield(true);
         auto* nick = nick_in(*dialog);
-        if (!require(dialog->IsShown() && dialog_titled("Edit profile") == dialog && nick && close_button(*dialog)
-                     && dialog->GetSize().x == dialog->FromDIP(400) && !field->IsEnabled() && !edit->IsEnabled()
-                     && nick->IsEnabled(), "binding did not open a sized native dialog that blocks the page")) return false;
+        auto* close = close_button(*dialog);
+        if (!require(dialog->IsShown() && modal_titled("Edit profile") == dialog && nick && close
+                     && close->GetToolTipText() == "Close" && dialog->GetSize() == panel_->GetClientSize()
+                     && card(*dialog)->GetSize().x == width(400) && !field->IsEnabled() && !edit->IsEnabled()
+                     && nick->IsEnabled(), "binding did not open a sized dialog that blocks the page")) return false;
+        const auto inside = card(*dialog)->GetRect();
+        if (!require(inside.GetLeft() > 0 && inside.GetTop() > 0 && inside.GetBottom() < dialog->GetSize().y
+                     && inside.GetHeight() <= dialog->GetSize().y * 85 / 100,
+                     "the modal card is not centred inside its backdrop")) return false;
+        if (!require(wait_for([&] { return wxWindow::FindFocus() && dialog->IsDescendant(wxWindow::FindFocus()); }),
+                     "opening the modal did not move focus into it")) return false;
         nick->SetValue("Ada");
         if (!require(panel_->apply_edit(session, R"(dialog = Modal("Edit details", $show, [note, nick], "lg"))")
                          == UpdateResult::applied
-                     && dialog_titled("Edit details") == dialog && dialog->IsShown() && nick_in(*dialog) == nick
-                     && dialog->GetSize().x == dialog->FromDIP(720) && nick->GetValue() == "Ada",
+                     && modal_titled("Edit details") == dialog && dialog->IsShown() && nick_in(*dialog) == nick
+                     && card(*dialog)->GetSize().x == width(720) && nick->GetValue() == "Ada",
                      "editing an open modal replaced it or lost its content")) return false;
-        command(*close_button(*dialog), wxEVT_BUTTON);
+        command(*close, wxEVT_BUTTON);
         wxTheApp->Yield(true);
-        if (!require(!dialog->IsShown() && field->IsEnabled() && edit->IsEnabled() && wxWindow::FindFocus() == edit,
+        if (!require(!dialog->IsShown() && field->IsEnabled() && edit->IsEnabled()
+                     && wait_for([edit] { return wxWindow::FindFocus() == edit; }),
                      "closing did not hide the dialog, unblock the page or return focus")) return false;
         command(*edit, wxEVT_BUTTON);
         wxTheApp->Yield(true);
         nick = nick_in(*dialog);
         if (!require(dialog->IsShown() && nick && nick->GetValue() == "Ada",
                      "closing did not write the binding back or lost the field value")) return false;
-        dialog->Close();
+        wxKeyEvent escape(wxEVT_CHAR_HOOK);
+        escape.m_keyCode = WXK_ESCAPE;
+        escape.SetEventObject(nick);
+        nick->GetEventHandler()->ProcessEvent(escape);
         wxTheApp->Yield(true);
-        if (!require(!dialog->IsShown() && dialog_titled("Edit details") == dialog && field->IsEnabled(),
-                     "window close did not dismiss the modal")) return false;
+        if (!require(!dialog->IsShown() && field->IsEnabled(), "Escape did not dismiss the modal")) return false;
         command(*edit, wxEVT_BUTTON);
-        const wxWeakRef<wxDialog> removed(dialog);
+        wxTheApp->Yield(true);
+        const auto click = [dialog](wxPoint at) {
+            wxMouseEvent press(wxEVT_LEFT_DOWN);
+            press.SetPosition(at);
+            press.SetEventObject(dialog);
+            dialog->GetEventHandler()->ProcessEvent(press);
+            wxTheApp->Yield(true);
+        };
+        click(card(*dialog)->GetRect().GetPosition() + wxPoint(4, 4));
+        if (!require(dialog->IsShown(), "a click inside the card dismissed the modal")) return false;
+        click({2, 2});
+        if (!require(!dialog->IsShown() && field->IsEnabled(), "a backdrop click did not dismiss the modal")) {
+            return false;
+        }
+        command(*edit, wxEVT_BUTTON);
+        const wxWeakRef<wxWindow> removed(dialog);
         if (!require(dialog->IsShown() && panel_->apply_edit(session, "root = Stack([field, edit])") == UpdateResult::applied
                      && !dialog->IsShown() && field->IsEnabled(), "removing an open modal left it shown")) return false;
         wxTheApp->Yield(true);
@@ -2501,7 +2601,7 @@ nick = Input("nick", "Nickname")
         if (!require(replay && panel_->replace_document(replay, R"(root = Stack([Button("Behind"), Modal("Replay notice", true, [TextContent("Shown")])])
 )") == UpdateResult::applied, "modal replay fixture failed")) return false;
         wxTheApp->Yield(true);
-        auto* notice = dialog_titled("Replay notice");
+        auto* notice = modal_titled("Replay notice");
         if (!require(notice && notice->IsShown(), "replayed open modal did not show")) return false;
         command(*close_button(*notice), wxEVT_BUTTON);
         wxTheApp->Yield(true);

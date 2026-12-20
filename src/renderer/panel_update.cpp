@@ -362,8 +362,9 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         break;
     case NodeKind::card_block:
         changed = static_cast<detail::CardBlockControl*>(widget.window)->update(
-            (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux,
-            (node.flags & detail::carousel_paged) != 0);
+            (node.flags & detail::carousel_paged) != 0 ? detail::CardBlockKind::carousel
+                                                        : detail::card_block_kind(detail::copy(node.component)),
+            (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux);
         break;
     case NodeKind::table_grid: {
         changed = static_cast<detail::TableGrid*>(widget.window)->set_columns(node.aux);
@@ -450,6 +451,7 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             spec.text = spec.horizontal ? detail::TextLinesStyle{{TypeSize::sm, true}, {TypeSize::sm, false}}
                                         : detail::text_block_style(TypeSize::sm, node.bold);
         } else {
+            spec.banner = component == "ImageTextLarge";
             spec.text = detail::text_block_style(TypeSize::sm, true);
         }
         auto* media = static_cast<detail::MediaControl*>(widget.window);

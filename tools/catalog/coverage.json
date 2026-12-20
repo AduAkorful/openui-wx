@@ -344,8 +344,8 @@
     ],
     "ImageGallery": [
       "Native",
-      "Upstream's one- to five-tile layouts with the first image largest, rounded cover-cropped tiles, a \"Show all\" button past five, and a modal preview with captions, thumbnails, previous and next, and arrow-key navigation. Unapproved sources show a recessed fallback.",
-      "Tile sizes are fixed rather than reflowing with the panel width.",
+      "Upstream's one- to five-tile grid layouts with the first image largest, reflowing to the panel width with height capped at 376 pixels, and narrow layouts up to 768 pixels wide. Tiles are rounded, cover-cropped buttons that open the preview at their image; past five, a \"Show All\" button sits in the last tile. The modal preview has captions, thumbnails, previous and next, and arrow-key navigation. Unapproved sources show a recessed fallback.",
+      "None",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media, installed_sdk.gallery_preview"
     ],
     "Icon": [
@@ -374,8 +374,8 @@
     ],
     "ImageTextLarge": [
       "Native",
-      "Native bounded banner bitmap with a heavy title and subtitle in inline Markdown, and alt fallback.",
-      "The image is not full width or responsive.",
+      "A full-width banner, 180 pixels tall with rounded corners and cover-cropped like upstream, 12 pixels above a heavy title and subtitle in inline Markdown, with an alt fallback.",
+      "None",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "EntityList": [
@@ -410,8 +410,8 @@
     ],
     "SnippetCardBlock": [
       "Native",
-      "Native bounded responsive two-column grid with configurable gap, keyed cards and shared action.",
-      "Grid styling does not exactly match upstream.",
+      "Upstream's two-column grid of keyed snippet cards with a shared action; a responsive block shows one column up to 480 pixels wide. Rows share their tallest card's height, and the gap is upstream's space-m 12 pixels unless set.",
+      "Gaps below the 10 pixels of the two cards' shadow margins show as 10.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "SnippetCardItem": [
@@ -422,8 +422,8 @@
     ],
     "OverviewCardBlock": [
       "Native",
-      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards.",
-      "Carousel and grid styling do not exactly match upstream.",
+      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (240-pixel cards, 200 in a block up to 480 wide) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards.",
+      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "OverviewCardItem": [
@@ -434,8 +434,8 @@
     ],
     "ContextCardBlock": [
       "Native",
-      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height.",
-      "Carousel and grid styling do not exactly match upstream.",
+      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (280-pixel cards, 240 when responsive and narrow) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
+      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "ContextCardItem": [
@@ -446,8 +446,8 @@
     ],
     "CompositeCardBlock": [
       "Native",
-      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height.",
-      "Carousel and grid styling do not exactly match upstream.",
+      "Upstream's two-column grid with rows of two and a lone last card spanning the row, one column in a responsive block up to 480 pixels wide. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track of 320-pixel cards (280 when responsive and narrow) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
+      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "CompositeCardItem": [
@@ -458,8 +458,8 @@
     ],
     "VisualCardBlock": [
       "Native",
-      "Native bounded two-column grid or horizontally scrollable track with responsive reflow, configurable gap and keyed shared-action cards with upstream item context. Grid rows share one height.",
-      "Carousel and grid styling do not exactly match upstream.",
+      "Upstream's row plans: rows of three, closing on two rows of two or holding a pair in the middle, for up to three cards a row; rows of two in a responsive block up to 768 pixels wide and one column up to 480. Each row shares its tallest card's height and the gap is upstream's space-m 12 pixels unless set. As a carousel, a fixed-width track (320-pixel cards, 280 when responsive and narrow; visual cards are 280 tall) scrolls without a scrollbar, by a horizontal or Shift wheel, and fades its edges where more cards lie beyond. Keyed shared-action cards with upstream item context.",
+      "Gaps below the 10 pixels of the two cards' shadow margins show as 10. Edge fades need GTK 3.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "VisualCardItem": [
@@ -476,14 +476,14 @@
     ],
     "Carousel": [
       "Native",
-      "Native horizontally scrollable track of 280-pixel bordered slides, one per inner children list, keyed by position like upstream, with nested native content. The sunk variant tints slides. Previous and Next buttons page one slide at a time from the first slide in view, are disabled at either end, keep keyboard focus on a usable button and leave the scroll position in place as slides stream in.",
-      "No edge fade masks, overlay button placement, scroll snapping or hidden scrollbar.",
+      "Native track of bordered slides, one per inner children list, keyed by position like upstream, with nested native content; slides are 280 pixels wide, 248 in a window up to 400 wide, and the sunk variant tints them. The track hides its scrollbar, scrolls by a horizontal or Shift wheel and snaps to the nearest slide after scrolling, as upstream's scroll snapping. Where more slides lie beyond an edge it fades and floats a round previous or next chevron button over it, which pages one slide from the first in view and hides at either end, handing keyboard focus to the other. Streaming slides keep the scroll position.",
+      "Edge fades need GTK 3; elsewhere only the buttons mark the edges.",
       "carousel_projects_positional_slides_with_nested_content, installed_sdk.native_catalog"
     ],
     "Modal": [
       "Native",
-      "Native modeless dialog owned by a hidden placeholder, shown while the open value (a $binding, the form's open field or the literal) is true, at the upstream sm, md or lg width capped at 90% of the display. Content is projected only while open, as upstream unmounts it. Close, Escape and the window close button write false back; the page behind is disabled while it is shown; focus moves in and returns to the control that opened it. Editing an open modal keeps its dialog and content.",
-      "No styled backdrop, header X button or click-outside dismissal; Close, Escape and the window close button cover dismissal.",
+      "Upstream's dialog drawn over the whole panel: a dimmed backdrop (black at 40%, 60% in dark themes), and a rounded card with a hairline border and soft shadow holding a header with the title and a close X, a rule, and the scrolling body. The card takes the upstream sm, md or lg width capped at 90% of the panel and grows with its content to 85% of its height. It shows while the open value (a $binding, the form's open field or the literal) is true, and content is projected only while open, as upstream unmounts it. The X, Escape and a click on the backdrop write false back; the page behind is disabled while it is shown; focus moves in and returns to the control that opened it. Editing an open modal keeps its card and content. The card has the dialog role, named by its title.",
+      "No open and close animation.",
       "modal_follows_its_binding_and_closing_writes_false, installed_sdk.native_catalog"
     ],
     "EditableTable": [

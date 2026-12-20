@@ -18,7 +18,11 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Table cells can hold components. A column built with `@Each`, such as an action column of Buttons or a status column of Tags, renders as a grid of native controls with a header band and row rules. A grid holds at most 256 cells.
 - Markdown links to http and https addresses are clickable. A click is delivered as an `open_url` action when the host allows it; other schemes stay inert text.
 - `ActionEvent::url` carries the address of an `open_url` action. `message` stays empty for it, as upstream.
-- ImageGallery uses upstream's one- to five-tile layouts with rounded, cover-cropped tiles, a "Show all" button past five images, and a modal preview with captions, thumbnails, previous and next, and arrow keys.
+- ImageGallery uses upstream's one- to five-tile layouts with rounded, cover-cropped tiles, a "Show All" button past five images, and a modal preview with captions, thumbnails, previous and next, and arrow keys. The grid reflows to the panel width, capped at 376 pixels tall, with upstream's narrow layouts up to 768 pixels wide, and each tile is a button that opens the preview at its image.
+- ImageTextLarge shows a full-width, 180-pixel banner with rounded corners above its text.
+- Card blocks lay out their grids as upstream: rows of three with pairs placed as upstream's row plans, or two for snippet and composite cards, one or two columns in narrow responsive blocks, and rows that share their tallest card's height. Carousels are fixed-width tracks with upstream's card widths, no scrollbar, a horizontal or Shift wheel, and faded edges where more cards lie beyond. The default gap is upstream's 12 pixels.
+- Carousel fades its edges, floats round chevron buttons over them only while there is more to see, and snaps to the nearest slide after a wheel or trackpad scroll.
+- Modal is drawn over the panel as upstream's dialog: a dimmed backdrop, a rounded card with a header holding the title and a close X, and a scrolling body. A click on the backdrop dismisses it, as do the X and Escape.
 - Slider range mode: a two-number value gives a two-thumb control that keeps its thumbs in order and submits both values.
 - Icon draws 120 common Lucide names and aliases as outline vector icons in the text colour, the same on every desktop. Other names still fall back to native art.
 - TextContent links are clickable on GTK: the label's own native links, delivered as an `open_url` action when the host allows it.
@@ -63,6 +67,8 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - EntityList rows are spaced and divided as upstream's: 12 pixels of padding and gap with a hairline between rows. Each cell takes up to half the row and long values wrap. Values are heavy, number values use tabular figures rather than a monospaced face, a default list's footer total is larger, and the header takes the secondary colour.
 - MetricIndicatorInline and MetricIndicatorWithStrikethrough take upstream's type: a heavy value, 14-pixel trend, previous value and subtext, and a trend written as upstream's +5.5% without an arrow.
 - An ImageText picture fills a 40-pixel square by default, upstream's avatar size, rather than 48 pixels.
+- Modal is no longer a separate native dialog window: its backdrop and card are child windows of the renderer panel, sized to it, so a host finds the modal's content inside the panel.
+- Carousel and card-block carousels hide their scrollbar and scroll by pixels; Carousel's paging buttons are hidden, rather than disabled, at either end.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
 
 ### Fixed
