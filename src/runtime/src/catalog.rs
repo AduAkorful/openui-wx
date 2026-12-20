@@ -18,39 +18,40 @@ pub(super) const DATE: u32 = 15;
 pub(super) const ACCORDION_PAGE: u32 = 16;
 pub(super) const CODE: u32 = 17;
 
-pub(super) const MULTILINE: u32 = 1;
-pub(super) const VERTICAL_LINE: u32 = 2;
-pub(super) const LINE_CHART: u32 = 4;
-pub(super) const DISABLED: u32 = 8;
-pub(super) const AREA_CHART: u32 = 16;
+pub(super) const MULTILINE: u64 = 1;
+pub(super) const VERTICAL_LINE: u64 = 2;
+pub(super) const LINE_CHART: u64 = 4;
+pub(super) const DISABLED: u64 = 8;
+pub(super) const AREA_CHART: u64 = 16;
 // A FormControl whose input requires a value: its label carries upstream's asterisk.
-pub(super) const REQUIRED: u32 = 32;
-pub(super) const HORIZONTAL_CHART: u32 = 64;
-pub(super) const POLAR_CHART: u32 = 128;
-pub(super) const DONUT_CHART: u32 = 256;
-pub(super) const SEMICIRCULAR_CHART: u32 = 512;
-pub(super) const RADIAL_CHART: u32 = 1024;
-pub(super) const SINGLE_STACK_CHART: u32 = 2048;
-pub(super) const RADAR_CHART: u32 = 4096;
-pub(super) const SCATTER_CHART: u32 = 8192;
-pub(super) const MARKDOWN_LABEL: u32 = 16384;
-pub(super) const MEDIA_ICON: u32 = 32768;
-pub(super) const MEDIA_HORIZONTAL: u32 = 65536;
-pub(super) const ICON_BUTTON: u32 = 131072;
-pub(super) const LIST_BLOCK: u32 = 262144;
-pub(super) const LIST_IMAGE: u32 = 524288;
-pub(super) const LIST_SMALL: u32 = 1048576;
-pub(super) const LIST_ACTION: u32 = 2097152;
-pub(super) const METRIC_INLINE: u32 = 4194304;
-pub(super) const CARD_SNIPPET: u32 = 8388608;
-pub(super) const CARD_CAROUSEL: u32 = 16777216;
-pub(super) const CARD_FIXED: u32 = 33554432;
-pub(super) const CARD_ACTION: u32 = 67108864;
-pub(super) const CARD_TINT: u32 = 134217728;
-pub(super) const CAROUSEL_PAGED: u32 = 268435456;
-pub(super) const CAROUSEL_SLIDE: u32 = 536870912;
-pub(super) const MODAL_OPEN: u32 = 1073741824;
-pub(super) const PASSWORD: u32 = 2147483648;
+pub(super) const REQUIRED: u64 = 32;
+pub(super) const HORIZONTAL_CHART: u64 = 64;
+pub(super) const POLAR_CHART: u64 = 128;
+pub(super) const DONUT_CHART: u64 = 256;
+pub(super) const SEMICIRCULAR_CHART: u64 = 512;
+pub(super) const RADIAL_CHART: u64 = 1024;
+pub(super) const SINGLE_STACK_CHART: u64 = 2048;
+pub(super) const RADAR_CHART: u64 = 4096;
+pub(super) const SCATTER_CHART: u64 = 8192;
+pub(super) const MARKDOWN_LABEL: u64 = 16384;
+pub(super) const MEDIA_ICON: u64 = 32768;
+pub(super) const MEDIA_HORIZONTAL: u64 = 65536;
+pub(super) const ICON_BUTTON: u64 = 131072;
+pub(super) const LIST_BLOCK: u64 = 262144;
+pub(super) const LIST_IMAGE: u64 = 524288;
+pub(super) const LIST_SMALL: u64 = 1048576;
+pub(super) const LIST_ACTION: u64 = 2097152;
+pub(super) const METRIC_INLINE: u64 = 4194304;
+pub(super) const CARD_SNIPPET: u64 = 8388608;
+pub(super) const CARD_CAROUSEL: u64 = 16777216;
+pub(super) const CARD_FIXED: u64 = 33554432;
+pub(super) const CARD_ACTION: u64 = 67108864;
+pub(super) const CARD_TINT: u64 = 134217728;
+pub(super) const CAROUSEL_PAGED: u64 = 268435456;
+pub(super) const CAROUSEL_SLIDE: u64 = 536870912;
+pub(super) const MODAL_OPEN: u64 = 1073741824;
+pub(super) const PASSWORD: u64 = 2147483648;
+pub(super) const SLIDER_DISCRETE: u64 = 1 << 32;
 // A line or area chart carries its curve in `extent`: upstream's default monotone curve,
 // straight segments, or steps halfway between points.
 pub(super) const CURVE_NATURAL: i32 = 0;
@@ -749,7 +750,8 @@ impl Snapshot {
             return false;
         };
         let mut step = number(element, "step").unwrap_or(1.0);
-        if prop(element, "variant") != "discrete" {
+        let discrete = prop(element, "variant") == "discrete";
+        if !discrete {
             step = step.max(1.0);
         }
         let span = max - min;
@@ -812,6 +814,10 @@ impl Snapshot {
         field.default = Value::List(values(&default_ticks).into_iter().map(Value::Num).collect());
         field.value = Value::List(display.iter().copied().map(Value::Num).collect());
         node.kind = if thumbs == 2 { SLIDER_RANGE } else { SLIDER };
+        // As upstream, only the discrete variant marks its steps.
+        if discrete {
+            node.flags |= SLIDER_DISCRETE;
+        }
         node.key
             .push_str(if thumbs == 2 { ":range" } else { ":single" });
         node.aux = ticks[0] as i32;
@@ -3394,6 +3400,32 @@ people = Table([Col("Name", $people.name), Col("Status", @Each($people, "p", Tag
                 .iter()
                 .any(|(code, _)| *code == "table-size-limit")
         );
+    }
+
+    #[test]
+    fn only_discrete_sliders_mark_their_steps() {
+        let mut page = Session::new().unwrap();
+        page.ingest(
+            concat!(
+                "root = Stack([a, b, c, d])\n",
+                "a = Slider(\"a\", \"discrete\", 0, 6, 1, [3])\n",
+                "b = Slider(\"b\", \"continuous\", 0, 6, 1, [3])\n",
+                "c = Slider(\"c\", \"discrete\", 0, 10, 1, [2, 7])\n",
+                "d = Slider(\"d\", \"continuous\", 0, 10, 1, [2, 7])\n",
+            ),
+            2,
+        )
+        .unwrap();
+        let nodes = &page.snapshot.nodes;
+        assert_eq!(
+            [nodes[1].kind, nodes[2].kind, nodes[3].kind, nodes[4].kind],
+            [SLIDER, SLIDER, SLIDER_RANGE, SLIDER_RANGE]
+        );
+        let marked = nodes[1..5]
+            .iter()
+            .map(|node| node.flags & SLIDER_DISCRETE != 0)
+            .collect::<Vec<_>>();
+        assert_eq!(marked, [true, false, true, false]);
     }
 
     #[test]

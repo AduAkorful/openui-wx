@@ -1,5 +1,6 @@
 #include "controls/range_slider.hpp"
 
+#include "controls/relayout.hpp"
 #include "platform/gtk_accessibility.hpp"
 #include "theme/calm_theme.hpp"
 
@@ -16,8 +17,58 @@ namespace {
 
 constexpr int thumb_dip = 18;
 constexpr int track_dip = 4;
+// The closest two marks may sit, and how far they reach below the track.
+constexpr int mark_gap_dip = 6;
+constexpr int mark_dip = 5;
 
 } // namespace
+
+MarkedSlider::MarkedSlider(wxWindow* parent, int value, int steps)
+    : wxSlider(parent, wxID_ANY, value, 0, steps) {
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        place_marks();
+        event.Skip();
+    });
+}
+
+bool MarkedSlider::update(int steps, int value, bool marked) {
+    bool changed = false;
+    if (GetMax() != steps) {
+        SetRange(0, steps);
+        stride_ = 0;
+        changed = true;
+    }
+    if (GetValue() != value) {
+        SetValue(value);
+        changed = true;
+    }
+    if (marked != marked_) {
+        marked_ = marked;
+        stride_ = 0;
+        changed = true;
+    }
+    place_marks();
+    if (changed) {
+        // Marks make the toolkit's scale taller.
+        InvalidateBestSize();
+        request_relayout(*this);
+    }
+    return changed;
+}
+
+void MarkedSlider::place_marks() {
+    // The trough runs between the thumb's two resting centres. Before its first layout the
+    // slider has no width, and is marked as wide as it asks to be, so its height counts them.
+    const auto shown = GetClientSize().x;
+    const auto width = (shown > 0 ? shown : FromDIP(200)) - FromDIP(thumb_dip + 4);
+    const int stride = marked_ ? mark_stride(GetMax(), width, FromDIP(mark_gap_dip)) : 0;
+    if (stride == stride_) return;
+    stride_ = stride;
+    ClearTicks();
+    if (stride == 0) return;
+    for (int value = 0; value < GetMax(); value += stride) SetTick(value);
+    SetTick(GetMax());
+}
 
 RangeSlider::RangeSlider(wxWindow* parent)
     : wxControl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxWANTS_CHARS) {
@@ -44,7 +95,9 @@ RangeSlider::RangeSlider(wxWindow* parent)
     });
 }
 
-wxSize RangeSlider::DoGetBestClientSize() const { return FromDIP(wxSize(200, thumb_dip + 10)); }
+wxSize RangeSlider::DoGetBestClientSize() const {
+    return FromDIP(wxSize(200, thumb_dip + 10 + (marked_ ? 2 * mark_dip : 0)));
+}
 
 bool RangeSlider::update(int steps, int low, int high, const wxString& name, const wxString& value) {
     steps = std::max(1, steps);
@@ -58,6 +111,15 @@ bool RangeSlider::update(int steps, int low, int high, const wxString& name, con
     value_ = value;
     SetToolTip(name + ": " + value);
     announce();
+    Refresh();
+    return true;
+}
+
+bool RangeSlider::set_marked(bool marked) {
+    if (marked == marked_) return false;
+    marked_ = marked;
+    InvalidateBestSize();
+    request_relayout(*this);
     Refresh();
     return true;
 }
@@ -172,6 +234,18 @@ void RangeSlider::paint() {
     paint_rounded(*gc, {radius, middle - track / 2, size.x - 2 * radius, track}, track / 2, palette.line);
     const double from = x_of(low_), to = x_of(high_);
     paint_rounded(*gc, {from, middle - track / 2, to - from, track}, track / 2, accent);
+    if (const int stride = marked_ ? mark_stride(steps_, x_of(steps_) - x_of(0), FromDIP(mark_gap_dip)) : 0) {
+        // Under the track as the toolkit marks a single-thumb slider, in the accent between the thumbs.
+        const double top = middle + radius + FromDIP(1), length = FromDIP(mark_dip);
+        const double pen = std::max(1, FromDIP(1));
+        for (int tick = 0;; tick = std::min(tick + stride, steps_)) {
+            const double x = std::round(x_of(tick) - pen / 2) + pen / 2;
+            gc->SetPen(wxPen(tick >= low_ && tick <= high_ ? accent : palette.sub, pen));
+            gc->StrokeLine(x, top, x, top + length);
+            if (tick == steps_) break;
+        }
+        gc->SetPen(*wxTRANSPARENT_PEN);
+    }
 
     const bool focused = HasFocus();
     for (const bool upper : {false, true}) {

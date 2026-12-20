@@ -82,7 +82,7 @@ pub struct NodeView {
     text: Text,
     hint: Text,
     bold: u32,
-    flags: u32,
+    flags: u64,
     aux: i32,
     extent: i32,
     upper: i32,
@@ -150,7 +150,7 @@ struct Node {
     text: String,
     hint: String,
     bold: bool,
-    flags: u32,
+    flags: u64,
     aux: i32,
     extent: i32,
     /// The upper thumb's tick of a range slider, where `aux` is the lower one.

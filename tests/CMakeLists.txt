@@ -23,6 +23,7 @@ if(OPENUIWX_BUILD_RENDERER)
         openuiwx_unit_test(${chart} unit/${chart}_test.cpp)
         target_link_libraries(openuiwx_${chart}_test PRIVATE wxWidgets::wxWidgets)
     endforeach()
+    openuiwx_unit_test(slider_marks unit/slider_marks_test.cpp)
     openuiwx_unit_test(markdown unit/markdown_test.cpp "${PROJECT_SOURCE_DIR}/src/renderer/markdown/markdown.cpp")
     openuiwx_unit_test(highlight unit/highlight_test.cpp "${PROJECT_SOURCE_DIR}/src/renderer/markdown/highlight.cpp")
     openuiwx_unit_test(markdown_layout unit/markdown_layout_test.cpp "${PROJECT_SOURCE_DIR}/src/renderer/markdown/markdown.cpp"

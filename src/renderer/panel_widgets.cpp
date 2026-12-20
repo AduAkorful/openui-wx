@@ -254,7 +254,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = new detail::Chart(parent);
         break;
     case NodeKind::slider: {
-        auto* slider = new wxSlider(parent, wxID_ANY, node.aux, 0, node.extent);
+        auto* slider = new detail::MarkedSlider(parent, node.aux, node.extent);
         slider->Bind(wxEVT_SLIDER, [this, key, slider, lifetime](wxCommandEvent&) {
             if (!lifetime.expired() && is_current(key, slider)) select(key, slider->GetValue());
         });

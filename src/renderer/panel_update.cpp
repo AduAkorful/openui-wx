@@ -324,15 +324,8 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
                                                                      node.flags, node.extent);
         break;
     case NodeKind::slider: {
-        auto* slider = static_cast<wxSlider*>(widget.window);
-        if (slider->GetMax() != node.extent) {
-            slider->SetRange(0, node.extent);
-            changed = true;
-        }
-        if (slider->GetValue() != node.aux) {
-            slider->SetValue(node.aux);
-            changed = true;
-        }
+        auto* slider = static_cast<detail::MarkedSlider*>(widget.window);
+        changed = slider->update(node.extent, node.aux, (node.flags & detail::slider_discrete) != 0);
         const auto help = text + ": " + hint;
         if (slider->GetToolTipText() != help) {
             slider->SetToolTip(help);
@@ -340,9 +333,12 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         }
         break;
     }
-    case NodeKind::slider_range:
-        changed = static_cast<detail::RangeSlider*>(widget.window)->update(node.extent, node.aux, node.upper, text, hint);
+    case NodeKind::slider_range: {
+        auto* slider = static_cast<detail::RangeSlider*>(widget.window);
+        changed = slider->set_marked((node.flags & detail::slider_discrete) != 0);
+        changed = slider->update(node.extent, node.aux, node.upper, text, hint) || changed;
         break;
+    }
     case NodeKind::date: {
         auto* picker = static_cast<wxDatePickerCtrl*>(widget.window);
         wxDateTime desired;

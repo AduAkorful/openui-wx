@@ -2443,9 +2443,20 @@ price = Slider("price", "continuous", 0, 500, 10, [260, 80], "Nightly price")
         press(WXK_HOME);
         const auto before = actions_;
         command(*search, wxEVT_BUTTON);
-        return require(actions_ == before + 1 && action_ && action_->form_name == "stay"
-                       && action_->form_json.find(R"("value":[0,250])") != std::string::npos,
-                       "the range slider did not submit both values");
+        if (!require(actions_ == before + 1 && action_ && action_->form_name == "stay"
+                     && action_->form_json.find(R"("value":[0,250])") != std::string::npos,
+                     "the range slider did not submit both values")) return false;
+
+        // The discrete variant marks its steps under the track, as the single-thumb slider does.
+        const auto unmarked = slider->GetBestSize().y;
+        const auto marked = panel_->begin_stream();
+        if (!require(marked && panel_->append_chunk(marked, R"OPENUI(root = Form("stay", Buttons([Button("Search")]), [FormControl("Price", price)])
+price = Slider("price", "discrete", 0, 500, 10, [260, 80], "Nightly price")
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(marked) == UpdateResult::applied,
+                     "discrete range slider fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* discrete = named<wxControl>(*panel_, "price");
+        return require(discrete && discrete->GetBestSize().y > unmarked, "a discrete range slider does not mark its steps");
     }
 
     // Upstream's ARIA, as GTK reports it to screen readers: headings, alerts, separators, form

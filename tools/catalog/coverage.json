@@ -200,9 +200,9 @@
     ],
     "Slider": [
       "Native",
-      "A native single-thumb slider, or for a two-number value upstream's range mode: a two-thumb control drawn in the Calm style that keeps the thumbs in order, with mouse dragging and keyboard control of each thumb (Tab moves between them). Finite bounds and increments, as upstream. Screen readers read the slider's own label, or else its FormControl label, with the value.",
-      "Very large tick sets are not drawn.",
-      "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog, a_two_value_slider_selects_an_ordered_range, installed_sdk.range_slider"
+      "A native single-thumb slider, or for a two-number value upstream's range mode: a two-thumb control drawn in the Calm style that keeps the thumbs in order, with mouse dragging and keyboard control of each thumb (Tab moves between them). Finite bounds and increments, as upstream. The discrete variant marks its steps, as upstream dots its track: the single slider with the toolkit's own scale marks and the two-thumb slider with matching marks under its track, coloured between the thumbs. When the slider is too narrow to show every step apart, the marks fall on every second, fifth or tenth step, and so on. Screen readers read the slider's own label, or else its FormControl label, with the value.",
+      "Steps are marked under the track rather than dotted inside it, and a slider too narrow to show every step marks round strides of them.",
+      "date_and_slider_reject_unsupported_bounds, only_discrete_sliders_mark_their_steps, a_two_value_slider_selects_an_ordered_range, core.slider_marks, installed_sdk.native_catalog, installed_sdk.range_slider"
     ],
     "Tabs": [
       "Native",
