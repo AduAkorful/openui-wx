@@ -5,7 +5,10 @@ use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/conformance/upstream/1.0");
+const FIXTURES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/conformance/upstream/1.0"
+);
 
 struct End<'a>(&'a Runtime);
 
@@ -31,15 +34,26 @@ impl Host for End<'_> {
 fn summary(value: &Value, runtime: &Runtime) -> Json {
     match value {
         Value::Element(element) => {
-            let props: BTreeMap<_, _> = element.props.iter()
+            let props: BTreeMap<_, _> = element
+                .props
+                .iter()
                 .map(|(name, value)| (name, summary(value, runtime)))
                 .filter(|(_, value)| !value.is_null())
                 .collect();
             json!({"type": element.name, "props": props})
         }
-        Value::Map(entries) => Json::Object(entries.iter()
-            .map(|(name, value)| (name.clone(), summary(value, runtime))).collect()),
-        Value::List(entries) => Json::Array(entries.iter().map(|value| summary(value, runtime)).collect()),
+        Value::Map(entries) => Json::Object(
+            entries
+                .iter()
+                .map(|(name, value)| (name.clone(), summary(value, runtime)))
+                .collect(),
+        ),
+        Value::List(entries) => Json::Array(
+            entries
+                .iter()
+                .map(|value| summary(value, runtime))
+                .collect(),
+        ),
         Value::Plan(plan) => {
             let events: Vec<_> = plan.steps.iter().map(|step| match step {
                 Step::ToAssistant { message, context: None } => json!({"action": "ToAssistant", "args": [message]}),
@@ -90,28 +104,44 @@ fn match_records(expected: &Json, observed: &Json, allow_extra: bool) -> bool {
     expected.sort_by_key(|record| std::cmp::Reverse(record.as_object().unwrap().len()));
     expected.iter().all(|record| {
         let Some(index) = remaining.iter().position(|actual| {
-            record.as_object().unwrap().iter().all(|(key, value)| &actual[key] == value)
-        }) else { return false };
+            record
+                .as_object()
+                .unwrap()
+                .iter()
+                .all(|(key, value)| &actual[key] == value)
+        }) else {
+            return false;
+        };
         remaining.swap_remove(index);
         true
     }) && (allow_extra || remaining.is_empty())
 }
 
 fn sorted_set(value: &Json) -> BTreeSet<&str> {
-    value.as_array().unwrap().iter().map(|item| item.as_str().unwrap()).collect()
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap())
+        .collect()
 }
 
 fn differences(expected: &Json, observed: &Json) -> Vec<String> {
-    expected.as_object().unwrap().iter().filter_map(|(key, value)| {
-        let observed = &observed[key];
-        let equal = match key.as_str() {
-            "errors" => match_records(value, observed, false),
-            "errorObjects" => match_records(value, observed, true),
-            "unresolved" | "orphans" => sorted_set(value) == sorted_set(observed),
-            _ => value == observed,
-        };
-        (!equal).then(|| format!("{key}: expected {value}, got {observed}"))
-    }).collect()
+    expected
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter_map(|(key, value)| {
+            let observed = &observed[key];
+            let equal = match key.as_str() {
+                "errors" => match_records(value, observed, false),
+                "errorObjects" => match_records(value, observed, true),
+                "unresolved" | "orphans" => sorted_set(value) == sorted_set(observed),
+                _ => value == observed,
+            };
+            (!equal).then(|| format!("{key}: expected {value}, got {observed}"))
+        })
+        .collect()
 }
 
 fn optional_file(path: &Path, name: &str) -> Option<String> {
@@ -125,7 +155,12 @@ fn optional_file(path: &Path, name: &str) -> Option<String> {
 fn fixture_session(library: &Arc<Library>) -> Session {
     let mut session = Session::with_library(library.clone());
     assert!(session.runtime.define_function("Upper", |args| {
-        Ok(Value::Str(args.get("text").and_then(Value::as_str).unwrap_or("").to_uppercase()))
+        Ok(Value::Str(
+            args.get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_uppercase(),
+        ))
     }));
     session
 }
@@ -133,14 +168,21 @@ fn fixture_session(library: &Arc<Library>) -> Session {
 fn run_case(case: &Path, library: &Arc<Library>) -> Vec<String> {
     if let Some(text) = optional_file(case, "validation.json") {
         let expected: Json = serde_json::from_str(&text).unwrap();
-        return expected["cases"].as_array().unwrap().iter().enumerate().filter_map(|(index, test)| {
-            let rules = rules::parse(&Value::from_json(&test["rules"]));
-            let valid = rules::check(&Value::from_json(&test["value"]), &rules).is_none();
-            (json!(valid) != test["valid"]).then(|| format!("validation {index}: got {valid}"))
-        }).collect();
+        return expected["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, test)| {
+                let rules = rules::parse(&Value::from_json(&test["rules"]));
+                let valid = rules::check(&Value::from_json(&test["value"]), &rules).is_none();
+                (json!(valid) != test["valid"]).then(|| format!("validation {index}: got {valid}"))
+            })
+            .collect();
     }
 
-    let expected: Json = serde_json::from_str(&optional_file(case, "expected.json").unwrap()).unwrap();
+    let expected: Json =
+        serde_json::from_str(&optional_file(case, "expected.json").unwrap()).unwrap();
     let mut errors = Vec::new();
     let mut session = fixture_session(library);
     if let Some(text) = optional_file(case, "chunks.json") {
@@ -150,31 +192,50 @@ fn run_case(case: &Path, library: &Arc<Library>) -> Vec<String> {
             streamed.ingest(chunk, 0).unwrap();
         }
         streamed.ingest("", 1).unwrap();
-        errors.extend(differences(&expected, &actual(&streamed)).into_iter().map(|e| format!("stream: {e}")));
+        errors.extend(
+            differences(&expected, &actual(&streamed))
+                .into_iter()
+                .map(|e| format!("stream: {e}")),
+        );
         session.ingest(&chunks.concat(), 2).unwrap();
     } else {
         let input = optional_file(case, "input.oui").unwrap();
         session.ingest(&input, 2).unwrap();
         if let Some(patch) = optional_file(case, "patch.oui") {
-            assert_eq!(session.apply_edit(&patch, 1024 * 1024).unwrap(), EditOutcome::Applied);
+            assert_eq!(
+                session.apply_edit(&patch, 1024 * 1024).unwrap(),
+                EditOutcome::Applied
+            );
         }
     }
     errors.extend(differences(&expected, &actual(&session)));
-    if case.file_name().unwrap().to_string_lossy().contains("-roundtrip-") {
+    if case
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .contains("-roundtrip-")
+    {
         let tree = session.runtime.tree().0.expect("fixture rendered no tree");
         let source = openui_lang::serialize::program(&tree, &Map::new(), library);
         session = fixture_session(library);
         session.ingest(&source, 2).unwrap();
         if actual(&session)["root"] != expected["root"] {
-            errors.push(format!("roundtrip: input {source:?}, got {}", actual(&session)["root"]));
+            errors.push(format!(
+                "roundtrip: input {source:?}, got {}",
+                actual(&session)["root"]
+            ));
         }
     }
     errors
 }
 
 fn directories(path: &Path) -> Vec<PathBuf> {
-    let mut dirs: Vec<_> = std::fs::read_dir(path).unwrap().map(|item| item.unwrap())
-        .filter(|item| item.file_type().unwrap().is_dir()).map(|item| item.path()).collect();
+    let mut dirs: Vec<_> = std::fs::read_dir(path)
+        .unwrap()
+        .map(|item| item.unwrap())
+        .filter(|item| item.file_type().unwrap().is_dir())
+        .map(|item| item.path())
+        .collect();
     dirs.sort();
     dirs
 }
@@ -182,11 +243,16 @@ fn directories(path: &Path) -> Vec<PathBuf> {
 #[test]
 fn pinned_level_one() {
     let root = Path::new(FIXTURES);
-    let library = Arc::new(Library::from_text(&optional_file(root, "library.json").unwrap()).unwrap());
+    let library =
+        Arc::new(Library::from_text(&optional_file(root, "library.json").unwrap()).unwrap());
     let mut report = BTreeMap::new();
     for area in directories(root) {
         for case in directories(&area) {
-            let id = case.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            let id = case
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             let differences = run_case(&case, &library);
             report.insert(id, differences);
         }
@@ -195,8 +261,15 @@ fn pinned_level_one() {
         std::fs::write(path, serde_json::to_string_pretty(&report).unwrap() + "\n").unwrap();
     }
     assert_eq!(report.len(), 59);
-    let failures: Vec<_> = report.iter().filter(|(_, diffs)| !diffs.is_empty()).collect();
-    eprintln!("{} of {} pinned program and validation cases pass through the adapter", report.len() - failures.len(), report.len());
+    let failures: Vec<_> = report
+        .iter()
+        .filter(|(_, diffs)| !diffs.is_empty())
+        .collect();
+    eprintln!(
+        "{} of {} pinned program and validation cases pass through the adapter",
+        report.len() - failures.len(),
+        report.len()
+    );
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
@@ -219,7 +292,12 @@ impl FixtureHost {
                     "formState": serde_json::from_str::<Json>(&event.form_json).unwrap(),
                 })
             }));
-            let Some(request) = session.tools.pending.first_key_value().map(|(_, request)| request) else {
+            let Some(request) = session
+                .tools
+                .pending
+                .first_key_value()
+                .map(|(_, request)| request)
+            else {
                 return;
             };
             let id = request.id;
@@ -233,16 +311,32 @@ impl FixtureHost {
                     self.calls.push(call);
                 }
                 if request.mutation {
-                    let _ = session.tools.confirm(&mut session.runtime, id, true).unwrap().unwrap();
+                    let _ = session
+                        .tools
+                        .confirm(&mut session.runtime, id, true)
+                        .unwrap()
+                        .unwrap();
                 }
-                let events = session.tools.complete(&mut session.runtime, id, true, response).unwrap().unwrap();
+                let events = session
+                    .tools
+                    .complete(&mut session.runtime, id, true, response)
+                    .unwrap()
+                    .unwrap();
                 session.project(events).unwrap();
             } else {
                 if request.mutation {
-                    let events = session.tools.confirm(&mut session.runtime, id, false).unwrap().unwrap();
+                    let events = session
+                        .tools
+                        .confirm(&mut session.runtime, id, false)
+                        .unwrap()
+                        .unwrap();
                     session.project(events).unwrap();
                 } else {
-                    let events = session.tools.complete(&mut session.runtime, id, false, "Fixture tool unavailable").unwrap().unwrap();
+                    let events = session
+                        .tools
+                        .complete(&mut session.runtime, id, false, "Fixture tool unavailable")
+                        .unwrap()
+                        .unwrap();
                     session.project(events).unwrap();
                 }
             }
@@ -253,7 +347,9 @@ impl FixtureHost {
 
 fn run_interaction(case: &Path, fixture: &Json, library: &Arc<Library>) -> Vec<String> {
     let mut session = fixture_session(library);
-    session.allowed_actions.extend(["open_url".into(), "CopyToClipboard".into()]);
+    session
+        .allowed_actions
+        .extend(["open_url".into(), "CopyToClipboard".into()]);
     let steps = fixture["interactions"].as_array().unwrap();
     for step in steps {
         if let Some(tool) = step["tool"].as_str() {
@@ -262,11 +358,19 @@ fn run_interaction(case: &Path, fixture: &Json, library: &Arc<Library>) -> Vec<S
         }
     }
     let mut host = FixtureHost::default();
-    let prefix = steps.iter().take_while(|step| step["tool"].is_string()).count();
+    let prefix = steps
+        .iter()
+        .take_while(|step| step["tool"].is_string())
+        .count();
     for step in &steps[..prefix] {
-        host.answers.insert(step["tool"].as_str().unwrap().to_owned(), step["result"].clone());
+        host.answers.insert(
+            step["tool"].as_str().unwrap().to_owned(),
+            step["result"].clone(),
+        );
     }
-    session.ingest(&optional_file(case, "input.oui").unwrap(), 2).unwrap();
+    session
+        .ingest(&optional_file(case, "input.oui").unwrap(), 2)
+        .unwrap();
     host.drain(&mut session);
 
     for step in &steps[prefix..] {
@@ -275,8 +379,16 @@ fn run_interaction(case: &Path, fixture: &Json, library: &Arc<Library>) -> Vec<S
             continue;
         }
         let entry = step.get("type");
-        let id = entry.map_or(&step["click"], |input| &input[0]).as_str().unwrap();
-        let Some(index) = session.snapshot.nodes.iter().position(|node| node.statement == id) else {
+        let id = entry
+            .map_or(&step["click"], |input| &input[0])
+            .as_str()
+            .unwrap();
+        let Some(index) = session
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.statement == id)
+        else {
             return vec![format!("No interactive widget for {id}")];
         };
         match entry {
@@ -289,19 +401,35 @@ fn run_interaction(case: &Path, fixture: &Json, library: &Arc<Library>) -> Vec<S
     let expected = &fixture["expected"];
     let mut errors = Vec::new();
     let events = expected["events"].as_array().unwrap();
-    if events.len() != host.events.len() || !events.iter().zip(&host.events).all(|(want, got)| {
-        want.as_object().unwrap().iter().all(|(key, value)| &got[key] == value)
-    }) {
-        errors.push(format!("events: expected {}, got {}", expected["events"], json!(host.events)));
+    if events.len() != host.events.len()
+        || !events.iter().zip(&host.events).all(|(want, got)| {
+            want.as_object()
+                .unwrap()
+                .iter()
+                .all(|(key, value)| &got[key] == value)
+        })
+    {
+        errors.push(format!(
+            "events: expected {}, got {}",
+            expected["events"],
+            json!(host.events)
+        ));
     }
     if let Some(calls) = expected.get("toolCalls") {
         if *calls != json!(host.calls) {
-            errors.push(format!("toolCalls: expected {calls}, got {}", json!(host.calls)));
+            errors.push(format!(
+                "toolCalls: expected {calls}, got {}",
+                json!(host.calls)
+            ));
         }
     }
     if let Some(state) = expected["state"].as_object() {
         for (key, value) in state {
-            let observed = session.runtime.store().get(key).map_or(Json::Null, Value::to_json);
+            let observed = session
+                .runtime
+                .store()
+                .get(key)
+                .map_or(Json::Null, Value::to_json);
             if *value != observed {
                 errors.push(format!("state {key}: expected {value}, got {observed}"));
             }
@@ -313,13 +441,21 @@ fn run_interaction(case: &Path, fixture: &Json, library: &Arc<Library>) -> Vec<S
 #[test]
 fn pinned_level_two_headless() {
     let root = Path::new(FIXTURES);
-    let library = Arc::new(Library::from_text(&optional_file(root, "library.json").unwrap()).unwrap());
+    let library =
+        Arc::new(Library::from_text(&optional_file(root, "library.json").unwrap()).unwrap());
     let mut report = BTreeMap::new();
     for area in directories(root) {
         for case in directories(&area) {
             if let Some(text) = optional_file(&case, "interactions.json") {
-                let id = case.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
-                report.insert(id, run_interaction(&case, &serde_json::from_str(&text).unwrap(), &library));
+                let id = case
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                report.insert(
+                    id,
+                    run_interaction(&case, &serde_json::from_str(&text).unwrap(), &library),
+                );
             }
         }
     }
@@ -327,17 +463,27 @@ fn pinned_level_two_headless() {
         std::fs::write(path, serde_json::to_string_pretty(&report).unwrap() + "\n").unwrap();
     }
     assert_eq!(report.len(), 12);
-    let failures: Vec<_> = report.iter().filter(|(_, diffs)| !diffs.is_empty()).collect();
-    eprintln!("{} of {} pinned headless interactions pass", report.len() - failures.len(), report.len());
+    let failures: Vec<_> = report
+        .iter()
+        .filter(|(_, diffs)| !diffs.is_empty())
+        .collect();
+    eprintln!(
+        "{} of {} pinned headless interactions pass",
+        report.len() - failures.len(),
+        report.len()
+    );
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]
 #[ignore = "Run with the generated TypeScript oracle using OPENUIWX_DIFFERENTIAL_ORACLE"]
 fn compare_stream_prefixes_to_typescript() {
-    let path = std::env::var_os("OPENUIWX_DIFFERENTIAL_ORACLE").expect("set OPENUIWX_DIFFERENTIAL_ORACLE");
+    let path =
+        std::env::var_os("OPENUIWX_DIFFERENTIAL_ORACLE").expect("set OPENUIWX_DIFFERENTIAL_ORACLE");
     let oracle: Json = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    let library = Arc::new(Library::from_text(&optional_file(Path::new(FIXTURES), "library.json").unwrap()).unwrap());
+    let library = Arc::new(
+        Library::from_text(&optional_file(Path::new(FIXTURES), "library.json").unwrap()).unwrap(),
+    );
     let mut summary = BTreeMap::new();
     let (mut total, mut failures) = (0, 0);
     for (case, sequences) in oracle.as_object().unwrap() {
@@ -367,6 +513,9 @@ fn compare_stream_prefixes_to_typescript() {
         let report = json!({"comparisons": total, "mismatches": failures, "sequences": summary});
         std::fs::write(path, serde_json::to_string_pretty(&report).unwrap() + "\n").unwrap();
     }
-    eprintln!("{} of {total} root comparisons match TypeScript", total - failures);
+    eprintln!(
+        "{} of {total} root comparisons match TypeScript",
+        total - failures
+    );
     assert_eq!(failures, 0, "{summary:#?}");
 }

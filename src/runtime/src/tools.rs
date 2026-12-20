@@ -53,8 +53,16 @@ impl Tools {
     ) -> Result<Vec<(Event, Origin)>, ()> {
         self.pending.retain(|id, _| runtime.has_pending_fetch(*id));
         self.diagnostics.retain(|(_, name)| {
-            runtime.parsed().queries.iter().any(|query| query.id == *name)
-                || runtime.parsed().mutations.iter().any(|mutation| mutation.id == *name)
+            runtime
+                .parsed()
+                .queries
+                .iter()
+                .any(|query| query.id == *name)
+                || runtime
+                    .parsed()
+                    .mutations
+                    .iter()
+                    .any(|mutation| mutation.id == *name)
         });
 
         let mut queue: VecDeque<Effect> = effects.into();
@@ -67,7 +75,13 @@ impl Tools {
             }
 
             match effect {
-                Effect::Fetch { id, statement, tool, args, mutation } => {
+                Effect::Fetch {
+                    id,
+                    statement,
+                    tool,
+                    args,
+                    mutation,
+                } => {
                     if !runtime.has_pending_fetch(id) {
                         continue;
                     }
@@ -78,11 +92,20 @@ impl Tools {
                     let allowed = self.allowed.contains(&(tool.clone(), mutation));
                     let payload = args.to_json().to_string();
                     let rejected = if !allowed {
-                        Some(("tool-not-allowed", ToolError::NotFound { tools: Vec::new() }))
+                        Some((
+                            "tool-not-allowed",
+                            ToolError::NotFound { tools: Vec::new() },
+                        ))
                     } else if !matches!(args, Value::Map(_)) || payload.len() > MAX_JSON_BYTES {
-                        Some(("tool-arguments-rejected", ToolError::Failed("Invalid tool arguments".into())))
+                        Some((
+                            "tool-arguments-rejected",
+                            ToolError::Failed("Invalid tool arguments".into()),
+                        ))
                     } else if self.pending.len() >= MAX_PENDING {
-                        Some(("tool-capacity", ToolError::Failed("Tool capacity reached".into())))
+                        Some((
+                            "tool-capacity",
+                            ToolError::Failed("Tool capacity reached".into()),
+                        ))
                     } else {
                         None
                     };
@@ -91,10 +114,19 @@ impl Tools {
                         queue.extend(runtime.deliver(id, Err(error), self.time));
                         continue;
                     }
-                    self.pending.insert(id, Request {
-                        id, statement, tool, args: payload, mutation, confirmed: !mutation,
-                        deadline: self.time.saturating_add(TIMEOUT_MS), origin: origin.clone(),
-                    });
+                    self.pending.insert(
+                        id,
+                        Request {
+                            id,
+                            statement,
+                            tool,
+                            args: payload,
+                            mutation,
+                            confirmed: !mutation,
+                            deadline: self.time.saturating_add(TIMEOUT_MS),
+                            origin: origin.clone(),
+                        },
+                    );
                 }
                 Effect::Event(event) => events.push((event, origin.clone())),
                 Effect::Redraw | Effect::Wake { .. } => {}
@@ -103,9 +135,15 @@ impl Tools {
         Ok(events)
     }
 
-    pub fn advance(&mut self, runtime: &mut Runtime, millis: u64) -> Result<Option<Vec<(Event, Origin)>>, ()> {
+    pub fn advance(
+        &mut self,
+        runtime: &mut Runtime,
+        millis: u64,
+    ) -> Result<Option<Vec<(Event, Origin)>>, ()> {
         self.set_time(millis);
-        let overdue: Vec<_> = self.pending.values()
+        let overdue: Vec<_> = self
+            .pending
+            .values()
             .filter(|request| request.deadline <= self.time)
             .map(|request| request.id)
             .collect();
@@ -114,12 +152,20 @@ impl Tools {
         for id in overdue {
             if let Some(request) = self.pending.remove(&id) {
                 self.record("tool-timeout", &request.statement);
-                let effects = runtime.deliver(id, Err(ToolError::Failed("Tool timed out".into())), self.time);
+                let effects = runtime.deliver(
+                    id,
+                    Err(ToolError::Failed("Tool timed out".into())),
+                    self.time,
+                );
                 events.extend(self.reduce(runtime, effects, request.origin)?);
             }
         }
         let effects = runtime.tick(self.time);
-        if !expired_request && effects.iter().all(|effect| matches!(effect, Effect::Wake { .. })) {
+        if !expired_request
+            && effects
+                .iter()
+                .all(|effect| matches!(effect, Effect::Wake { .. }))
+        {
             return Ok(None);
         }
         events.extend(self.reduce(runtime, effects, Origin::default())?);
@@ -132,7 +178,9 @@ impl Tools {
         id: u64,
         approved: bool,
     ) -> Result<Option<Vec<(Event, Origin)>>, ()> {
-        let Some(request) = self.pending.get_mut(&id) else { return Ok(None) };
+        let Some(request) = self.pending.get_mut(&id) else {
+            return Ok(None);
+        };
         if !request.mutation || request.confirmed {
             return Ok(None);
         }
@@ -142,7 +190,11 @@ impl Tools {
         }
         let request = self.pending.remove(&id).ok_or(())?;
         self.record("mutation-declined", &request.statement);
-        let effects = runtime.deliver(id, Err(ToolError::Failed("Mutation declined".into())), self.time);
+        let effects = runtime.deliver(
+            id,
+            Err(ToolError::Failed("Mutation declined".into())),
+            self.time,
+        );
         Ok(Some(self.reduce(runtime, effects, request.origin)?))
     }
 
@@ -153,14 +205,20 @@ impl Tools {
         success: bool,
         payload: &str,
     ) -> Result<Option<Vec<(Event, Origin)>>, ()> {
-        if !self.pending.get(&id).is_some_and(|request| request.confirmed) {
+        if !self
+            .pending
+            .get(&id)
+            .is_some_and(|request| request.confirmed)
+        {
             return Ok(None);
         }
         let result = if success {
             if payload.len() > MAX_JSON_BYTES {
                 return Ok(None);
             }
-            let Ok(json) = serde_json::from_str(payload) else { return Ok(None) };
+            let Ok(json) = serde_json::from_str(payload) else {
+                return Ok(None);
+            };
             Ok(Value::from_json(&json))
         } else {
             Err(ToolError::Failed("Tool request failed".into()))
@@ -169,7 +227,8 @@ impl Tools {
         if !success {
             self.record("tool-error", &request.statement);
         } else {
-            self.diagnostics.retain(|(_, statement)| *statement != request.statement);
+            self.diagnostics
+                .retain(|(_, statement)| *statement != request.statement);
         }
         let effects = runtime.deliver(id, result, self.time);
         Ok(Some(self.reduce(runtime, effects, request.origin)?))

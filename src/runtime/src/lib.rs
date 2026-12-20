@@ -7,15 +7,15 @@ use std::{slice, str, sync::Arc};
 use openui_lang::parse::parse;
 use openui_lang::rules::{self, Rule};
 use openui_lang::runtime::{Effect, Event, Runtime};
-use openui_lang::{Element, Library, Stream, Value};
 use openui_lang::value::{Plan, Step};
+use openui_lang::{Element, Library, Stream, Value};
 
 mod catalog;
 mod native;
 mod tools;
 use catalog::*;
-use tools::{Origin, Tools};
 use native::{NativeComponentSpec, NativeValueView};
+use tools::{Origin, Tools};
 
 const SCHEMA: &str = include_str!("../../../schemas/standard.json");
 const NO_PARENT: usize = usize::MAX;
@@ -47,7 +47,10 @@ pub struct Text {
 
 impl Text {
     fn from(value: &str) -> Self {
-        Self { data: value.as_ptr(), size: value.len() }
+        Self {
+            data: value.as_ptr(),
+            size: value.len(),
+        }
     }
 
     // Internal callers pass initialized memory valid through the current FFI call.
@@ -104,13 +107,19 @@ enum Interaction {
     #[default]
     None,
     Field(Field),
-    Toggle { name: String, list: bool },
+    Toggle {
+        name: String,
+        list: bool,
+    },
     Button {
         form: Option<String>,
         plan: Option<Plan>,
         unsupported: bool,
     },
-    CardBlock { plan: Option<Plan>, unsupported: bool },
+    CardBlock {
+        plan: Option<Plan>,
+        unsupported: bool,
+    },
 }
 
 #[derive(Default)]
@@ -212,7 +221,10 @@ impl Session {
 
     fn ingest(&mut self, source: &str, mode: u32) -> Result<(), ()> {
         let (parsed, streaming) = match mode {
-            0 => (self.stream.push(source, false, self.runtime.library()), true),
+            0 => (
+                self.stream.push(source, false, self.runtime.library()),
+                true,
+            ),
             1 => {
                 let parsed = self.stream.push(source, true, self.runtime.library());
                 self.source = Some(self.stream.text().to_owned());
@@ -247,21 +259,34 @@ impl Session {
 
     fn input(&mut self, index: usize, value: &str) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
-        let Interaction::Field(field) = &node.interaction else { return Err(()) };
+        let Interaction::Field(field) = &node.interaction else {
+            return Err(());
+        };
         if node.kind == EDITABLE_TABLE {
             // A save writes the whole edited table as one form field, then asks the assistant,
             // as upstream's Save Changes does.
             let json = serde_json::from_str::<serde_json::Value>(value).map_err(|_| ())?;
             let rows = Value::from_json(&json);
-            let Value::List(list) = &rows else { return Err(()) };
-            if list.len() > catalog::MAX_TABLE_ROWS { return Err(()); }
-            let origin = Origin { component: node.key.clone(), statement: node.statement.clone() };
+            let Value::List(list) = &rows else {
+                return Err(());
+            };
+            if list.len() > catalog::MAX_TABLE_ROWS {
+                return Err(());
+            }
+            let origin = Origin {
+                component: node.key.clone(),
+                statement: node.statement.clone(),
+            };
             let mut effects = field.write(&mut self.runtime, rows);
             effects.extend(self.runtime.act("Save Changes", Some(&field.name), None));
             let events = self.tools.reduce(&mut self.runtime, effects, origin)?;
             return self.project(events);
         }
-        let value = if node.kind == DATE && !is_iso_date(value) { Value::Null } else { Value::Str(value.to_owned()) };
+        let value = if node.kind == DATE && !is_iso_date(value) {
+            Value::Null
+        } else {
+            Value::Str(value.to_owned())
+        };
         let effects = field.write(&mut self.runtime, value);
         self.refresh(effects)
     }
@@ -269,31 +294,49 @@ impl Session {
     fn select(&mut self, index: usize, selection: usize) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
         let effects = match &node.interaction {
-            Interaction::Field(field) if node.kind == MODAL => field.write(&mut self.runtime, Value::Bool(selection != 0)),
+            Interaction::Field(field) if node.kind == MODAL => {
+                field.write(&mut self.runtime, Value::Bool(selection != 0))
+            }
             Interaction::Field(field) => {
-                if field.disabled_options.contains(&selection) { return Ok(()); }
+                if field.disabled_options.contains(&selection) {
+                    return Ok(());
+                }
                 let value = if let Some(range) = &field.range {
-                    let Some(value) = range.value(selection) else { return Ok(()) };
+                    let Some(value) = range.value(selection) else {
+                        return Ok(());
+                    };
                     Value::List(vec![Value::Num(value)])
                 } else if selection == usize::MAX {
                     Value::Null
                 } else {
-                    let Some(value) = field.options.get(selection) else { return Ok(()) };
+                    let Some(value) = field.options.get(selection) else {
+                        return Ok(());
+                    };
                     Value::Str(value.clone())
                 };
                 field.write(&mut self.runtime, value)
             }
             Interaction::Toggle { name, list } => {
-                if node.flags & DISABLED != 0 { return Ok(()); }
+                if node.flags & DISABLED != 0 {
+                    return Ok(());
+                }
                 let group = self.snapshot.nodes.get(node.parent).ok_or(())?;
-                let Interaction::Field(field) = &group.interaction else { return Err(()) };
+                let Interaction::Field(field) = &group.interaction else {
+                    return Err(());
+                };
                 let current = field.read(&self.runtime);
                 let value = if *list {
-                    let Value::List(mut values) = (if current.is_null() { field.default.clone() } else { current }) else {
+                    let Value::List(mut values) = (if current.is_null() {
+                        field.default.clone()
+                    } else {
+                        current
+                    }) else {
                         return Err(());
                     };
                     values.retain(|value| value.as_str() != Some(name));
-                    if selection != 0 { values.push(Value::Str(name.clone())); }
+                    if selection != 0 {
+                        values.push(Value::Str(name.clone()));
+                    }
                     Value::List(values)
                 } else {
                     let mut values = match current {
@@ -321,36 +364,53 @@ impl Session {
             self.events.clear();
             return Ok(());
         }
-        let Interaction::Button { form, plan, unsupported } = &node.interaction else {
+        let Interaction::Button {
+            form,
+            plan,
+            unsupported,
+        } = &node.interaction
+        else {
             return Err(());
         };
         let unsupported_step = plan.as_ref().is_some_and(|plan| {
-            plan.steps.iter().any(|step| {
-                match step {
-                    Step::Run { mutation, .. } => self.source.is_none()
-                        || (*mutation && self.tools.mutation_pending()),
-                    Step::ToAssistant { .. } | Step::Set { .. } | Step::Reset { .. } => false,
-                    Step::Custom { name, .. } => !self.allowed_actions.contains(name),
-                    Step::OpenUrl { url } => !self.allowed_actions.contains("open_url")
+            plan.steps.iter().any(|step| match step {
+                Step::Run { mutation, .. } => {
+                    self.source.is_none() || (*mutation && self.tools.mutation_pending())
+                }
+                Step::ToAssistant { .. } | Step::Set { .. } | Step::Reset { .. } => false,
+                Step::Custom { name, .. } => !self.allowed_actions.contains(name),
+                Step::OpenUrl { url } => {
+                    !self.allowed_actions.contains("open_url")
                         || !url::Url::parse(url).is_ok_and(|url| {
-                            matches!(url.scheme(), "http" | "https") && url.has_host()
-                                && url.username().is_empty() && url.password().is_none()
-                        }),
+                            matches!(url.scheme(), "http" | "https")
+                                && url.has_host()
+                                && url.username().is_empty()
+                                && url.password().is_none()
+                        })
                 }
             })
         });
         let needs_validation = self.snapshot.blocked_forms.contains(form);
-        let invalid_fields: Vec<_> = self.snapshot.nodes.iter().filter_map(|field| {
-            let Interaction::Field(spec) = &field.interaction else { return None };
-            if &spec.form != form || spec.rules.is_empty() {
-                return None;
-            }
-            let value = match &spec.value {
-                Value::List(values) if spec.range.is_some() => values.first().unwrap_or(&Value::Null),
-                value => value,
-            };
-            rules::check(value, &spec.rules).map(|_| field.statement.clone())
-        }).collect();
+        let invalid_fields: Vec<_> = self
+            .snapshot
+            .nodes
+            .iter()
+            .filter_map(|field| {
+                let Interaction::Field(spec) = &field.interaction else {
+                    return None;
+                };
+                if &spec.form != form || spec.rules.is_empty() {
+                    return None;
+                }
+                let value = match &spec.value {
+                    Value::List(values) if spec.range.is_some() => {
+                        values.first().unwrap_or(&Value::Null)
+                    }
+                    value => value,
+                };
+                rules::check(value, &spec.rules).map(|_| field.statement.clone())
+            })
+            .collect();
         let rejection = if *unsupported || unsupported_step {
             Some("unsupported-action")
         } else if needs_validation {
@@ -366,15 +426,26 @@ impl Session {
         }
         if !invalid_fields.is_empty() {
             self.refresh(Vec::new())?;
-            self.snapshot.diagnostics.extend(invalid_fields.into_iter()
-                .map(|statement| ("invalid-form-field", statement)));
+            self.snapshot.diagnostics.extend(
+                invalid_fields
+                    .into_iter()
+                    .map(|statement| ("invalid-form-field", statement)),
+            );
             return Ok(());
         }
-        let origin = Origin { component: node.key.clone(), statement: node.statement.clone() };
+        let origin = Origin {
+            component: node.key.clone(),
+            statement: node.statement.clone(),
+        };
         let mut effects = Vec::new();
         for field in &self.snapshot.nodes {
-            let Interaction::Field(field) = &field.interaction else { continue };
-            if &field.form == form && field.read(&self.runtime).is_null() && !field.default.is_null() {
+            let Interaction::Field(field) = &field.interaction else {
+                continue;
+            };
+            if &field.form == form
+                && field.read(&self.runtime).is_null()
+                && !field.default.is_null()
+            {
                 effects.extend(field.write(&mut self.runtime, field.default.clone()));
             }
         }
@@ -384,18 +455,28 @@ impl Session {
     }
 
     fn refresh(&mut self, effects: Vec<Effect>) -> Result<(), ()> {
-        let events = self.tools.reduce(&mut self.runtime, effects, Origin::default())?;
+        let events = self
+            .tools
+            .reduce(&mut self.runtime, effects, Origin::default())?;
         self.project(events)
     }
 
     fn project(&mut self, events: Vec<(Event, Origin)>) -> Result<(), ()> {
         let (root, problems) = self.runtime.tree();
-        let mut snapshot = Snapshot { native_names: Arc::clone(&self.native_names), ..Snapshot::default() };
+        let mut snapshot = Snapshot {
+            native_names: Arc::clone(&self.native_names),
+            ..Snapshot::default()
+        };
         let parsed = self.runtime.parsed();
         for problem in parsed.errors.iter().chain(&problems) {
-            snapshot.diagnostics.push((problem.code, problem.statement_id.clone().unwrap_or_default()));
+            snapshot.diagnostics.push((
+                problem.code,
+                problem.statement_id.clone().unwrap_or_default(),
+            ));
         }
-        snapshot.diagnostics.extend(self.tools.diagnostics.iter().cloned());
+        snapshot
+            .diagnostics
+            .extend(self.tools.diagnostics.iter().cloned());
         if let Some(root) = root.as_ref() {
             snapshot.push(root, NO_PARENT, "root", "root", None, &self.runtime)?;
         }
@@ -403,7 +484,11 @@ impl Session {
         self.events.clear();
         for (event, origin) in events {
             if event.kind == "continue_conversation" || self.allowed_actions.contains(&event.kind) {
-                let context_json = event.params.get("context").map(|v| v.to_json().to_string()).unwrap_or_default();
+                let context_json = event
+                    .params
+                    .get("context")
+                    .map(|v| v.to_json().to_string())
+                    .unwrap_or_default();
                 self.events.push(HostEvent {
                     origin,
                     action: event.kind,
@@ -492,7 +577,9 @@ impl Snapshot {
                 node.text = prop(element, "title").to_owned();
                 let subtitle = prop(element, "subtitle");
                 if !subtitle.is_empty() {
-                    if !node.text.is_empty() { node.text.push('\n'); }
+                    if !node.text.is_empty() {
+                        node.text.push('\n');
+                    }
                     node.text.push_str(subtitle);
                 }
                 node.bold = true;
@@ -506,7 +593,9 @@ impl Snapshot {
                     Some(Value::Bind(target)) => runtime.store().get(target),
                     value => value,
                 };
-                if matches!(visible, Some(Value::Bool(false))) { return Ok(()); }
+                if matches!(visible, Some(Value::Bool(false))) {
+                    return Ok(());
+                }
                 node.text = text_pair(prop(element, "title"), prop(element, "description"));
             }
             "StepsItem" => {
@@ -518,7 +607,11 @@ impl Snapshot {
                 node.hint = prop(element, "language").to_owned();
             }
             "TagBlock" => {
-                node.text = items(element, "tags").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" · ");
+                node.text = items(element, "tags")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" · ");
             }
             "Image" | "ImageBlock" | "ImageText" | "ImageTextLarge" | "Icon" | "IconText" => {
                 self.media(element, &mut node);
@@ -528,22 +621,31 @@ impl Snapshot {
             "ListBlock" => {
                 node.kind = STACK;
                 node.flags |= LIST_BLOCK;
-                if prop(element, "variant") == "image" { node.flags |= LIST_IMAGE; }
-                if prop(element, "size") == "small" { node.flags |= LIST_SMALL; }
+                if prop(element, "variant") == "image" {
+                    node.flags |= LIST_IMAGE;
+                }
+                if prop(element, "size") == "small" {
+                    node.flags |= LIST_SMALL;
+                }
                 if items(element, "items").len() > MAX_LIST_ITEMS {
-                    self.diagnostics.push(("list-size-limit", node.statement.clone()));
+                    self.diagnostics
+                        .push(("list-size-limit", node.statement.clone()));
                 }
                 slots = &["items"];
             }
             "ListItem" if parent != NO_PARENT && self.nodes[parent].flags & LIST_BLOCK != 0 => {
                 self.list_item(element, &mut node, parent);
             }
-            "MetricIndicatorInline" | "MetricIndicatorWithStrikethrough" => self.metric(element, &mut node),
-            "SnippetCardBlock" | "OverviewCardBlock" | "ContextCardBlock" | "CompositeCardBlock" | "VisualCardBlock" => {
+            "MetricIndicatorInline" | "MetricIndicatorWithStrikethrough" => {
+                self.metric(element, &mut node)
+            }
+            "SnippetCardBlock" | "OverviewCardBlock" | "ContextCardBlock"
+            | "CompositeCardBlock" | "VisualCardBlock" => {
                 self.card_block(element, &mut node);
                 slots = &["items"];
             }
-            "SnippetCardItem" | "OverviewCardItem" | "ContextCardItem" | "CompositeCardItem" | "VisualCardItem"
+            "SnippetCardItem" | "OverviewCardItem" | "ContextCardItem" | "CompositeCardItem"
+            | "VisualCardItem"
                 if parent != NO_PARENT && self.nodes[parent].kind == CARD_BLOCK =>
             {
                 node.kind = CARD_ITEM;
@@ -555,7 +657,9 @@ impl Snapshot {
                     "OverviewCardItem" => &["top", "bottom"],
                     "ContextCardItem" => {
                         // A background image replaces the tint upstream.
-                        if prop(element, "bgColor") == "gray" && prop(element, "bgImageSrc").is_empty() {
+                        if prop(element, "bgColor") == "gray"
+                            && prop(element, "bgImageSrc").is_empty()
+                        {
                             node.flags |= CARD_TINT;
                         }
                         &["title"]
@@ -578,16 +682,27 @@ impl Snapshot {
             }
             "Label" | "Tag" => node.text = prop(element, "text").to_owned(),
             "Text" | "BoldText" => {
-                let primary = if element.props.contains_key("value") { "value" } else { "text" };
+                let primary = if element.props.contains_key("value") {
+                    "value"
+                } else {
+                    "text"
+                };
                 node.text = text_pair(prop(element, primary), prop(element, "subtext"));
                 node.bold = element.name == "BoldText";
             }
-            "Input" if matches!(prop(element, "type"), "" | "text" | "email" | "url" | "number" | "password") => {
+            "Input"
+                if matches!(
+                    prop(element, "type"),
+                    "" | "text" | "email" | "url" | "number" | "password"
+                ) =>
+            {
                 self.text_field(element, form, runtime, &mut node);
             }
             "TextArea" => self.text_field(element, form, runtime, &mut node),
             "Select" | "RadioGroup" => self.choice(element, form, runtime, &mut node),
-            "Chips" | "OptionCards" if prop(element, "type") != "multiple" => self.choice(element, form, runtime, &mut node),
+            "Chips" | "OptionCards" if prop(element, "type") != "multiple" => {
+                self.choice(element, form, runtime, &mut node)
+            }
             "CheckBoxGroup" | "SwitchGroup" | "Chips" | "OptionCards" => {
                 return self.toggles(element, form, runtime, node);
             }
@@ -601,8 +716,12 @@ impl Snapshot {
             "Slider" if self.slider(element, form, runtime, &mut node) => {}
             "DatePicker" if self.date_picker(element, form, runtime, &mut node) => {}
             "Table" => self.table(element, &mut node),
-            "BarChart" | "HorizontalBarChart" | "LineChart" | "AreaChart" | "RadarChart" => self.chart(element, &mut node),
-            "PieChart" | "RadialChart" | "SingleStackedBarChart" => self.polar_chart(element, &mut node),
+            "BarChart" | "HorizontalBarChart" | "LineChart" | "AreaChart" | "RadarChart" => {
+                self.chart(element, &mut node)
+            }
+            "PieChart" | "RadialChart" | "SingleStackedBarChart" => {
+                self.polar_chart(element, &mut node)
+            }
             "Modal" => {
                 // Upstream unmounts closed modal content, so only an open modal projects children.
                 if self.modal(element, &mut node, form, runtime) {
@@ -616,7 +735,8 @@ impl Snapshot {
             }
             "Slice" => {
                 // Slices are chart data, as upstream renders nothing for one placed alone.
-                self.diagnostics.push(("slice-outside-chart", node.statement));
+                self.diagnostics
+                    .push(("slice-outside-chart", node.statement));
                 return Ok(());
             }
             "ScatterChart" => self.scatter_chart(element, &mut node),
@@ -631,14 +751,26 @@ impl Snapshot {
             }
             "Button" | "IconButton" => {
                 node.kind = BUTTON;
-                node.text = prop(element, if element.name == "IconButton" { "name" } else { "label" }).to_owned();
+                node.text = prop(
+                    element,
+                    if element.name == "IconButton" {
+                        "name"
+                    } else {
+                        "label"
+                    },
+                )
+                .to_owned();
                 if element.name == "IconButton" {
                     node.flags |= ICON_BUTTON;
                     let (name, category) = self.icon_props(element, &node.statement);
-                    node.data.push(vec![Cell::label(name), Cell::label(category), Cell {
-                        text: String::new(),
-                        number: Some(icon_size(prop(element, "size")) as f64),
-                    }]);
+                    node.data.push(vec![
+                        Cell::label(name),
+                        Cell::label(category),
+                        Cell {
+                            text: String::new(),
+                            number: Some(icon_size(prop(element, "size")) as f64),
+                        },
+                    ]);
                 }
                 let (plan, unsupported) = match element.props.get("action") {
                     Some(Value::Plan(plan)) => (Some(plan.clone()), false),
@@ -646,10 +778,14 @@ impl Snapshot {
                     Some(_) => (None, true),
                 };
                 node.interaction = Interaction::Button {
-                    form: form.map(str::to_owned), plan, unsupported,
+                    form: form.map(str::to_owned),
+                    plan,
+                    unsupported,
                 };
             }
-            _ if self.native_names.contains(&element.name) && matches!(slot, "root" | "children" | "content") => {
+            _ if self.native_names.contains(&element.name)
+                && matches!(slot, "root" | "children" | "content") =>
+            {
                 let definition = runtime.library().component(&element.name).ok_or(())?;
                 if let Some(values) = native::values(element, definition) {
                     node.kind = NATIVE;
@@ -661,8 +797,11 @@ impl Snapshot {
             }
             _ => {
                 node.text = format!("Unsupported component: {}", element.name);
-                self.diagnostics.push(("unsupported-component", node.statement.clone()));
-                if slot == "input" || matches!(element.name.as_str(), "Input" | "Slider" | "DatePicker") {
+                self.diagnostics
+                    .push(("unsupported-component", node.statement.clone()));
+                if slot == "input"
+                    || matches!(element.name.as_str(), "Input" | "Slider" | "DatePicker")
+                {
                     self.blocked_forms.insert(form.map(str::to_owned));
                 }
             }
@@ -684,10 +823,20 @@ impl Snapshot {
                     let mut card_ids = HashSet::new();
                     let mut list_position = 0;
                     for (position, child) in children.iter().enumerate() {
-                        if (list && position >= MAX_LIST_ITEMS) || (cards && position >= MAX_CARD_ITEMS) { break; }
-                        let Value::Element(child) = child else { continue };
-                        if list && child.name != "ListItem" { continue; }
-                        if cards && child.name.strip_suffix("Item") != element.name.strip_suffix("Block") {
+                        if (list && position >= MAX_LIST_ITEMS)
+                            || (cards && position >= MAX_CARD_ITEMS)
+                        {
+                            break;
+                        }
+                        let Value::Element(child) = child else {
+                            continue;
+                        };
+                        if list && child.name != "ListItem" {
+                            continue;
+                        }
+                        if cards
+                            && child.name.strip_suffix("Item") != element.name.strip_suffix("Block")
+                        {
                             continue;
                         }
                         if self.nodes[index].kind == NOTEBOOK && child.name != "TabItem" {
@@ -696,15 +845,22 @@ impl Snapshot {
                         let occurrence = if cards && !prop(child, "id").is_empty() {
                             let id = prop(child, "id");
                             if !card_ids.insert(id) {
-                                self.diagnostics.push(("duplicate-card-id", child.statement.clone().unwrap_or_default()));
+                                self.diagnostics.push((
+                                    "duplicate-card-id",
+                                    child.statement.clone().unwrap_or_default(),
+                                ));
                                 continue;
                             }
                             format!("card:{}:{id}", id.len())
-                        } else if self.nodes[index].kind == NOTEBOOK || element.name == "Accordion" {
+                        } else if self.nodes[index].kind == NOTEBOOK || element.name == "Accordion"
+                        {
                             let name = prop(child, "value");
                             let count = counts.entry(name).or_insert(0);
                             if *count != 0 {
-                                self.diagnostics.push(("duplicate-tab-value", child.statement.clone().unwrap_or_default()));
+                                self.diagnostics.push((
+                                    "duplicate-tab-value",
+                                    child.statement.clone().unwrap_or_default(),
+                                ));
                                 continue;
                             }
                             *count += 1;
@@ -744,7 +900,10 @@ impl Snapshot {
 // Handles and borrowed views are private to the C++ adapter and used on one thread.
 // Its owner drops a handle following a failed mutation, where state may be partial.
 fn guarded<T: Default>(f: impl FnOnce() -> Result<T, ()>) -> T {
-    catch_unwind(AssertUnwindSafe(f)).ok().and_then(Result::ok).unwrap_or_default()
+    catch_unwind(AssertUnwindSafe(f))
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
 }
 
 #[unsafe(no_mangle)]
@@ -773,7 +932,9 @@ pub unsafe extern "C" fn ouwx_runtime_drop(session: *mut Session) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_ingest(session: *mut Session, text: Text, mode: u32) -> bool {
     guarded(|| {
-        unsafe { session.as_mut() }.ok_or(())?.ingest(unsafe { text.read() }?, mode)?;
+        unsafe { session.as_mut() }
+            .ok_or(())?
+            .ingest(unsafe { text.read() }?, mode)?;
         Ok(true)
     })
 }
@@ -785,7 +946,8 @@ pub unsafe extern "C" fn ouwx_runtime_edit(
     byte_limit: usize,
 ) -> u32 {
     guarded(|| {
-        let result = unsafe { session.as_mut() }.ok_or(())?
+        let result = unsafe { session.as_mut() }
+            .ok_or(())?
             .apply_edit(unsafe { patch.read() }?, byte_limit)?;
         Ok(match result {
             EditOutcome::Applied => 1,
@@ -796,17 +958,29 @@ pub unsafe extern "C" fn ouwx_runtime_edit(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ouwx_runtime_input(session: *mut Session, index: usize, value: Text) -> bool {
+pub unsafe extern "C" fn ouwx_runtime_input(
+    session: *mut Session,
+    index: usize,
+    value: Text,
+) -> bool {
     guarded(|| {
-        unsafe { session.as_mut() }.ok_or(())?.input(index, unsafe { value.read() }?)?;
+        unsafe { session.as_mut() }
+            .ok_or(())?
+            .input(index, unsafe { value.read() }?)?;
         Ok(true)
     })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ouwx_runtime_select(session: *mut Session, index: usize, value: usize) -> bool {
+pub unsafe extern "C" fn ouwx_runtime_select(
+    session: *mut Session,
+    index: usize,
+    value: usize,
+) -> bool {
     guarded(|| {
-        unsafe { session.as_mut() }.ok_or(())?.select(index, value)?;
+        unsafe { session.as_mut() }
+            .ok_or(())?
+            .select(index, value)?;
         Ok(true)
     })
 }
@@ -819,24 +993,56 @@ pub struct CellView {
 
 impl Default for CellView {
     fn default() -> Self {
-        Self { text: Text::default(), number: f64::NAN }
+        Self {
+            text: Text::default(),
+            number: f64::NAN,
+        }
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ouwx_runtime_columns(session: *const Session, index: usize, row: usize) -> usize {
+pub unsafe extern "C" fn ouwx_runtime_columns(
+    session: *const Session,
+    index: usize,
+    row: usize,
+) -> usize {
     guarded(|| {
-        Ok(unsafe { session.as_ref() }.ok_or(())?.snapshot.nodes.get(index).ok_or(())?
-            .data.get(row).ok_or(())?.len())
+        Ok(unsafe { session.as_ref() }
+            .ok_or(())?
+            .snapshot
+            .nodes
+            .get(index)
+            .ok_or(())?
+            .data
+            .get(row)
+            .ok_or(())?
+            .len())
     })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ouwx_runtime_cell(session: *const Session, index: usize, row: usize, column: usize) -> CellView {
+pub unsafe extern "C" fn ouwx_runtime_cell(
+    session: *const Session,
+    index: usize,
+    row: usize,
+    column: usize,
+) -> CellView {
     guarded(|| {
-        let cell = unsafe { session.as_ref() }.ok_or(())?.snapshot.nodes.get(index).ok_or(())?
-            .data.get(row).ok_or(())?.get(column).ok_or(())?;
-        Ok(CellView { text: Text::from(&cell.text), number: cell.number.unwrap_or(f64::NAN) })
+        let cell = unsafe { session.as_ref() }
+            .ok_or(())?
+            .snapshot
+            .nodes
+            .get(index)
+            .ok_or(())?
+            .data
+            .get(row)
+            .ok_or(())?
+            .get(column)
+            .ok_or(())?;
+        Ok(CellView {
+            text: Text::from(&cell.text),
+            number: cell.number.unwrap_or(f64::NAN),
+        })
     })
 }
 
@@ -870,16 +1076,33 @@ pub unsafe extern "C" fn ouwx_runtime_counts(session: *const Session) -> Counts 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_node(session: *const Session, index: usize) -> NodeView {
-    guarded(|| Ok(unsafe { session.as_ref() }.ok_or(())?.snapshot.nodes.get(index).ok_or(())?.view()))
+    guarded(|| {
+        Ok(unsafe { session.as_ref() }
+            .ok_or(())?
+            .snapshot
+            .nodes
+            .get(index)
+            .ok_or(())?
+            .view())
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_native_value(
-    session: *const Session, node: usize, property: usize,
+    session: *const Session,
+    node: usize,
+    property: usize,
 ) -> NativeValueView {
     guarded(|| {
         let session = unsafe { session.as_ref() }.ok_or(())?;
-        let value = session.snapshot.nodes.get(node).ok_or(())?.native_values.get(property).ok_or(())?;
+        let value = session
+            .snapshot
+            .nodes
+            .get(node)
+            .ok_or(())?
+            .native_values
+            .get(property)
+            .ok_or(())?;
         Ok(NativeValueView::from(value))
     })
 }
@@ -895,17 +1118,32 @@ pub unsafe extern "C" fn ouwx_runtime_state(session: *mut Session) -> Text {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ouwx_runtime_diagnostic(session: *const Session, index: usize) -> DiagnosticView {
+pub unsafe extern "C" fn ouwx_runtime_diagnostic(
+    session: *const Session,
+    index: usize,
+) -> DiagnosticView {
     guarded(|| {
-        let (code, statement) = unsafe { session.as_ref() }.ok_or(())?.snapshot.diagnostics.get(index).ok_or(())?;
-        Ok(DiagnosticView { code: Text::from(code), statement: Text::from(statement) })
+        let (code, statement) = unsafe { session.as_ref() }
+            .ok_or(())?
+            .snapshot
+            .diagnostics
+            .get(index)
+            .ok_or(())?;
+        Ok(DiagnosticView {
+            code: Text::from(code),
+            statement: Text::from(statement),
+        })
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_event(session: *const Session, index: usize) -> EventView {
     guarded(|| {
-        let value = unsafe { session.as_ref() }.ok_or(())?.events.get(index).ok_or(())?;
+        let value = unsafe { session.as_ref() }
+            .ok_or(())?
+            .events
+            .get(index)
+            .ok_or(())?;
         Ok(EventView {
             component: Text::from(&value.origin.component),
             statement: Text::from(&value.origin.statement),
@@ -931,7 +1169,11 @@ pub struct ToolView {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ouwx_runtime_allow_tool(session: *mut Session, name: Text, mutation: bool) -> bool {
+pub unsafe extern "C" fn ouwx_runtime_allow_tool(
+    session: *mut Session,
+    name: Text,
+    mutation: bool,
+) -> bool {
     guarded(|| {
         let session = unsafe { session.as_mut() }.ok_or(())?;
         session.tools.allow(unsafe { name.read() }?, mutation);
@@ -943,7 +1185,9 @@ pub unsafe extern "C" fn ouwx_runtime_allow_tool(session: *mut Session, name: Te
 pub unsafe extern "C" fn ouwx_runtime_allow_action(session: *mut Session, name: Text) -> bool {
     guarded(|| {
         let session = unsafe { session.as_mut() }.ok_or(())?;
-        session.allowed_actions.insert(unsafe { name.read() }?.to_owned());
+        session
+            .allowed_actions
+            .insert(unsafe { name.read() }?.to_owned());
         Ok(true)
     })
 }
@@ -952,7 +1196,9 @@ pub unsafe extern "C" fn ouwx_runtime_allow_action(session: *mut Session, name: 
 pub unsafe extern "C" fn ouwx_runtime_tool_tick(session: *mut Session, millis: u64) -> u32 {
     guarded(|| {
         let session = unsafe { session.as_mut() }.ok_or(())?;
-        let Some(events) = session.tools.advance(&mut session.runtime, millis)? else { return Ok(2) };
+        let Some(events) = session.tools.advance(&mut session.runtime, millis)? else {
+            return Ok(2);
+        };
         session.project(events)?;
         Ok(1)
     })
@@ -961,7 +1207,10 @@ pub unsafe extern "C" fn ouwx_runtime_tool_tick(session: *mut Session, millis: u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_set_clock(session: *mut Session, millis: u64) {
     guarded(|| {
-        unsafe { session.as_mut() }.ok_or(())?.tools.set_time(millis);
+        unsafe { session.as_mut() }
+            .ok_or(())?
+            .tools
+            .set_time(millis);
         Ok(())
     });
 }
@@ -988,7 +1237,11 @@ pub unsafe extern "C" fn ouwx_runtime_tool(session: *const Session, index: usize
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ouwx_runtime_confirm_tool(session: *mut Session, id: u64, approved: bool) -> u32 {
+pub unsafe extern "C" fn ouwx_runtime_confirm_tool(
+    session: *mut Session,
+    id: u64,
+    approved: bool,
+) -> u32 {
     guarded(|| {
         let session = unsafe { session.as_mut() }.ok_or(())?;
         let result = session.tools.confirm(&mut session.runtime, id, approved)?;
@@ -1000,7 +1253,10 @@ pub unsafe extern "C" fn ouwx_runtime_confirm_tool(session: *mut Session, id: u6
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_complete_tool(
-    session: *mut Session, id: u64, success: bool, payload: Text,
+    session: *mut Session,
+    id: u64,
+    success: bool,
+    payload: Text,
 ) -> u32 {
     guarded(|| {
         let session = unsafe { session.as_mut() }.ok_or(())?;
@@ -1008,12 +1264,16 @@ pub unsafe extern "C" fn ouwx_runtime_complete_tool(
             if payload.size > tools::MAX_JSON_BYTES {
                 return Ok(2);
             }
-            let Ok(value) = (unsafe { payload.read() }) else { return Ok(2) };
+            let Ok(value) = (unsafe { payload.read() }) else {
+                return Ok(2);
+            };
             value
         } else {
             ""
         };
-        let result = session.tools.complete(&mut session.runtime, id, success, payload)?;
+        let result = session
+            .tools
+            .complete(&mut session.runtime, id, success, payload)?;
         let Some(events) = result else { return Ok(2) };
         session.project(events)?;
         Ok(1)
@@ -1027,15 +1287,25 @@ mod tests {
     #[test]
     fn named_occurrences_keep_distinct_keys_when_a_reference_resolves() {
         let mut session = Session::new().unwrap();
-        session.ingest("root = Stack([late, label, label])\nlabel = TextContent(\"One\")\n", 0).unwrap();
-        let keys: Vec<_> = session.snapshot.nodes.iter()
+        session
+            .ingest(
+                "root = Stack([late, label, label])\nlabel = TextContent(\"One\")\n",
+                0,
+            )
+            .unwrap();
+        let keys: Vec<_> = session
+            .snapshot
+            .nodes
+            .iter()
             .filter(|node| node.statement == "label")
             .map(|node| node.key.clone())
             .collect();
         assert_eq!(keys.len(), 2);
         assert_ne!(keys[0], keys[1]);
 
-        session.ingest("late = TextContent(\"Before\")\n", 1).unwrap();
+        session
+            .ingest("late = TextContent(\"Before\")\n", 1)
+            .unwrap();
         assert_eq!(session.snapshot.nodes[1].statement, "late");
         assert_eq!(session.snapshot.nodes[2].key, keys[0]);
         assert_eq!(session.snapshot.nodes[3].key, keys[1]);
@@ -1053,25 +1323,56 @@ mod tests {
         for _ in 0..2 {
             session.click(1).unwrap();
             assert!(session.events.is_empty());
-            assert_eq!(session.runtime.store().get("$value"), Some(&Value::Str("original".into())));
-            assert_eq!(session.snapshot.diagnostics.iter()
-                .filter(|(code, _)| *code == "unsupported-action").count(), 1);
+            assert_eq!(
+                session.runtime.store().get("$value"),
+                Some(&Value::Str("original".into()))
+            );
+            assert_eq!(
+                session
+                    .snapshot
+                    .diagnostics
+                    .iter()
+                    .filter(|(code, _)| *code == "unsupported-action")
+                    .count(),
+                1
+            );
         }
     }
 
     #[test]
     fn invalid_text_fields_prevent_submission() {
         let mut session = Session::new().unwrap();
-        session.ingest(concat!(
-            "root = Stack([field, actions])\n",
-            "field = Input(\"name\", \"Name\", \"text\", {required: true})\n",
-            "actions = Buttons([Button(\"Send\")])\n",
-        ), 2).unwrap();
-        let button = session.snapshot.nodes.iter().position(|node| node.kind == BUTTON).unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([field, actions])\n",
+                    "field = Input(\"name\", \"Name\", \"text\", {required: true})\n",
+                    "actions = Buttons([Button(\"Send\")])\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let button = session
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.kind == BUTTON)
+            .unwrap();
         session.click(button).unwrap();
         assert!(session.events.is_empty());
-        assert!(session.snapshot.diagnostics.iter().any(|(code, _)| *code == "invalid-form-field"));
-        let input = session.snapshot.nodes.iter().position(|node| node.kind == INPUT).unwrap();
+        assert!(
+            session
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "invalid-form-field")
+        );
+        let input = session
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.kind == INPUT)
+            .unwrap();
         session.input(input, "Ari").unwrap();
         session.click(button).unwrap();
         assert_eq!(session.events.len(), 1);
@@ -1080,34 +1381,77 @@ mod tests {
     #[test]
     fn an_unsupported_field_also_prevents_submission() {
         let mut session = Session::new().unwrap();
-        session.ingest(concat!(
-            "root = Stack([field, actions])\n",
-            "field = DatePicker(\"when\", \"range\", {required: true})\n",
-            "actions = Buttons([Button(\"Send\")])\n",
-        ), 2).unwrap();
-        let button = session.snapshot.nodes.iter().position(|node| node.kind == BUTTON).unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([field, actions])\n",
+                    "field = DatePicker(\"when\", \"range\", {required: true})\n",
+                    "actions = Buttons([Button(\"Send\")])\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let button = session
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.kind == BUTTON)
+            .unwrap();
         session.click(button).unwrap();
         assert!(session.events.is_empty());
-        assert!(session.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-form-validation"));
+        assert!(
+            session
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "unsupported-form-validation")
+        );
     }
     #[test]
     fn a_timed_out_request_rejects_late_and_duplicate_results() {
         let mut session = Session::new().unwrap();
         session.tools.allow("fetch", false);
         session.tools.set_time(10_000);
-        session.ingest(concat!(
-            "root = Stack([label])\n",
-            "query = Query(\"fetch\", {}, {text: \"Default\"})\n",
-            "label = TextContent(query.text)\n",
-        ), 2).unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([label])\n",
+                    "query = Query(\"fetch\", {}, {text: \"Default\"})\n",
+                    "label = TextContent(query.text)\n",
+                ),
+                2,
+            )
+            .unwrap();
         let id = *session.tools.pending.first_key_value().unwrap().0;
-        assert!(session.tools.advance(&mut session.runtime, 39_999).unwrap().is_none());
-        let events = session.tools.advance(&mut session.runtime, 40_000).unwrap().unwrap();
+        assert!(
+            session
+                .tools
+                .advance(&mut session.runtime, 39_999)
+                .unwrap()
+                .is_none()
+        );
+        let events = session
+            .tools
+            .advance(&mut session.runtime, 40_000)
+            .unwrap()
+            .unwrap();
         session.project(events).unwrap();
         assert!(session.tools.pending.is_empty());
-        assert!(session.tools.complete(&mut session.runtime, id, true, "{}").unwrap().is_none());
+        assert!(
+            session
+                .tools
+                .complete(&mut session.runtime, id, true, "{}")
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(session.snapshot.nodes[1].text, "Default");
-        assert!(session.snapshot.diagnostics.iter().any(|(code, _)| *code == "tool-timeout"));
+        assert!(
+            session
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "tool-timeout")
+        );
     }
 
     #[test]
@@ -1115,18 +1459,33 @@ mod tests {
         let mut session = Session::new().unwrap();
         session.tools.allow("upstream", false);
         session.tools.allow("downstream", false);
-        session.ingest(concat!(
-            "$version = 1\n",
-            "root = Stack([label, retry])\n",
-            "up = Query(\"upstream\", {}, {})\n",
-            "down = Query(\"downstream\", {source: up.value, version: $version}, {})\n",
-            "label = TextContent(down.name)\n",
-            "retry = Button(\"Retry\", @Run(up))\n",
-        ), 2).unwrap();
+        session
+            .ingest(
+                concat!(
+                    "$version = 1\n",
+                    "root = Stack([label, retry])\n",
+                    "up = Query(\"upstream\", {}, {})\n",
+                    "down = Query(\"downstream\", {source: up.value, version: $version}, {})\n",
+                    "label = TextContent(down.name)\n",
+                    "retry = Button(\"Retry\", @Run(up))\n",
+                ),
+                2,
+            )
+            .unwrap();
 
         fn respond(session: &mut Session, tool: &str, success: bool, result: &str) {
-            let id = session.tools.pending.values().find(|request| request.tool == tool).unwrap().id;
-            let events = session.tools.complete(&mut session.runtime, id, success, result).unwrap().unwrap();
+            let id = session
+                .tools
+                .pending
+                .values()
+                .find(|request| request.tool == tool)
+                .unwrap()
+                .id;
+            let events = session
+                .tools
+                .complete(&mut session.runtime, id, success, result)
+                .unwrap()
+                .unwrap();
             session.project(events).unwrap();
         }
 
@@ -1135,9 +1494,21 @@ mod tests {
         session.click(2).unwrap();
         let effects = session.runtime.write("$version", Value::Num(2.0));
         session.refresh(effects).unwrap();
-        let stale = session.tools.pending.values().find(|request| request.tool == "downstream").unwrap().id;
+        let stale = session
+            .tools
+            .pending
+            .values()
+            .find(|request| request.tool == "downstream")
+            .unwrap()
+            .id;
         respond(&mut session, "upstream", false, "unavailable");
-        assert!(session.tools.complete(&mut session.runtime, stale, true, "{}").unwrap().is_none());
+        assert!(
+            session
+                .tools
+                .complete(&mut session.runtime, stale, true, "{}")
+                .unwrap()
+                .is_none()
+        );
         let effects = session.runtime.write("$version", Value::Num(3.0));
         session.refresh(effects).unwrap();
         assert!(session.tools.pending.is_empty());
@@ -1152,31 +1523,57 @@ mod tests {
     fn an_edit_cannot_replace_a_pending_mutation_plan() {
         let mut session = Session::new().unwrap();
         session.tools.allow("save", true);
-        session.ingest(concat!(
-            "root = Stack([submit])\n",
-            "save = Mutation(\"save\", {})\n",
-            "submit = Button(\"Save\", Action([@Run(save), @ToAssistant(\"Saved\")]))\n",
-        ), 2).unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([submit])\n",
+                    "save = Mutation(\"save\", {})\n",
+                    "submit = Button(\"Save\", Action([@Run(save), @ToAssistant(\"Saved\")]))\n",
+                ),
+                2,
+            )
+            .unwrap();
         session.click(1).unwrap();
         let id = *session.tools.pending.first_key_value().unwrap().0;
-        assert_eq!(session.apply_edit("submit = null", 1024).unwrap(), EditOutcome::PendingMutation);
-        let events = session.tools.confirm(&mut session.runtime, id, false).unwrap().unwrap();
+        assert_eq!(
+            session.apply_edit("submit = null", 1024).unwrap(),
+            EditOutcome::PendingMutation
+        );
+        let events = session
+            .tools
+            .confirm(&mut session.runtime, id, false)
+            .unwrap()
+            .unwrap();
         session.project(events).unwrap();
         assert!(session.events.is_empty());
-        assert_eq!(session.apply_edit("submit = null", 1024).unwrap(), EditOutcome::Applied);
+        assert_eq!(
+            session.apply_edit("submit = null", 1024).unwrap(),
+            EditOutcome::Applied
+        );
     }
 
     #[test]
     fn enabled_url_actions_still_reject_non_http_schemes() {
         let mut session = Session::new().unwrap();
         session.allowed_actions.insert("open_url".into());
-        session.ingest(concat!(
-            "root = Stack([submit])\n",
-            "submit = Button(\"Open\", @OpenUrl(\"file:///page\"))\n",
-        ), 2).unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([submit])\n",
+                    "submit = Button(\"Open\", @OpenUrl(\"file:///page\"))\n",
+                ),
+                2,
+            )
+            .unwrap();
         session.click(1).unwrap();
         assert!(session.events.is_empty());
-        assert!(session.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-action"));
+        assert!(
+            session
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "unsupported-action")
+        );
     }
 
     #[test]
@@ -1190,15 +1587,26 @@ mod tests {
             "inside = Button(\"Submit\")\n",
             "outside = Button(\"Outside\")\n",
         ), 2).unwrap();
-        let index = |session: &Session, id| session.snapshot.nodes.iter()
-            .position(|node| node.statement == id).unwrap();
+        let index = |session: &Session, id| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.statement == id)
+                .unwrap()
+        };
         session.click(index(&session, "inside")).unwrap();
         assert_eq!(session.events[0].form_json, "{}");
-        session.input(index(&session, "line"), "form value").unwrap();
+        session
+            .input(index(&session, "line"), "form value")
+            .unwrap();
         session.click(index(&session, "outside")).unwrap();
         assert_eq!(session.events[0].form_json, r#"{"$private":"page value"}"#);
         session.click(index(&session, "inside")).unwrap();
-        assert_eq!(session.events[0].form_json, r#"{"ticket":{"detail":{"componentType":"input","value":"form value"}}}"#);
+        assert_eq!(
+            session.events[0].form_json,
+            r#"{"ticket":{"detail":{"componentType":"input","value":"form value"}}}"#
+        );
     }
 
     #[test]
@@ -1209,10 +1617,14 @@ mod tests {
             "root = Stack([outside])\noutside = TextContent(\"Prose\")\n",
         ), 2).unwrap();
         assert_eq!(session.snapshot.nodes[1].text, "Before");
-        assert_eq!(session.apply_edit("label = TextContent(\"After\")", 1024).unwrap(), EditOutcome::Applied);
+        assert_eq!(
+            session
+                .apply_edit("label = TextContent(\"After\")", 1024)
+                .unwrap(),
+            EditOutcome::Applied
+        );
         assert_eq!(session.snapshot.nodes[1].text, "After");
     }
-
 }
 
 #[cfg(test)]

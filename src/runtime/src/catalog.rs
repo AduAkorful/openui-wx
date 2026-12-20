@@ -1,6 +1,6 @@
 use super::*;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use openui_lang::value::Map;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(super) const CHOICE: u32 = 6;
 pub(super) const RADIO: u32 = 7;
@@ -65,7 +65,10 @@ pub(super) struct Cell {
 
 impl Cell {
     pub(super) fn label(text: impl Into<String>) -> Self {
-        Self { text: text.into(), number: None }
+        Self {
+            text: text.into(),
+            number: None,
+        }
     }
 }
 
@@ -95,12 +98,19 @@ impl SliderRange {
     }
 
     fn tick(&self, value: f64) -> usize {
-        ((value.clamp(self.min, self.max) - self.min) / self.step).round().clamp(0.0, self.steps as f64) as usize
+        ((value.clamp(self.min, self.max) - self.min) / self.step)
+            .round()
+            .clamp(0.0, self.steps as f64) as usize
     }
 }
 
 impl Field {
-    fn new(element: &Element, form: Option<&str>, runtime: &Runtime, component: &'static str) -> Self {
+    fn new(
+        element: &Element,
+        form: Option<&str>,
+        runtime: &Runtime,
+        component: &'static str,
+    ) -> Self {
         let name = prop(element, "name").to_owned();
         let binding = match element.props.get("value") {
             Some(Value::Bind(binding)) => Some(binding.clone()),
@@ -110,10 +120,22 @@ impl Field {
             Some(binding) => runtime.store().get(binding).cloned().unwrap_or(Value::Null),
             None => runtime.field(form, &name),
         };
-        let rules = element.props.get("rules").map(rules::parse).unwrap_or_default();
+        let rules = element
+            .props
+            .get("rules")
+            .map(rules::parse)
+            .unwrap_or_default();
         Self {
-            form: form.map(str::to_owned), name, binding, rules, component,
-            value, default: Value::Null, options: Vec::new(), disabled_options: HashSet::new(), range: None,
+            form: form.map(str::to_owned),
+            name,
+            binding,
+            rules,
+            component,
+            value,
+            default: Value::Null,
+            options: Vec::new(),
+            disabled_options: HashSet::new(),
+            range: None,
         }
     }
 
@@ -181,17 +203,42 @@ pub(super) const FLEX_LAYOUT: i32 = 1;
 /// because the native sizer type is chosen when it is created.
 pub(super) fn flex_layout(element: &Element, node: &mut Node) {
     node.aux = match prop(element, "gap") {
-        "none" => 0, "xs" => 6, "s" => 8, "l" => 18, "xl" => 24, "2xl" => 36, _ => 12,
+        "none" => 0,
+        "xs" => 6,
+        "s" => 8,
+        "l" => 18,
+        "xl" => 24,
+        "2xl" => 36,
+        _ => 12,
     };
-    let align = match prop(element, "align") { "start" => 1, "center" => 2, "end" => 3, "baseline" => 4, _ => 0 };
+    let align = match prop(element, "align") {
+        "start" => 1,
+        "center" => 2,
+        "end" => 3,
+        "baseline" => 4,
+        _ => 0,
+    };
     let wrap = matches!(element.props.get("wrap"), Some(Value::Bool(true)));
     let justify = match prop(element, "justify") {
-        "center" => 1, "end" => 2, "between" => 3, "around" => 4, "evenly" => 5, _ => 0,
+        "center" => 1,
+        "end" => 2,
+        "between" => 3,
+        "around" => 4,
+        "evenly" => 5,
+        _ => 0,
     };
     // Upstream Stack falls back to start when a wrapping row asks for space-between.
-    let justify = if wrap && justify == 3 && element.name == "Stack" { 0 } else { justify };
+    let justify = if wrap && justify == 3 && element.name == "Stack" {
+        0
+    } else {
+        justify
+    };
     let variant = if element.name == "Card" {
-        match prop(element, "variant") { "sunk" => 2, "clear" => 3, _ => 1 }
+        match prop(element, "variant") {
+            "sunk" => 2,
+            "clear" => 3,
+            _ => 1,
+        }
     } else {
         0
     };
@@ -203,38 +250,87 @@ pub(super) fn flex_layout(element: &Element, node: &mut Node) {
 
 /// Formats a number as JavaScript's `String(number)` does for the values tables carry.
 fn js_number(number: f64) -> String {
-    if number.fract() == 0.0 && number.abs() < 1e15 { format!("{}", number as i64) } else { format!("{number}") }
+    if number.fract() == 0.0 && number.abs() < 1e15 {
+        format!("{}", number as i64)
+    } else {
+        format!("{number}")
+    }
 }
 
 fn option_elements(element: &Element) -> impl Iterator<Item = &Element> {
-    items(element, "items").iter().take(MAX_OPTIONS).filter_map(|item| match item {
-        Value::Element(item) => Some(item.as_ref()),
-        _ => None,
-    })
+    items(element, "items")
+        .iter()
+        .take(MAX_OPTIONS)
+        .filter_map(|item| match item {
+            Value::Element(item) => Some(item.as_ref()),
+            _ => None,
+        })
 }
 
 pub(super) fn is_iso_date(date: &str) -> bool {
     let bytes = date.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-'
-        || !bytes.iter().enumerate().all(|(i, byte)| matches!(i, 4 | 7) || byte.is_ascii_digit()) {
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
+            .iter()
+            .enumerate()
+            .all(|(i, byte)| matches!(i, 4 | 7) || byte.is_ascii_digit())
+    {
         return false;
     }
     let year = date[..4].parse::<u32>().unwrap_or(0);
     let month = date[5..7].parse::<usize>().unwrap_or(0);
     let day = date[8..].parse::<u32>().unwrap_or(0);
-    let days = [31, if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
-                31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let days = [
+        31,
+        if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
+            29
+        } else {
+            28
+        },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
     year > 0 && month > 0 && month <= days.len() && day > 0 && day <= days[month - 1]
 }
 
 impl Snapshot {
-    pub(super) fn text_field(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) {
+    pub(super) fn text_field(
+        &mut self,
+        element: &Element,
+        form: Option<&str>,
+        runtime: &Runtime,
+        node: &mut Node,
+    ) {
         let multiline = element.name == "TextArea";
-        let mut field = Field::new(element, form, runtime, if multiline { "textarea" } else { "input" });
+        let mut field = Field::new(
+            element,
+            form,
+            runtime,
+            if multiline { "textarea" } else { "input" },
+        );
         let input_type = prop(element, "type");
-        let rule = if input_type == "number" { "numeric" } else { input_type };
-        if matches!(rule, "numeric" | "email" | "url") && !field.rules.iter().any(|r| r.kind == rule) {
-            field.rules.push(Rule { kind: rule.to_owned(), arg: None });
+        let rule = if input_type == "number" {
+            "numeric"
+        } else {
+            input_type
+        };
+        if matches!(rule, "numeric" | "email" | "url")
+            && !field.rules.iter().any(|r| r.kind == rule)
+        {
+            field.rules.push(Rule {
+                kind: rule.to_owned(),
+                arg: None,
+            });
         }
         node.kind = INPUT;
         node.key.push_str(":editable");
@@ -254,7 +350,13 @@ impl Snapshot {
         node.interaction = Interaction::Field(field);
     }
 
-    pub(super) fn choice(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) {
+    pub(super) fn choice(
+        &mut self,
+        element: &Element,
+        form: Option<&str>,
+        runtime: &Runtime,
+        node: &mut Node,
+    ) {
         let radio = element.name != "Select";
         let component = match element.name.as_str() {
             "RadioGroup" => "radio-group",
@@ -268,7 +370,8 @@ impl Snapshot {
         for item in option_elements(element) {
             let value = prop(item, "value");
             if !seen.insert(value) {
-                self.diagnostics.push(("duplicate-option", node.statement.clone()));
+                self.diagnostics
+                    .push(("duplicate-option", node.statement.clone()));
                 continue;
             }
             let label = if item.name == "OptionCard" {
@@ -280,35 +383,52 @@ impl Snapshot {
             value.hash(&mut fingerprint);
             label.hash(&mut fingerprint);
             disabled.hash(&mut fingerprint);
-            if disabled { field.disabled_options.insert(field.options.len()); }
+            if disabled {
+                field.disabled_options.insert(field.options.len());
+            }
             field.options.push(value.to_owned());
-            node.data.push(vec![Cell { text: label, number: disabled.then_some(1.0) }]);
+            node.data.push(vec![Cell {
+                text: label,
+                number: disabled.then_some(1.0),
+            }]);
         }
         if items(element, "items").len() > MAX_OPTIONS {
-            self.diagnostics.push(("option-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("option-limit", node.statement.clone()));
         }
         let default = prop(element, "defaultValue");
-        if radio && element.props.contains_key("defaultValue")
-            && field.options.iter().any(|option| option == default) {
+        if radio
+            && element.props.contains_key("defaultValue")
+            && field.options.iter().any(|option| option == default)
+        {
             field.default = Value::Str(default.to_owned());
         }
         if field.value.is_null() {
             field.value = field.default.clone();
         }
-        node.aux = field.value.as_str().and_then(|selected| {
-            field.options.iter().position(|option| option == selected)
-        }).map_or(-1, |index| index as i32);
+        node.aux = field
+            .value
+            .as_str()
+            .and_then(|selected| field.options.iter().position(|option| option == selected))
+            .map_or(-1, |index| index as i32);
         node.kind = if radio { RADIO } else { CHOICE };
         if radio {
             // wxRadioBox takes its choice set at construction.
-            node.key.push_str(&format!(":{:016x}", fingerprint.finish()));
+            node.key
+                .push_str(&format!(":{:016x}", fingerprint.finish()));
         }
         node.text = field.name.clone();
         node.hint = prop(element, "placeholder").to_owned();
         node.interaction = Interaction::Field(field);
     }
 
-    pub(super) fn toggles(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, mut node: Node) -> Result<(), ()> {
+    pub(super) fn toggles(
+        &mut self,
+        element: &Element,
+        form: Option<&str>,
+        runtime: &Runtime,
+        mut node: Node,
+    ) -> Result<(), ()> {
         let component = match element.name.as_str() {
             "SwitchGroup" => "switch-group",
             "Chips" => "chips",
@@ -337,17 +457,27 @@ impl Snapshot {
             let key = if list { "value" } else { "name" };
             let name = prop(item, key);
             if defaults.contains_key(name) {
-                self.diagnostics.push(("duplicate-option", node.statement.clone()));
+                self.diagnostics
+                    .push(("duplicate-option", node.statement.clone()));
                 continue;
             }
-            let default = if list { list_defaults.contains(name) } else {
+            let default = if list {
+                list_defaults.contains(name)
+            } else {
                 matches!(item.props.get("defaultChecked"), Some(Value::Bool(true)))
             };
             defaults.insert(name.to_owned(), Value::Bool(default));
             let checked = if list {
-                selected.as_ref().map_or(default, |selected| selected.contains(name))
+                selected
+                    .as_ref()
+                    .map_or(default, |selected| selected.contains(name))
             } else {
-                matches!(checks.entry(name.to_owned()).or_insert(Value::Bool(default)), Value::Bool(true))
+                matches!(
+                    checks
+                        .entry(name.to_owned())
+                        .or_insert(Value::Bool(default)),
+                    Value::Bool(true)
+                )
             };
             let (label, hint) = if item.name == "OptionCard" {
                 (prop(item, "title"), prop(item, "subtitle"))
@@ -360,16 +490,28 @@ impl Snapshot {
                 key: format!("{}/toggle:{}:{name}", node.key, name.len()),
                 statement: item.statement.clone().unwrap_or_default(),
                 component: item.name.clone(),
-                text: if label.is_empty() { name.to_owned() } else { label.to_owned() },
+                text: if label.is_empty() {
+                    name.to_owned()
+                } else {
+                    label.to_owned()
+                },
                 hint: hint.to_owned(),
-                flags: if matches!(item.props.get("disabled"), Some(Value::Bool(true))) { DISABLED } else { 0 },
+                flags: if matches!(item.props.get("disabled"), Some(Value::Bool(true))) {
+                    DISABLED
+                } else {
+                    0
+                },
                 aux: i32::from(checked),
-                interaction: Interaction::Toggle { name: name.to_owned(), list },
+                interaction: Interaction::Toggle {
+                    name: name.to_owned(),
+                    list,
+                },
                 ..Node::default()
             });
         }
         if items(element, "items").len() > MAX_OPTIONS {
-            self.diagnostics.push(("option-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("option-limit", node.statement.clone()));
         }
         if self.nodes.len() + 1 + children.len() > MAX_NODES {
             return Err(());
@@ -377,17 +519,32 @@ impl Snapshot {
         // Validate only the options that are currently displayed, retaining
         // other map entries in the runtime when a known option is toggled.
         if list {
-            field.default = Value::List(defaults.iter().filter_map(|(name, value)| {
-                matches!(value, Value::Bool(true)).then(|| Value::Str(name.clone()))
-            }).collect());
-            field.value = Value::List(children.iter().filter_map(|child| {
-                let Interaction::Toggle { name, .. } = &child.interaction else { return None };
-                (child.aux != 0).then(|| Value::Str(name.clone()))
-            }).collect());
+            field.default = Value::List(
+                defaults
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        matches!(value, Value::Bool(true)).then(|| Value::Str(name.clone()))
+                    })
+                    .collect(),
+            );
+            field.value = Value::List(
+                children
+                    .iter()
+                    .filter_map(|child| {
+                        let Interaction::Toggle { name, .. } = &child.interaction else {
+                            return None;
+                        };
+                        (child.aux != 0).then(|| Value::Str(name.clone()))
+                    })
+                    .collect(),
+            );
         } else {
-            field.value = Value::Map(defaults.iter().map(|(name, _)| {
-                (name.clone(), checks[name].clone())
-            }).collect());
+            field.value = Value::Map(
+                defaults
+                    .iter()
+                    .map(|(name, _)| (name.clone(), checks[name].clone()))
+                    .collect(),
+            );
             field.default = Value::Map(defaults);
         }
         node.kind = STACK;
@@ -397,10 +554,20 @@ impl Snapshot {
         Ok(())
     }
 
-    pub(super) fn slider(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) -> bool {
-        let (Some(min), Some(max)) = (number(element, "min"), number(element, "max")) else { return false };
+    pub(super) fn slider(
+        &mut self,
+        element: &Element,
+        form: Option<&str>,
+        runtime: &Runtime,
+        node: &mut Node,
+    ) -> bool {
+        let (Some(min), Some(max)) = (number(element, "min"), number(element, "max")) else {
+            return false;
+        };
         let mut step = number(element, "step").unwrap_or(1.0);
-        if prop(element, "variant") != "discrete" { step = step.max(1.0); }
+        if prop(element, "variant") != "discrete" {
+            step = step.max(1.0);
+        }
         let span = max - min;
         let steps = (span / step).floor();
         if !span.is_finite() || span <= 0.0 || step <= 0.0 || !(1.0..=4096.0).contains(&steps) {
@@ -408,7 +575,12 @@ impl Snapshot {
         }
 
         let mut field = Field::new(element, form, runtime, "slider");
-        let range = SliderRange { min, max, step, steps: steps as usize };
+        let range = SliderRange {
+            min,
+            max,
+            step,
+            steps: steps as usize,
+        };
         let default = items(element, "defaultValue");
         let list = match &field.value {
             Value::List(values) => values.as_slice(),
@@ -436,19 +608,33 @@ impl Snapshot {
         node.aux = tick as i32;
         node.extent = range.steps as i32;
         let label = prop(element, "label");
-        node.text = if label.is_empty() { field.name.clone() } else { label.to_owned() };
+        node.text = if label.is_empty() {
+            field.name.clone()
+        } else {
+            label.to_owned()
+        };
         node.hint = label_value(&Value::Num(display));
         field.range = Some(range);
         node.interaction = Interaction::Field(field);
         true
     }
 
-    pub(super) fn date_picker(&mut self, element: &Element, form: Option<&str>, runtime: &Runtime, node: &mut Node) -> bool {
-        if prop(element, "mode") == "range" { return false; }
+    pub(super) fn date_picker(
+        &mut self,
+        element: &Element,
+        form: Option<&str>,
+        runtime: &Runtime,
+        node: &mut Node,
+    ) -> bool {
+        if prop(element, "mode") == "range" {
+            return false;
+        }
         let mut field = Field::new(element, form, runtime, "date-picker");
         if matches!(&field.value, Value::Str(value) if !is_iso_date(value))
-            || !matches!(field.value, Value::Null | Value::Str(_)) {
-            self.diagnostics.push(("invalid-date-value", node.statement.clone()));
+            || !matches!(field.value, Value::Null | Value::Str(_))
+        {
+            self.diagnostics
+                .push(("invalid-date-value", node.statement.clone()));
             field.value = Value::Null;
         }
         node.kind = DATE;
@@ -463,22 +649,31 @@ impl Snapshot {
         let mut headers = Vec::new();
         let mut columns = Vec::new();
         for value in items(element, "columns").iter().take(MAX_COLUMNS) {
-            let Value::Element(column) = value else { continue };
+            let Value::Element(column) = value else {
+                continue;
+            };
             headers.push(Cell::label(prop(column, "label")));
             columns.push(items(column, "data"));
             if prop(column, "type") == "action" {
-                self.diagnostics.push(("unsupported-table-column-action", node.statement.clone()));
+                self.diagnostics
+                    .push(("unsupported-table-column-action", node.statement.clone()));
             }
         }
         let rows = columns.iter().map(|column| column.len()).max().unwrap_or(0);
         if items(element, "columns").len() > MAX_COLUMNS || rows > MAX_TABLE_ROWS {
-            self.diagnostics.push(("table-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("table-size-limit", node.statement.clone()));
         }
         node.data.push(headers);
         for row in 0..rows.min(MAX_TABLE_ROWS) {
-            node.data.push(columns.iter().map(|column| {
-                Cell::label(column.get(row).map_or_else(String::new, label_value))
-            }).collect());
+            node.data.push(
+                columns
+                    .iter()
+                    .map(|column| {
+                        Cell::label(column.get(row).map_or_else(String::new, label_value))
+                    })
+                    .collect(),
+            );
         }
     }
 
@@ -495,20 +690,29 @@ impl Snapshot {
             let pixels = match gap {
                 Value::Num(value) => Some(*value),
                 Value::Str(value) => match value.as_str() {
-                    "none" => Some(0.0), "xs" => Some(2.0), "s" => Some(4.0),
-                    "m" => Some(8.0), "l" => Some(12.0), "xl" => Some(16.0), "2xl" => Some(24.0),
-                    _ => value.strip_suffix("px").and_then(|number| number.trim().parse::<f64>().ok()),
+                    "none" => Some(0.0),
+                    "xs" => Some(2.0),
+                    "s" => Some(4.0),
+                    "m" => Some(8.0),
+                    "l" => Some(12.0),
+                    "xl" => Some(16.0),
+                    "2xl" => Some(24.0),
+                    _ => value
+                        .strip_suffix("px")
+                        .and_then(|number| number.trim().parse::<f64>().ok()),
                 },
                 _ => None,
             };
             if let Some(value) = pixels.filter(|value| value.is_finite()) {
                 node.aux = value.clamp(0.0, 32.0) as i32;
             } else {
-                self.diagnostics.push(("unsupported-card-gap", node.statement.clone()));
+                self.diagnostics
+                    .push(("unsupported-card-gap", node.statement.clone()));
             }
         }
         if items(element, "items").len() > MAX_CARD_ITEMS {
-            self.diagnostics.push(("card-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("card-size-limit", node.statement.clone()));
         }
         let (plan, unsupported) = match element.props.get("action") {
             Some(Value::Plan(plan)) => (Some(plan.clone()), false),
@@ -522,90 +726,149 @@ impl Snapshot {
         value.filter(|text| !text.is_empty())
     }
 
-    pub(super) fn card_item_action(&mut self, element: &Element, index: usize, parent: usize,
-                                   position: usize, form: Option<&str>) {
+    pub(super) fn card_item_action(
+        &mut self,
+        element: &Element,
+        index: usize,
+        parent: usize,
+        position: usize,
+        form: Option<&str>,
+    ) {
         let child = |slot: &str| match element.props.get(slot) {
             Some(Value::Element(component)) => Some(component.as_ref()),
             _ => None,
         };
-        let string = |slot: &str, name: &str| child(slot).and_then(|component| component.props.get(name)).and_then(Value::as_str);
+        let string = |slot: &str, name: &str| {
+            child(slot)
+                .and_then(|component| component.props.get(name))
+                .and_then(Value::as_str)
+        };
         let own = |name: &str| element.props.get(name).and_then(Value::as_str);
         let id = own("id");
         let text = |value: Option<&str>| value.map(serde_json::Value::from);
         // Each card type mirrors its upstream renderer: the action label and the
         // item context fields, in their upstream insertion order.
-        let (label, kind, fields): (Option<&str>, &str, Vec<(&str, Option<serde_json::Value>)>) = match element.name.as_str() {
-            "SnippetCardItem" => {
-                let title = string("lhs", "title");
-                (title.or(id), "Snippet", vec![
-                    ("itemTitle", text(title)),
-                    ("itemSubtitle", text(string("lhs", "subtitle"))),
-                    ("itemValue", text(string("rhs", "value"))),
-                ])
-            }
-            "OverviewCardItem" => {
-                let title = string("top", "title").or_else(|| string("top", "value"));
-                (title.or(id), "Overview", vec![
-                    ("itemTitle", text(title)),
-                    ("itemSubtitle", text(string("top", "subtitle").or_else(|| string("top", "subtext")))),
-                    ("itemMetricValue", text(string("bottom", "value"))),
-                ])
-            }
-            "ContextCardItem" => {
-                let title = match element.props.get("title") {
-                    Some(Value::Str(title)) => title.as_str(),
-                    Some(Value::Element(tag)) => prop(tag, "text"),
-                    _ => "",
-                };
-                (Self::nonempty(Some(title)).or(Self::nonempty(id)), "Context", vec![
-                    ("itemTitle", text(Some(title))),
-                    ("itemBody", text(own("body"))),
-                    ("itemBgColor", text(own("bgColor"))),
-                    ("itemBgImageSrc", text(own("bgImageSrc"))),
-                    ("itemBgImageAlt", text(own("bgImageAlt"))),
-                ])
-            }
-            "CompositeCardItem" => {
-                let title = string("header", "title").or_else(|| string("header", "value"));
-                let alt = string("header", "alt");
-                let footer = match element.props.get("footer") {
-                    Some(Value::Map(footer)) => Some(footer),
-                    _ => None,
-                };
-                let footer_prop = |slot: &str, name: &str| match footer.and_then(|footer| footer.get(slot)) {
-                    Some(Value::Element(component)) => component.props.get(name).map(Value::to_json),
-                    _ => None,
-                };
-                (Self::nonempty(title).or(Self::nonempty(alt)).or(Self::nonempty(id)), "Composite", vec![
-                    ("itemHeaderTitle", text(title)),
-                    ("itemHeaderSubtitle", text(string("header", "subtitle").or_else(|| string("header", "subtext")))),
-                    ("itemHeaderAlt", text(alt)),
-                    ("itemBodyCount", Some(items(element, "body").len().into())),
-                    ("itemFooterPrice", footer_prop("price", "value")),
-                    ("itemFooterButtonLabel", footer_prop("button", "label")),
-                ])
-            }
-            _ => {
-                let body = string("body", "value");
-                let tag = string("tag", "text");
-                (Self::nonempty(body).or(Self::nonempty(tag)).or(Self::nonempty(id)), "Visual", vec![
-                    ("itemTag", text(tag)),
-                    ("itemBody", text(body)),
-                    ("itemBodySubtext", text(string("body", "subtext"))),
-                    ("itemBgImageSrc", text(own("bgImageSrc"))),
-                    ("itemBgImageAlt", text(own("bgImageAlt"))),
-                ])
-            }
+        let (label, kind, fields): (Option<&str>, &str, Vec<(&str, Option<serde_json::Value>)>) =
+            match element.name.as_str() {
+                "SnippetCardItem" => {
+                    let title = string("lhs", "title");
+                    (
+                        title.or(id),
+                        "Snippet",
+                        vec![
+                            ("itemTitle", text(title)),
+                            ("itemSubtitle", text(string("lhs", "subtitle"))),
+                            ("itemValue", text(string("rhs", "value"))),
+                        ],
+                    )
+                }
+                "OverviewCardItem" => {
+                    let title = string("top", "title").or_else(|| string("top", "value"));
+                    (
+                        title.or(id),
+                        "Overview",
+                        vec![
+                            ("itemTitle", text(title)),
+                            (
+                                "itemSubtitle",
+                                text(
+                                    string("top", "subtitle").or_else(|| string("top", "subtext")),
+                                ),
+                            ),
+                            ("itemMetricValue", text(string("bottom", "value"))),
+                        ],
+                    )
+                }
+                "ContextCardItem" => {
+                    let title = match element.props.get("title") {
+                        Some(Value::Str(title)) => title.as_str(),
+                        Some(Value::Element(tag)) => prop(tag, "text"),
+                        _ => "",
+                    };
+                    (
+                        Self::nonempty(Some(title)).or(Self::nonempty(id)),
+                        "Context",
+                        vec![
+                            ("itemTitle", text(Some(title))),
+                            ("itemBody", text(own("body"))),
+                            ("itemBgColor", text(own("bgColor"))),
+                            ("itemBgImageSrc", text(own("bgImageSrc"))),
+                            ("itemBgImageAlt", text(own("bgImageAlt"))),
+                        ],
+                    )
+                }
+                "CompositeCardItem" => {
+                    let title = string("header", "title").or_else(|| string("header", "value"));
+                    let alt = string("header", "alt");
+                    let footer = match element.props.get("footer") {
+                        Some(Value::Map(footer)) => Some(footer),
+                        _ => None,
+                    };
+                    let footer_prop =
+                        |slot: &str, name: &str| match footer.and_then(|footer| footer.get(slot)) {
+                            Some(Value::Element(component)) => {
+                                component.props.get(name).map(Value::to_json)
+                            }
+                            _ => None,
+                        };
+                    (
+                        Self::nonempty(title)
+                            .or(Self::nonempty(alt))
+                            .or(Self::nonempty(id)),
+                        "Composite",
+                        vec![
+                            ("itemHeaderTitle", text(title)),
+                            (
+                                "itemHeaderSubtitle",
+                                text(
+                                    string("header", "subtitle")
+                                        .or_else(|| string("header", "subtext")),
+                                ),
+                            ),
+                            ("itemHeaderAlt", text(alt)),
+                            ("itemBodyCount", Some(items(element, "body").len().into())),
+                            ("itemFooterPrice", footer_prop("price", "value")),
+                            ("itemFooterButtonLabel", footer_prop("button", "label")),
+                        ],
+                    )
+                }
+                _ => {
+                    let body = string("body", "value");
+                    let tag = string("tag", "text");
+                    (
+                        Self::nonempty(body)
+                            .or(Self::nonempty(tag))
+                            .or(Self::nonempty(id)),
+                        "Visual",
+                        vec![
+                            ("itemTag", text(tag)),
+                            ("itemBody", text(body)),
+                            ("itemBodySubtext", text(string("body", "subtext"))),
+                            ("itemBgImageSrc", text(own("bgImageSrc"))),
+                            ("itemBgImageAlt", text(own("bgImageAlt"))),
+                        ],
+                    )
+                }
+            };
+        let label = label
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{kind} card {}", position + 1));
+        let Interaction::CardBlock { plan, unsupported } = &self.nodes[parent].interaction else {
+            return;
         };
-        let label = label.map(str::to_owned).unwrap_or_else(|| format!("{kind} card {}", position + 1));
-        let Interaction::CardBlock { plan, unsupported } = &self.nodes[parent].interaction else { return };
         let mut plan = plan.clone();
         let unsupported = *unsupported;
         if let Some(plan) = &mut plan {
             // The upstream context is JSON in property insertion order without undefined fields.
             let mut context = vec![format!(r#""itemIndex":{position}"#)];
-            if let Some(id) = id { context.push(format!(r#""itemId":{}"#, serde_json::Value::from(id))); }
-            context.extend(fields.into_iter().filter_map(|(name, value)| value.map(|value| format!(r#""{name}":{value}"#))));
+            if let Some(id) = id {
+                context.push(format!(r#""itemId":{}"#, serde_json::Value::from(id)));
+            }
+            context.extend(
+                fields
+                    .into_iter()
+                    .filter_map(|(name, value)| value.map(|value| format!(r#""{name}":{value}"#))),
+            );
             let suffix = format!("Selected item: {{{}}}", context.join(","));
             for step in &mut plan.steps {
                 if let Step::ToAssistant { context, .. } = step {
@@ -623,7 +886,9 @@ impl Snapshot {
         if plan.is_some() || unsupported {
             node.flags |= CARD_ACTION;
             node.interaction = Interaction::Button {
-                form: form.map(str::to_owned), plan, unsupported,
+                form: form.map(str::to_owned),
+                plan,
+                unsupported,
             };
         }
     }
@@ -636,7 +901,9 @@ impl Snapshot {
         // An image keeps the card's statement for its resolution diagnostics.
         let owner = &self.nodes[parent];
         node.key = format!("{}/{slot}:{}:inline", owner.key, node.component);
-        if node.kind == MEDIA { node.statement = owner.statement.clone(); }
+        if node.kind == MEDIA {
+            node.statement = owner.statement.clone();
+        }
         node.parent = parent;
         self.nodes.push(node);
         Ok(())
@@ -663,7 +930,12 @@ impl Snapshot {
         if element.name == "ContextCardItem" {
             let title = prop(element, "title");
             if !title.is_empty() {
-                let node = Node { kind: LABEL, component: "Text".to_owned(), text: title.to_owned(), ..Node::default() };
+                let node = Node {
+                    kind: LABEL,
+                    component: "Text".to_owned(),
+                    text: title.to_owned(),
+                    ..Node::default()
+                };
                 self.push_card_part(index, "title", node)?;
             }
         }
@@ -671,8 +943,13 @@ impl Snapshot {
     }
 
     /// Projects the context body and the composite footer after the card's element slots.
-    pub(super) fn card_item_suffix(&mut self, element: &Element, index: usize, form: Option<&str>,
-                                   runtime: &Runtime) -> Result<(), ()> {
+    pub(super) fn card_item_suffix(
+        &mut self,
+        element: &Element,
+        index: usize,
+        form: Option<&str>,
+        runtime: &Runtime,
+    ) -> Result<(), ()> {
         if element.name == "ContextCardItem" {
             let body = prop(element, "body");
             if !body.is_empty() {
@@ -689,16 +966,29 @@ impl Snapshot {
             }
         }
         if element.name == "CompositeCardItem" {
-            let Some(Value::Map(footer)) = element.props.get("footer") else { return Ok(()) };
-            let parts: Vec<_> = ["price", "button"].into_iter().filter_map(|slot| match footer.get(slot) {
-                Some(Value::Element(child)) => Some((slot, child.as_ref())),
-                _ => None,
-            }).collect();
+            let Some(Value::Map(footer)) = element.props.get("footer") else {
+                return Ok(());
+            };
+            let parts: Vec<_> = ["price", "button"]
+                .into_iter()
+                .filter_map(|slot| match footer.get(slot) {
+                    Some(Value::Element(child)) => Some((slot, child.as_ref())),
+                    _ => None,
+                })
+                .collect();
             if parts.is_empty() {
                 return Ok(());
             }
             let row = self.nodes.len();
-            self.push_card_part(index, "footer", Node { kind: ROW, component: "Footer".to_owned(), ..Node::default() })?;
+            self.push_card_part(
+                index,
+                "footer",
+                Node {
+                    kind: ROW,
+                    component: "Footer".to_owned(),
+                    ..Node::default()
+                },
+            )?;
             for (slot, child) in parts {
                 let occurrence = child.statement.as_deref().unwrap_or("inline");
                 self.push(child, row, slot, occurrence, form, runtime)?;
@@ -709,7 +999,13 @@ impl Snapshot {
 
     /// Resolves `open` like upstream useStateField: a binding reads the store, otherwise the
     /// form field named "open" overrides the literal. Returns whether the modal is open.
-    pub(super) fn modal(&mut self, element: &Element, node: &mut Node, form: Option<&str>, runtime: &Runtime) -> bool {
+    pub(super) fn modal(
+        &mut self,
+        element: &Element,
+        node: &mut Node,
+        form: Option<&str>,
+        runtime: &Runtime,
+    ) -> bool {
         node.kind = MODAL;
         node.text = prop(element, "title").to_owned();
         node.aux = match prop(element, "size") {
@@ -733,8 +1029,16 @@ impl Snapshot {
             node.flags |= MODAL_OPEN;
         }
         node.interaction = Interaction::Field(Field {
-            form: form.map(str::to_owned), name: "open".to_owned(), binding, rules: Vec::new(), component: "Modal",
-            value, default: Value::Null, options: Vec::new(), disabled_options: HashSet::new(), range: None,
+            form: form.map(str::to_owned),
+            name: "open".to_owned(),
+            binding,
+            rules: Vec::new(),
+            component: "Modal",
+            value,
+            default: Value::Null,
+            options: Vec::new(),
+            disabled_options: HashSet::new(),
+            range: None,
         });
         open
     }
@@ -745,34 +1049,85 @@ impl Snapshot {
     pub(super) fn editable_table(&mut self, element: &Element, node: &mut Node, runtime: &Runtime) {
         node.kind = EDITABLE_TABLE;
         let name = prop(element, "name").to_owned();
-        let columns: Vec<&Map> = items(element, "columns").iter()
-            .filter_map(|column| match column { Value::Map(column) => Some(column), _ => None })
+        let columns: Vec<&Map> = items(element, "columns")
+            .iter()
+            .filter_map(|column| match column {
+                Value::Map(column) => Some(column),
+                _ => None,
+            })
             .take(MAX_COLUMNS)
             .collect();
-        let text = |map: &Map, key: &str| match map.get(key) { Some(Value::Str(text)) => text.clone(), _ => String::new() };
-        node.data.push(columns.iter().map(|column| Cell {
-            text: text(column, "header"),
-            number: match column.get("width") { Some(Value::Num(width)) if *width > 0.0 => Some(*width), _ => None },
-        }).collect());
-        node.data.push(columns.iter().map(|column| Cell::label(text(column, "type"))).collect());
-        node.data.push(columns.iter().map(|column| {
-            let options = match column.get("options") { Some(Value::List(options)) => options.as_slice(), _ => &[] };
-            Cell::label(options.iter().take(MAX_OPTIONS).filter_map(|option| match option {
-                Value::Map(option) => Some(format!("{}\u{1f}{}", text(option, "value"), text(option, "label"))),
-                _ => None,
-            }).collect::<Vec<_>>().join("\u{1e}"))
-        }).collect());
+        let text = |map: &Map, key: &str| match map.get(key) {
+            Some(Value::Str(text)) => text.clone(),
+            _ => String::new(),
+        };
+        node.data.push(
+            columns
+                .iter()
+                .map(|column| Cell {
+                    text: text(column, "header"),
+                    number: match column.get("width") {
+                        Some(Value::Num(width)) if *width > 0.0 => Some(*width),
+                        _ => None,
+                    },
+                })
+                .collect(),
+        );
+        node.data.push(
+            columns
+                .iter()
+                .map(|column| Cell::label(text(column, "type")))
+                .collect(),
+        );
+        node.data.push(
+            columns
+                .iter()
+                .map(|column| {
+                    let options = match column.get("options") {
+                        Some(Value::List(options)) => options.as_slice(),
+                        _ => &[],
+                    };
+                    Cell::label(
+                        options
+                            .iter()
+                            .take(MAX_OPTIONS)
+                            .filter_map(|option| match option {
+                                Value::Map(option) => Some(format!(
+                                    "{}\u{1f}{}",
+                                    text(option, "value"),
+                                    text(option, "label")
+                                )),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\u{1e}"),
+                    )
+                })
+                .collect(),
+        );
         let saved = runtime.field(Some(&name), &name);
-        let rows = match &saved { Value::List(rows) => rows.as_slice(), _ => items(element, "data") };
+        let rows = match &saved {
+            Value::List(rows) => rows.as_slice(),
+            _ => items(element, "data"),
+        };
         if items(element, "columns").len() > MAX_COLUMNS || rows.len() > MAX_TABLE_ROWS {
-            self.diagnostics.push(("table-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("table-size-limit", node.statement.clone()));
         }
         for row in rows.iter().take(MAX_TABLE_ROWS) {
             let Value::Map(row) = row else { continue };
-            let values = match row.get("values") { Some(Value::List(values)) => values.as_slice(), _ => &[] };
-            let mut cells = vec![Cell::label(label_value(row.get("id").unwrap_or(&Value::Null)))];
+            let values = match row.get("values") {
+                Some(Value::List(values)) => values.as_slice(),
+                _ => &[],
+            };
+            let mut cells = vec![Cell::label(label_value(
+                row.get("id").unwrap_or(&Value::Null),
+            ))];
             cells.extend((0..columns.len()).map(|index| match values.get(index) {
-                Some(Value::Num(number)) => Cell { text: js_number(*number), number: Some(*number) },
+                Some(Value::Num(number)) => Cell {
+                    text: js_number(*number),
+                    number: Some(*number),
+                },
                 Some(value) => Cell::label(label_value(value)),
                 None => Cell::label(""),
             }));
@@ -780,8 +1135,16 @@ impl Snapshot {
         }
         node.text = name.clone();
         node.interaction = Interaction::Field(Field {
-            form: Some(name.clone()), name, binding: None, rules: Vec::new(), component: "EditableTable",
-            value: saved, default: Value::Null, options: Vec::new(), disabled_options: HashSet::new(), range: None,
+            form: Some(name.clone()),
+            name,
+            binding: None,
+            rules: Vec::new(),
+            component: "EditableTable",
+            value: saved,
+            default: Value::Null,
+            options: Vec::new(),
+            disabled_options: HashSet::new(),
+            range: None,
         });
     }
 
@@ -790,21 +1153,41 @@ impl Snapshot {
         node.flags = CARD_CAROUSEL | CAROUSEL_PAGED;
         node.aux = 8;
         if items(element, "children").len() > MAX_CARD_ITEMS {
-            self.diagnostics.push(("card-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("card-size-limit", node.statement.clone()));
         }
     }
 
     /// Projects each inner children list as one positional slide, as upstream keys slides by index.
-    pub(super) fn carousel_slides(&mut self, element: &Element, index: usize, form: Option<&str>,
-                                  runtime: &Runtime) -> Result<(), ()> {
-        let flags = CAROUSEL_SLIDE | if prop(element, "variant") == "sunk" { CARD_TINT } else { 0 };
-        for (position, slide) in items(element, "children").iter().take(MAX_CARD_ITEMS).enumerate() {
-            let Value::List(children) = slide else { continue };
+    pub(super) fn carousel_slides(
+        &mut self,
+        element: &Element,
+        index: usize,
+        form: Option<&str>,
+        runtime: &Runtime,
+    ) -> Result<(), ()> {
+        let flags = CAROUSEL_SLIDE
+            | if prop(element, "variant") == "sunk" {
+                CARD_TINT
+            } else {
+                0
+            };
+        for (position, slide) in items(element, "children")
+            .iter()
+            .take(MAX_CARD_ITEMS)
+            .enumerate()
+        {
+            let Value::List(children) = slide else {
+                continue;
+            };
             if self.nodes.len() == MAX_NODES {
                 return Err(());
             }
             let slide_index = self.nodes.len();
-            let key = format!("{}/children:CarouselItem:inline:{position}", self.nodes[index].key);
+            let key = format!(
+                "{}/children:CarouselItem:inline:{position}",
+                self.nodes[index].key
+            );
             self.nodes.push(Node {
                 parent: index,
                 kind: CARD_ITEM,
@@ -815,7 +1198,9 @@ impl Snapshot {
             });
             let mut counts = HashMap::new();
             for (child_position, child) in children.iter().enumerate() {
-                let Value::Element(child) = child else { continue };
+                let Value::Element(child) = child else {
+                    continue;
+                };
                 let occurrence = if let Some(statement) = child.statement.as_deref() {
                     let count = counts.entry(statement).or_insert(0);
                     let occurrence = format!("named:{statement}:{count}");
@@ -833,25 +1218,44 @@ impl Snapshot {
     pub(super) fn entity_list(&mut self, element: &Element, node: &mut Node) {
         node.kind = ENTITY_LIST;
         let small = prop(element, "size") == "small";
-        if small { node.flags |= LIST_SMALL; }
+        if small {
+            node.flags |= LIST_SMALL;
+        }
         let entry = |value: &Value, kind: &str| {
             let Value::Map(row) = value else { return None };
             let text = |name| row.get(name).and_then(Value::as_str).unwrap_or("");
-            Some(vec![Cell::label(text("left")), Cell::label(text("right")),
-                      Cell::label(kind), Cell::label(text("rightVariant"))])
+            Some(vec![
+                Cell::label(text("left")),
+                Cell::label(text("right")),
+                Cell::label(kind),
+                Cell::label(text("rightVariant")),
+            ])
         };
         if !small {
-            if let Some(header) = element.props.get("header").and_then(|value| entry(value, "header")) {
+            if let Some(header) = element
+                .props
+                .get("header")
+                .and_then(|value| entry(value, "header"))
+            {
                 node.data.push(header);
             }
         }
         let rows = items(element, "rows");
         if rows.len() > MAX_LIST_ITEMS {
-            self.diagnostics.push(("list-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("list-size-limit", node.statement.clone()));
         }
-        node.data.extend(rows.iter().take(MAX_LIST_ITEMS).filter_map(|value| entry(value, "body")));
+        node.data.extend(
+            rows.iter()
+                .take(MAX_LIST_ITEMS)
+                .filter_map(|value| entry(value, "body")),
+        );
         if !small {
-            if let Some(footer) = element.props.get("footer").and_then(|value| entry(value, "footer")) {
+            if let Some(footer) = element
+                .props
+                .get("footer")
+                .and_then(|value| entry(value, "footer"))
+            {
                 node.data.push(footer);
             }
         }
@@ -866,11 +1270,18 @@ impl Snapshot {
         let (src, alt) = match image {
             Some(Value::Map(image)) if node.flags & LIST_IMAGE != 0 => {
                 let text = |name| image.get(name).and_then(Value::as_str).unwrap_or("");
-                (self.media_source(text("src"), &node.statement), text("alt").to_owned())
+                (
+                    self.media_source(text("src"), &node.statement),
+                    text("alt").to_owned(),
+                )
             }
             _ => (String::new(), String::new()),
         };
-        node.data.push(vec![Cell::label(src), Cell::label(alt), Cell::label(prop(element, "actionLabel"))]);
+        node.data.push(vec![
+            Cell::label(src),
+            Cell::label(alt),
+            Cell::label(prop(element, "actionLabel")),
+        ]);
         let (plan, unsupported) = match element.props.get("action") {
             Some(Value::Plan(plan)) => (Some(plan.clone()), false),
             None | Some(Value::Null) => return,
@@ -878,13 +1289,19 @@ impl Snapshot {
         };
         node.flags |= LIST_ACTION;
         // The upstream list action is page-scoped and uses the item title.
-        node.interaction = Interaction::Button { form: None, plan, unsupported };
+        node.interaction = Interaction::Button {
+            form: None,
+            plan,
+            unsupported,
+        };
     }
 
     pub(super) fn metric(&mut self, element: &Element, node: &mut Node) {
         node.kind = METRIC;
         let inline = element.name == "MetricIndicatorInline";
-        if inline { node.flags |= METRIC_INLINE; }
+        if inline {
+            node.flags |= METRIC_INLINE;
+        }
         node.text = prop(element, "value").to_owned();
         node.hint = prop(element, "subtext").to_owned();
         let mut direction = "";
@@ -897,22 +1314,32 @@ impl Snapshot {
                     _ => None,
                 };
                 if trend.is_some_and(|value| value < 0.0) {
-                    self.diagnostics.push(("negative-metric-trend", node.statement.clone()));
+                    self.diagnostics
+                        .push(("negative-metric-trend", node.statement.clone()));
                 }
             }
             if trend.is_none() {
-                self.diagnostics.push(("invalid-metric-trend", node.statement.clone()));
+                self.diagnostics
+                    .push(("invalid-metric-trend", node.statement.clone()));
             }
         }
         node.data.push(vec![
-            Cell::label(if inline { "" } else { prop(element, "previousValue") }),
-            Cell { text: direction.to_owned(), number: trend },
+            Cell::label(if inline {
+                ""
+            } else {
+                prop(element, "previousValue")
+            }),
+            Cell {
+                text: direction.to_owned(),
+                number: trend,
+            },
         ]);
     }
 
     fn media_source(&mut self, value: &str, statement: &str) -> String {
         if value.len() > 2048 || value.contains('\0') {
-            self.diagnostics.push(("media-source-limit", statement.to_owned()));
+            self.diagnostics
+                .push(("media-source-limit", statement.to_owned()));
             String::new()
         } else {
             value.to_owned()
@@ -924,8 +1351,10 @@ impl Snapshot {
             Some(Value::Element(icon)) if icon.name == "Icon" => icon.as_ref(),
             _ => return (String::new(), String::new()),
         };
-        (self.media_source(prop(icon, "name"), statement),
-         self.media_source(prop(icon, "category"), statement))
+        (
+            self.media_source(prop(icon, "name"), statement),
+            self.media_source(prop(icon, "category"), statement),
+        )
     }
 
     pub(super) fn media(&mut self, element: &Element, node: &mut Node) {
@@ -947,19 +1376,30 @@ impl Snapshot {
             node.hint = prop(element, "alt").to_owned();
             (node.aux, node.extent) = match element.name.as_str() {
                 "ImageText" => {
-                    let size = number(element, "imageSize").unwrap_or(48.0).clamp(16.0, 160.0) as i32;
+                    let size = number(element, "imageSize")
+                        .unwrap_or(48.0)
+                        .clamp(16.0, 160.0) as i32;
                     (size, size)
                 }
                 "ImageBlock" | "ImageTextLarge" => (420, 260),
                 _ => (160, 120),
             };
         }
-        if matches!(element.name.as_str(), "ImageText" | "IconText") && prop(element, "layout") != "vertical" {
+        if matches!(element.name.as_str(), "ImageText" | "IconText")
+            && prop(element, "layout") != "vertical"
+        {
             node.flags |= MEDIA_HORIZONTAL;
         }
-        if matches!(element.name.as_str(), "ImageText" | "ImageTextLarge" | "IconText") {
-            node.bold = element.name == "ImageTextLarge" || matches!(element.props.get("bold"), Some(Value::Bool(true)));
-            node.data.push(vec![Cell::label(prop(element, "title")), Cell::label(prop(element, "subtitle"))]);
+        if matches!(
+            element.name.as_str(),
+            "ImageText" | "ImageTextLarge" | "IconText"
+        ) {
+            node.bold = element.name == "ImageTextLarge"
+                || matches!(element.props.get("bold"), Some(Value::Bool(true)));
+            node.data.push(vec![
+                Cell::label(prop(element, "title")),
+                Cell::label(prop(element, "subtitle")),
+            ]);
         }
     }
 
@@ -967,7 +1407,8 @@ impl Snapshot {
         node.kind = GALLERY;
         let images = items(element, "images");
         if images.len() > MAX_GALLERY_IMAGES {
-            self.diagnostics.push(("gallery-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("gallery-size-limit", node.statement.clone()));
         }
         for value in images.iter().take(MAX_GALLERY_IMAGES) {
             let Value::Map(image) = value else { continue };
@@ -986,13 +1427,16 @@ impl Snapshot {
         let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
         let source = normalized.as_str();
         let mut end = source.len().min(MAX_BYTES);
-        while !source.is_char_boundary(end) { end -= 1; }
+        while !source.is_char_boundary(end) {
+            end -= 1;
+        }
         if let Some((index, _)) = source[..end].match_indices('\n').nth(MAX_LINES - 1) {
             end = index;
         }
         let mut text = source[..end].replace('\0', "\u{fffd}");
         if end < source.len() {
-            self.diagnostics.push(("markdown-size-limit", statement.to_owned()));
+            self.diagnostics
+                .push(("markdown-size-limit", statement.to_owned()));
             text.push_str("\n[Markdown display limit reached]");
         }
         text
@@ -1009,18 +1453,20 @@ impl Snapshot {
             node.aux = 180;
         } else {
             match prop(element, "variant") {
-                "" | "pie" => {},
+                "" | "pie" => {}
                 "donut" => node.flags |= DONUT_CHART,
                 _ => {
-                    self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
+                    self.diagnostics
+                        .push(("unsupported-chart-variant", node.statement.clone()));
                     return;
                 }
             }
             match prop(element, "appearance") {
-                "" | "circular" => {},
+                "" | "circular" => {}
                 "semiCircular" => node.flags |= SEMICIRCULAR_CHART,
                 _ => {
-                    self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
+                    self.diagnostics
+                        .push(("unsupported-chart-variant", node.statement.clone()));
                     return;
                 }
             }
@@ -1028,7 +1474,8 @@ impl Snapshot {
         let labels = items(element, "labels");
         let values = items(element, "values");
         if labels.len() > MAX_CATEGORIES || values.len() > MAX_CATEGORIES {
-            self.diagnostics.push(("chart-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("chart-size-limit", node.statement.clone()));
         }
         let labels = labels.iter().take(MAX_CATEGORIES);
         let mut categories = Vec::new();
@@ -1041,10 +1488,14 @@ impl Snapshot {
                 _ => None,
             };
             negative |= number.is_some_and(|value| value < 0.0);
-            samples.push(Cell { text: String::new(), number });
+            samples.push(Cell {
+                text: String::new(),
+                number,
+            });
         }
         if negative {
-            self.diagnostics.push(("negative-polar-chart-value", node.statement.clone()));
+            self.diagnostics
+                .push(("negative-polar-chart-value", node.statement.clone()));
         }
         node.data.push(categories);
         node.data.push(samples);
@@ -1056,11 +1507,18 @@ impl Snapshot {
         node.aux = 300;
         node.text = prop(element, "xLabel").to_owned();
         node.hint = prop(element, "yLabel").to_owned();
-        node.data.push(vec![Cell::label("Dataset"), Cell::label("X"), Cell::label("Y"), Cell::label("Z")]);
+        node.data.push(vec![
+            Cell::label("Dataset"),
+            Cell::label("X"),
+            Cell::label("Y"),
+            Cell::label("Z"),
+        ]);
         let datasets = items(element, "datasets");
         let mut limited = datasets.len() > MAX_SERIES;
         for (index, value) in datasets.iter().take(MAX_SERIES).enumerate() {
-            let Value::Element(dataset) = value else { continue };
+            let Value::Element(dataset) = value else {
+                continue;
+            };
             let points = items(dataset, "points");
             limited |= points.len() > MAX_CATEGORIES;
             for value in points.iter().take(MAX_CATEGORIES) {
@@ -1068,26 +1526,45 @@ impl Snapshot {
                     limited = true;
                     break;
                 }
-                let Value::Element(point) = value else { continue };
-                let (Some(x), Some(y)) = (number(point, "x"), number(point, "y")) else { continue };
+                let Value::Element(point) = value else {
+                    continue;
+                };
+                let (Some(x), Some(y)) = (number(point, "x"), number(point, "y")) else {
+                    continue;
+                };
                 // The header cell's number carries the dataset palette index; its
                 // text remains the dataset name. The values grid strips the index.
                 node.data.push(vec![
-                    Cell { text: prop(dataset, "name").to_owned(), number: Some(index as f64) },
-                    Cell { text: String::new(), number: Some(x) },
-                    Cell { text: String::new(), number: Some(y) },
-                    Cell { text: String::new(), number: number(point, "z") },
+                    Cell {
+                        text: prop(dataset, "name").to_owned(),
+                        number: Some(index as f64),
+                    },
+                    Cell {
+                        text: String::new(),
+                        number: Some(x),
+                    },
+                    Cell {
+                        text: String::new(),
+                        number: Some(y),
+                    },
+                    Cell {
+                        text: String::new(),
+                        number: number(point, "z"),
+                    },
                 ]);
             }
         }
         if limited {
-            self.diagnostics.push(("chart-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("chart-size-limit", node.statement.clone()));
         }
     }
 
     pub(super) fn chart(&mut self, element: &Element, node: &mut Node) {
         node.kind = CHART;
-        node.aux = number(element, "height").unwrap_or(240.0).clamp(140.0, 600.0) as i32;
+        node.aux = number(element, "height")
+            .unwrap_or(240.0)
+            .clamp(140.0, 600.0) as i32;
         node.text = prop(element, "xLabel").to_owned();
         node.hint = prop(element, "yLabel").to_owned();
         let variant = prop(element, "variant");
@@ -1117,15 +1594,23 @@ impl Snapshot {
             matches!(variant, "" | "grouped" | "stacked")
         };
         if !supported {
-            self.diagnostics.push(("unsupported-chart-variant", node.statement.clone()));
+            self.diagnostics
+                .push(("unsupported-chart-variant", node.statement.clone()));
             return;
         }
         let labels = items(element, "labels");
         let series = items(element, "series");
         if labels.len() > MAX_CATEGORIES || series.len() > MAX_SERIES {
-            self.diagnostics.push(("chart-size-limit", node.statement.clone()));
+            self.diagnostics
+                .push(("chart-size-limit", node.statement.clone()));
         }
-        node.data.push(labels.iter().take(MAX_CATEGORIES).map(|value| Cell::label(label_value(value))).collect());
+        node.data.push(
+            labels
+                .iter()
+                .take(MAX_CATEGORIES)
+                .map(|value| Cell::label(label_value(value)))
+                .collect(),
+        );
         let groups = match element.props.get("stackGroups") {
             Some(Value::Map(groups)) => Some(groups),
             _ => None,
@@ -1133,7 +1618,9 @@ impl Snapshot {
         let mut slots = HashMap::new();
         let mut next_slot = 0;
         for value in series.iter().take(MAX_SERIES) {
-            let Value::Element(series) = value else { continue };
+            let Value::Element(series) = value else {
+                continue;
+            };
             let category = prop(series, "category");
             let mut header = Cell::label(category);
             // Bar headers carry the projected slot index alongside the display name.
@@ -1141,7 +1628,10 @@ impl Snapshot {
             if !line && !radar {
                 let slot = if variant == "stacked" {
                     0
-                } else if let Some(group) = groups.and_then(|map| map.get(category)).and_then(Value::as_str) {
+                } else if let Some(group) = groups
+                    .and_then(|map| map.get(category))
+                    .and_then(Value::as_str)
+                {
                     *slots.entry(group).or_insert_with(|| {
                         let slot = next_slot;
                         next_slot += 1;
@@ -1180,46 +1670,120 @@ mod tests {
 snippets = SnippetCardBlock([SnippetCardItem("north", IconText(Icon("check"), null, null, "North", "Region"), BoldText("number", "$12")), SnippetCardItem("south", ImageText("asset:wide", "South", "South"), Text("number", "$21"))], "grid", false, @ToAssistant("Show report", "Existing"), 12)
 overviews = OverviewCardBlock([OverviewCardItem("revenue", Text("text", "Revenue", "Current"), MetricIndicatorInline("$33")), OverviewCardItem("cost", Text("text", "Costs"))], "carousel", true, @ToAssistant("Open metric"), "6px")
 "#, 2).unwrap();
-        let snippet = page.snapshot.nodes.iter().find(|node| node.key.ends_with("card:5:north")).unwrap();
+        let snippet = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.key.ends_with("card:5:north"))
+            .unwrap();
         assert_eq!(snippet.kind, CARD_ITEM);
         assert_eq!(snippet.flags, CARD_SNIPPET | CARD_ACTION);
         let key = snippet.key.clone();
-        let block = page.snapshot.nodes.iter().find(|node| node.statement == "snippets").unwrap();
+        let block = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "snippets")
+            .unwrap();
         assert_eq!(block.kind, CARD_BLOCK);
         assert_eq!(block.flags, CARD_FIXED);
         assert_eq!(block.aux, 12);
-        let overview = page.snapshot.nodes.iter().find(|node| node.statement == "overviews").unwrap();
+        let overview = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "overviews")
+            .unwrap();
         assert_eq!(overview.flags, CARD_CAROUSEL);
         assert_eq!(overview.aux, 6);
-        let index = page.snapshot.nodes.iter().position(|node| node.key == key).unwrap();
+        let index = page
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.key == key)
+            .unwrap();
         page.click(index).unwrap();
         assert_eq!(page.events[0].message, "Show report");
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Existing
-Selected item: {"itemIndex":0,"itemId":"north","itemTitle":"North","itemSubtitle":"Region","itemValue":"$12"}"#);
+        assert_eq!(
+            context,
+            r#"Existing
+Selected item: {"itemIndex":0,"itemId":"north","itemTitle":"North","itemSubtitle":"Region","itemValue":"$12"}"#
+        );
 
         assert_eq!(page.apply_edit(r#"snippets = SnippetCardBlock([SnippetCardItem("south", ImageText("asset:wide", "South", "South"), Text("number", "$21")), SnippetCardItem("north", IconText(Icon("check"), null, null, "North"), BoldText("number", "$19"))], "grid", false, @ToAssistant("Show report"), 12)"#, 4096).unwrap(), EditOutcome::Applied);
-        let index = page.snapshot.nodes.iter().position(|node| node.key == key).unwrap();
+        let index = page
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.key == key)
+            .unwrap();
         page.click(index).unwrap();
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Selected item: {"itemIndex":1,"itemId":"north","itemTitle":"North","itemValue":"$19"}"#);
-        let overview_index = page.snapshot.nodes.iter().position(|node| node.key.ends_with("card:7:revenue")).unwrap();
+        assert_eq!(
+            context,
+            r#"Selected item: {"itemIndex":1,"itemId":"north","itemTitle":"North","itemValue":"$19"}"#
+        );
+        let overview_index = page
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.key.ends_with("card:7:revenue"))
+            .unwrap();
         page.click(overview_index).unwrap();
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Selected item: {"itemIndex":0,"itemId":"revenue","itemTitle":"Revenue","itemSubtitle":"Current","itemMetricValue":"$33"}"#);
+        assert_eq!(
+            context,
+            r#"Selected item: {"itemIndex":0,"itemId":"revenue","itemTitle":"Revenue","itemSubtitle":"Current","itemMetricValue":"$33"}"#
+        );
 
         let mut duplicate = Session::new().unwrap();
         duplicate.ingest(r#"root = OverviewCardBlock([OverviewCardItem("same", Text("text", "First")), OverviewCardItem("same", Text("text", "Duplicate"))], "grid", true, null, "unsafe-css")"#, 2).unwrap();
-        assert_eq!(duplicate.snapshot.nodes.iter().filter(|node| node.kind == CARD_ITEM).count(), 1);
-        assert!(duplicate.snapshot.diagnostics.iter().any(|(code, _)| *code == "duplicate-card-id"));
-        assert!(duplicate.snapshot.diagnostics.contains(&("unsupported-card-gap", "root".to_owned())));
+        assert_eq!(
+            duplicate
+                .snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.kind == CARD_ITEM)
+                .count(),
+            1
+        );
+        assert!(
+            duplicate
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "duplicate-card-id")
+        );
+        assert!(
+            duplicate
+                .snapshot
+                .diagnostics
+                .contains(&("unsupported-card-gap", "root".to_owned()))
+        );
 
-        let items = (0..=MAX_CARD_ITEMS).map(|i| format!(r#"OverviewCardItem("{i}", Text("text", "Item"))"#)).collect::<Vec<_>>().join(",");
+        let items = (0..=MAX_CARD_ITEMS)
+            .map(|i| format!(r#"OverviewCardItem("{i}", Text("text", "Item"))"#))
+            .collect::<Vec<_>>()
+            .join(",");
         let source = format!("root = OverviewCardBlock([{items}])");
         let mut bounded = Session::new().unwrap();
         bounded.ingest(&source, 2).unwrap();
-        assert_eq!(bounded.snapshot.nodes.iter().filter(|node| node.kind == CARD_ITEM).count(), MAX_CARD_ITEMS);
-        assert!(bounded.snapshot.diagnostics.contains(&("card-size-limit", "root".to_owned())));
+        assert_eq!(
+            bounded
+                .snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.kind == CARD_ITEM)
+                .count(),
+            MAX_CARD_ITEMS
+        );
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("card-size-limit", "root".to_owned()))
+        );
     }
 
     #[test]
@@ -1231,73 +1795,164 @@ composites = CompositeCardBlock([CompositeCardItem("lamp", ImageText("asset:lamp
 visuals = VisualCardBlock([VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:lisbon", Tag("City"), "Tram"), VisualCardItem(BoldText("number", ""), null, null, Tag("Coast"))], "grid", true, @ToAssistant("Pick place"))
 "#, 2).unwrap();
         fn find(page: &Session, suffix: &str) -> usize {
-            page.snapshot.nodes.iter().position(|node| node.key.ends_with(suffix)).unwrap()
+            page.snapshot
+                .nodes
+                .iter()
+                .position(|node| node.key.ends_with(suffix))
+                .unwrap()
         }
-        macro_rules! nodes { () => { page.snapshot.nodes } }
+        macro_rules! nodes {
+            () => {
+                page.snapshot.nodes
+            };
+        }
 
         let contexts = &nodes!()[find(&page, "/children:ContextCardBlock:named:contexts:0")];
         assert_eq!((contexts.kind, contexts.flags), (CARD_BLOCK, CARD_CAROUSEL));
         let plan = find(&page, "card:4:plan");
         assert_eq!(nodes!()[plan].flags, CARD_TINT | CARD_ACTION);
-        assert_eq!(nodes!()[find(&page, "card:4:plan/title:Text:inline")].text, "Plan");
+        assert_eq!(
+            nodes!()[find(&page, "card:4:plan/title:Text:inline")].text,
+            "Plan"
+        );
         let body = &nodes!()[find(&page, "card:4:plan/body:Markdown:inline")];
-        assert_eq!((body.kind, body.flags, body.bold, body.text.as_str()), (LABEL, MARKDOWN_LABEL, true, "**Ready** now"));
+        assert_eq!(
+            (body.kind, body.flags, body.bold, body.text.as_str()),
+            (LABEL, MARKDOWN_LABEL, true, "**Ready** now")
+        );
         // A background image replaces the tint and comes before the tag title.
         let risk = find(&page, "card:4:risk");
         assert_eq!(nodes!()[risk].flags, CARD_ACTION);
         let image = &nodes!()[risk + 1];
-        assert_eq!((image.kind, image.text.as_str(), image.hint.as_str()), (MEDIA, "asset:sky", "Sky"));
-        assert!(nodes!()[risk + 2].key.ends_with("/title:Tag:inline") && nodes!()[risk + 2].text == "Risk");
-        assert_eq!(nodes!().iter().filter(|node| node.kind == CARD_ITEM && node.text == "Context card 3").count(), 1);
+        assert_eq!(
+            (image.kind, image.text.as_str(), image.hint.as_str()),
+            (MEDIA, "asset:sky", "Sky")
+        );
+        assert!(
+            nodes!()[risk + 2].key.ends_with("/title:Tag:inline")
+                && nodes!()[risk + 2].text == "Risk"
+        );
+        assert_eq!(
+            nodes!()
+                .iter()
+                .filter(|node| node.kind == CARD_ITEM && node.text == "Context card 3")
+                .count(),
+            1
+        );
 
         let lamp = find(&page, "card:4:lamp");
         assert_eq!(nodes!()[lamp].text, "Lamp");
         let footer = find(&page, "card:4:lamp/footer:Footer:inline");
         assert_eq!(nodes!()[footer].kind, ROW);
-        let buy = nodes!().iter().position(|node| node.parent == footer && node.kind == BUTTON).unwrap();
-        assert!(nodes!().iter().any(|node| node.parent == footer && node.kind == METRIC));
-        assert_eq!(nodes!()[find(&page, "/children:CompositeCardBlock:named:composites:0")].aux, 10);
-        assert_eq!(nodes!()[find(&page, "/children:CompositeCardBlock:named:composites:0")].flags, CARD_FIXED);
+        let buy = nodes!()
+            .iter()
+            .position(|node| node.parent == footer && node.kind == BUTTON)
+            .unwrap();
+        assert!(
+            nodes!()
+                .iter()
+                .any(|node| node.parent == footer && node.kind == METRIC)
+        );
+        assert_eq!(
+            nodes!()[find(&page, "/children:CompositeCardBlock:named:composites:0")].aux,
+            10
+        );
+        assert_eq!(
+            nodes!()[find(&page, "/children:CompositeCardBlock:named:composites:0")].flags,
+            CARD_FIXED
+        );
 
         page.click(plan).unwrap();
-        assert_eq!((page.events[0].message.as_str(), nodes!()[plan].text.as_str()), ("Pick context", "Plan"));
+        assert_eq!(
+            (
+                page.events[0].message.as_str(),
+                nodes!()[plan].text.as_str()
+            ),
+            ("Pick context", "Plan")
+        );
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Selected item: {"itemIndex":0,"itemId":"plan","itemTitle":"Plan","itemBody":"**Ready** now","itemBgColor":"gray"}"#);
+        assert_eq!(
+            context,
+            r#"Selected item: {"itemIndex":0,"itemId":"plan","itemTitle":"Plan","itemBody":"**Ready** now","itemBgColor":"gray"}"#
+        );
         page.click(risk).unwrap();
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Selected item: {"itemIndex":1,"itemId":"risk","itemTitle":"Risk","itemBody":"Low","itemBgColor":"gray","itemBgImageSrc":"asset:sky","itemBgImageAlt":"Sky"}"#);
+        assert_eq!(
+            context,
+            r#"Selected item: {"itemIndex":1,"itemId":"risk","itemTitle":"Risk","itemBody":"Low","itemBgColor":"gray","itemBgImageSrc":"asset:sky","itemBgImageAlt":"Sky"}"#
+        );
 
         page.click(lamp).unwrap();
         assert_eq!(page.events[0].message, "Pick product");
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Shop
-Selected item: {"itemIndex":0,"itemId":"lamp","itemHeaderTitle":"Lamp","itemHeaderSubtitle":"Brass","itemHeaderAlt":"Desk lamp","itemBodyCount":2,"itemFooterPrice":"$40","itemFooterButtonLabel":"Buy"}"#);
+        assert_eq!(
+            context,
+            r#"Shop
+Selected item: {"itemIndex":0,"itemId":"lamp","itemHeaderTitle":"Lamp","itemHeaderSubtitle":"Brass","itemHeaderAlt":"Desk lamp","itemBodyCount":2,"itemFooterPrice":"$40","itemFooterButtonLabel":"Buy"}"#
+        );
         page.click(find(&page, "card:5:chair")).unwrap();
         assert_eq!(nodes!()[find(&page, "card:5:chair")].text, "chair");
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Shop
-Selected item: {"itemIndex":1,"itemId":"chair","itemBodyCount":0,"itemFooterPrice":"$90"}"#);
+        assert_eq!(
+            context,
+            r#"Shop
+Selected item: {"itemIndex":1,"itemId":"chair","itemBodyCount":0,"itemFooterPrice":"$90"}"#
+        );
         // The footer button keeps its own action.
         page.click(buy).unwrap();
         assert_eq!(page.events[0].message, "Buy lamp");
 
         let lisbon = find(&page, "card:2:pt");
         assert_eq!(nodes!()[lisbon + 1].kind, MEDIA);
-        assert!(nodes!()[lisbon + 2].key.ends_with("/tag:Tag:inline") && nodes!()[lisbon + 3].key.ends_with("/body:BoldText:inline"));
+        assert!(
+            nodes!()[lisbon + 2].key.ends_with("/tag:Tag:inline")
+                && nodes!()[lisbon + 3].key.ends_with("/body:BoldText:inline")
+        );
         page.click(lisbon).unwrap();
-        assert_eq!((page.events[0].message.as_str(), nodes!()[lisbon].text.as_str()), ("Pick place", "Lisbon"));
+        assert_eq!(
+            (
+                page.events[0].message.as_str(),
+                nodes!()[lisbon].text.as_str()
+            ),
+            ("Pick place", "Lisbon")
+        );
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Selected item: {"itemIndex":0,"itemId":"pt","itemTag":"City","itemBody":"Lisbon","itemBodySubtext":"Portugal","itemBgImageSrc":"asset:lisbon","itemBgImageAlt":"Tram"}"#);
-        let coast = page.snapshot.nodes.iter().position(|node| node.kind == CARD_ITEM && node.text == "Coast").unwrap();
+        assert_eq!(
+            context,
+            r#"Selected item: {"itemIndex":0,"itemId":"pt","itemTag":"City","itemBody":"Lisbon","itemBodySubtext":"Portugal","itemBgImageSrc":"asset:lisbon","itemBgImageAlt":"Tram"}"#
+        );
+        let coast = page
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.kind == CARD_ITEM && node.text == "Coast")
+            .unwrap();
         page.click(coast).unwrap();
         let context: String = serde_json::from_str(&page.events[0].context_json).unwrap();
-        assert_eq!(context, r#"Selected item: {"itemIndex":1,"itemTag":"Coast","itemBody":""}"#);
+        assert_eq!(
+            context,
+            r#"Selected item: {"itemIndex":1,"itemTag":"Coast","itemBody":""}"#
+        );
 
         // Mismatched items are skipped, and snippet blocks stay grid-only.
         let mut mixed = Session::new().unwrap();
         mixed.ingest(r#"root = Stack([ContextCardBlock([VisualCardItem(BoldText("number", "X")), ContextCardItem("a", "A")]), SnippetCardBlock([SnippetCardItem("s", Text("text", "S"))], "carousel")])"#, 2).unwrap();
-        assert_eq!(mixed.snapshot.nodes.iter().filter(|node| node.kind == CARD_ITEM).count(), 2);
-        assert!(mixed.snapshot.nodes.iter().all(|node| node.flags & CARD_CAROUSEL == 0));
+        assert_eq!(
+            mixed
+                .snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.kind == CARD_ITEM)
+                .count(),
+            2
+        );
+        assert!(
+            mixed
+                .snapshot
+                .nodes
+                .iter()
+                .all(|node| node.flags & CARD_CAROUSEL == 0)
+        );
     }
 
     #[test]
@@ -1311,7 +1966,13 @@ second = ListItem("Second")
 metric = MetricIndicatorInline("$12", "Today", {direction: "up", value: 5.5})
 previous = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "down", value: -2})
 "#, 2).unwrap();
-        let index = |name| page.snapshot.nodes.iter().position(|node| node.statement == name).unwrap();
+        let index = |name| {
+            page.snapshot
+                .nodes
+                .iter()
+                .position(|node| node.statement == name)
+                .unwrap()
+        };
         let facts = &page.snapshot.nodes[index("facts")];
         assert_eq!(facts.kind, ENTITY_LIST);
         assert_eq!(facts.data.len(), 3);
@@ -1326,7 +1987,10 @@ previous = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "
         assert_eq!(first.flags, LIST_IMAGE | LIST_SMALL | LIST_ACTION);
         assert_eq!(first.data[0][0].text, "asset:wide");
         assert_eq!(page.snapshot.nodes[index("second")].aux, 2);
-        assert_eq!(page.snapshot.nodes[index("second")].flags, LIST_IMAGE | LIST_SMALL);
+        assert_eq!(
+            page.snapshot.nodes[index("second")].flags,
+            LIST_IMAGE | LIST_SMALL
+        );
         let metric = &page.snapshot.nodes[index("metric")];
         assert_eq!(metric.kind, METRIC);
         assert_eq!(metric.flags, METRIC_INLINE);
@@ -1334,20 +1998,41 @@ previous = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "
         let previous = &page.snapshot.nodes[index("previous")];
         assert_eq!(previous.data[0][0].text, "$12");
         assert_eq!(previous.data[0][1].number, Some(-2.0));
-        assert!(page.snapshot.diagnostics.contains(&("negative-metric-trend", "previous".to_owned())));
+        assert!(
+            page.snapshot
+                .diagnostics
+                .contains(&("negative-metric-trend", "previous".to_owned()))
+        );
         page.click(first_index).unwrap();
         assert_eq!(page.events[0].message, "Open first");
         assert!(page.events[0].form_name.is_empty());
-        assert_eq!(page.apply_edit(r#"list = ListBlock([second, first], "number")"#, 1024).unwrap(), super::super::EditOutcome::Applied);
-        let first = page.snapshot.nodes.iter().find(|node| node.statement == "first").unwrap();
+        assert_eq!(
+            page.apply_edit(r#"list = ListBlock([second, first], "number")"#, 1024)
+                .unwrap(),
+            super::super::EditOutcome::Applied
+        );
+        let first = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "first")
+            .unwrap();
         assert_eq!(first.key, first_key);
         assert_eq!(first.aux, 2);
         assert_eq!(first.flags, LIST_ACTION);
-        let source = format!("root = EntityList([{}], \"small\", {{left: \"Header\", right: \"Value\"}})", vec![r#"{left: "Key", right: "Value"}"#; MAX_LIST_ITEMS + 1].join(","));
+        let source = format!(
+            "root = EntityList([{}], \"small\", {{left: \"Header\", right: \"Value\"}})",
+            vec![r#"{left: "Key", right: "Value"}"#; MAX_LIST_ITEMS + 1].join(",")
+        );
         let mut bounded = Session::new().unwrap();
         bounded.ingest(&source, 2).unwrap();
         assert_eq!(bounded.snapshot.nodes[0].data.len(), MAX_LIST_ITEMS);
-        assert!(bounded.snapshot.diagnostics.contains(&("list-size-limit", "root".to_owned())));
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("list-size-limit", "root".to_owned()))
+        );
     }
 
     #[test]
@@ -1360,7 +2045,13 @@ thumb = ImageText("asset:approved", "Thumb", "Title", "Subtitle", true, "horizon
 gallery = ImageGallery([{src: "asset:approved", alt: "First", details: "Details"}, {src: "https://example.invalid/private"}])
 send = IconButton("Send", Icon("arrow-right"), @ToAssistant("Send report"), null, "large")
 "#, 2).unwrap();
-        let index = |name| page.snapshot.nodes.iter().position(|node| node.statement == name).unwrap();
+        let index = |name| {
+            page.snapshot
+                .nodes
+                .iter()
+                .position(|node| node.statement == name)
+                .unwrap()
+        };
         let image = &page.snapshot.nodes[index("image")];
         assert_eq!(image.kind, MEDIA);
         assert_eq!(image.text, "asset:approved");
@@ -1379,34 +2070,67 @@ send = IconButton("Send", Icon("arrow-right"), @ToAssistant("Send report"), null
         assert_eq!(gallery.data.len(), 2);
         let send_index = index("send");
         assert_eq!(page.snapshot.nodes[send_index].flags, ICON_BUTTON);
-        assert_eq!(page.snapshot.nodes[send_index].data[0][0].text, "arrow-right");
-        assert_eq!(page.snapshot.nodes[send_index].data[0][2].number, Some(32.0));
+        assert_eq!(
+            page.snapshot.nodes[send_index].data[0][0].text,
+            "arrow-right"
+        );
+        assert_eq!(
+            page.snapshot.nodes[send_index].data[0][2].number,
+            Some(32.0)
+        );
         page.click(send_index).unwrap();
         assert_eq!(page.events[0].message, "Send report");
 
-        let source = format!("root = ImageGallery([{}])", vec![r#"{src: "asset:one"}"#; MAX_GALLERY_IMAGES + 1].join(","));
+        let source = format!(
+            "root = ImageGallery([{}])",
+            vec![r#"{src: "asset:one"}"#; MAX_GALLERY_IMAGES + 1].join(",")
+        );
         let mut bounded = Session::new().unwrap();
         bounded.ingest(&source, 2).unwrap();
         assert_eq!(bounded.snapshot.nodes[0].data.len(), MAX_GALLERY_IMAGES);
-        assert!(bounded.snapshot.diagnostics.contains(&("gallery-size-limit", "root".to_owned())));
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("gallery-size-limit", "root".to_owned()))
+        );
         let source = format!("root = Image(\"Alt\", \"{}\")", "a".repeat(2049));
         bounded.ingest(&source, 2).unwrap();
         assert!(bounded.snapshot.nodes[0].text.is_empty());
-        assert!(bounded.snapshot.diagnostics.contains(&("media-source-limit", "root".to_owned())));
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("media-source-limit", "root".to_owned()))
+        );
     }
 
     #[test]
     fn markdown_projects_source_and_bounds_unicode() {
         let mut page = Session::new().unwrap();
-        page.ingest(r#"root = Stack([md, label])
+        page.ingest(
+            r#"root = Stack([md, label])
 md = MarkDownRenderer("**Café**", "sunk")
 label = TextContent("*Hello*", "large-heavy")
-"#, 2).unwrap();
-        let md = page.snapshot.nodes.iter().find(|node| node.statement == "md").unwrap();
+"#,
+            2,
+        )
+        .unwrap();
+        let md = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "md")
+            .unwrap();
         assert_eq!(md.kind, MARKDOWN);
         assert_eq!(md.text, "**Café**");
         assert_eq!(md.hint, "sunk");
-        let label = page.snapshot.nodes.iter().find(|node| node.statement == "label").unwrap();
+        let label = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "label")
+            .unwrap();
         assert_eq!(label.flags, MARKDOWN_LABEL);
         assert!(label.bold);
         assert_eq!(label.hint, "large-heavy");
@@ -1417,7 +2141,12 @@ label = TextContent("*Hello*", "large-heavy")
         let md = &bounded.snapshot.nodes[0];
         assert_eq!(md.text.chars().filter(|ch| *ch == '🙂').count(), 8192);
         assert!(md.text.ends_with("[Markdown display limit reached]"));
-        assert!(bounded.snapshot.diagnostics.contains(&("markdown-size-limit", "root".to_owned())));
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("markdown-size-limit", "root".to_owned()))
+        );
     }
 
     #[test]
@@ -1428,7 +2157,13 @@ scatter = ScatterChart([ScatterSeries("A", [Point(-3, 4, 5), Point(2, 0), Point(
 radar = RadarChart(["A", "B", "C"], [Series("One", [-1, null, 5]), Series("Two", [2, 3, 4])])
 stack = SingleStackedBarChart(["A", "B", "C"], [4, 0, null])
 "#, 2).unwrap();
-        let chart = |name| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
+        let chart = |name| {
+            page.snapshot
+                .nodes
+                .iter()
+                .find(|node| node.statement == name)
+                .unwrap()
+        };
         let scatter = chart("scatter");
         assert_eq!(scatter.flags, SCATTER_CHART);
         assert_eq!(scatter.data.len(), 5);
@@ -1452,28 +2187,57 @@ stack = SingleStackedBarChart(["A", "B", "C"], [4, 0, null])
         let mut bounded = Session::new().unwrap();
         bounded.ingest(&source, 2).unwrap();
         assert_eq!(bounded.snapshot.nodes[0].data.len(), MAX_CATEGORIES + 1);
-        assert!(bounded.snapshot.diagnostics.contains(&("chart-size-limit", "root".to_owned())));
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("chart-size-limit", "root".to_owned()))
+        );
     }
 
     #[test]
     fn modal_follows_its_binding_and_closing_writes_false() {
         let mut page = Session::new().unwrap();
-        page.ingest(r#"root = Stack([edit, dialog, fixed, closed])
+        page.ingest(
+            r#"root = Stack([edit, dialog, fixed, closed])
 $show = false
 edit = Button("Edit", Action([@Set($show, true)]))
 dialog = Modal("Edit name", $show, [Input("name", "Name"), note], "sm")
 note = TextContent("Inside")
 fixed = Modal("Notice", true, [TextContent("Fixed")], "lg")
 closed = Modal("Hidden", false, [TextContent("Never")])
-"#, 2).unwrap();
-        let find = |page: &Session, name: &str| page.snapshot.nodes.iter().position(|node| node.statement == name).unwrap();
+"#,
+            2,
+        )
+        .unwrap();
+        let find = |page: &Session, name: &str| {
+            page.snapshot
+                .nodes
+                .iter()
+                .position(|node| node.statement == name)
+                .unwrap()
+        };
         let dialog = find(&page, "dialog");
         let node = &page.snapshot.nodes[dialog];
-        assert_eq!((node.kind, node.flags, node.aux, node.text.as_str()), (MODAL, 0, 400, "Edit name"));
+        assert_eq!(
+            (node.kind, node.flags, node.aux, node.text.as_str()),
+            (MODAL, 0, 400, "Edit name")
+        );
         assert!(!page.snapshot.nodes.iter().any(|node| node.parent == dialog));
         let fixed = find(&page, "fixed");
-        assert_eq!((page.snapshot.nodes[fixed].flags, page.snapshot.nodes[fixed].aux), (MODAL_OPEN, 720));
-        assert!(page.snapshot.nodes.iter().any(|node| node.parent == fixed && node.text == "Fixed"));
+        assert_eq!(
+            (
+                page.snapshot.nodes[fixed].flags,
+                page.snapshot.nodes[fixed].aux
+            ),
+            (MODAL_OPEN, 720)
+        );
+        assert!(
+            page.snapshot
+                .nodes
+                .iter()
+                .any(|node| node.parent == fixed && node.text == "Fixed")
+        );
         let closed = find(&page, "closed");
         assert_eq!(page.snapshot.nodes[closed].aux, 560);
         assert!(!page.snapshot.nodes.iter().any(|node| node.text == "Never"));
@@ -1481,7 +2245,12 @@ closed = Modal("Hidden", false, [TextContent("Never")])
         page.click(find(&page, "edit")).unwrap();
         let dialog = find(&page, "dialog");
         assert_eq!(page.snapshot.nodes[dialog].flags, MODAL_OPEN);
-        let children: Vec<_> = page.snapshot.nodes.iter().filter(|node| node.parent == dialog).collect();
+        let children: Vec<_> = page
+            .snapshot
+            .nodes
+            .iter()
+            .filter(|node| node.parent == dialog)
+            .collect();
         assert_eq!(children.len(), 2);
         assert_eq!(children[0].kind, INPUT);
 
@@ -1497,24 +2266,40 @@ closed = Modal("Hidden", false, [TextContent("Never")])
         let fixed = find(&page, "fixed");
         assert_eq!(page.snapshot.nodes[fixed].flags, 0);
         assert!(!page.snapshot.nodes.iter().any(|node| node.text == "Fixed"));
-        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+        assert!(
+            !page
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "unsupported-component")
+        );
     }
 
     #[test]
     fn workbench_prompt_examples_render_without_diagnostics() {
         // The Workbench sends the pinned upstream system prompt; everything it teaches by example
         // must project natively.
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/workbench/fixtures/upstream-system-prompt.txt");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../apps/workbench/fixtures/upstream-system-prompt.txt"
+        );
         let prompt = std::fs::read_to_string(path).unwrap();
-        let examples = &prompt[prompt.find("## Examples").unwrap()..prompt.find("## Important Rules").unwrap()];
-        let programs: Vec<_> = examples.split("\nExample ").skip(1)
+        let examples = &prompt
+            [prompt.find("## Examples").unwrap()..prompt.find("## Important Rules").unwrap()];
+        let programs: Vec<_> = examples
+            .split("\nExample ")
+            .skip(1)
             .map(|example| example.split_once(":\n\n").unwrap().1.trim())
             .collect();
         assert_eq!(programs.len(), 6);
         for program in programs {
             let mut page = Session::new().unwrap();
             page.ingest(program, 1).unwrap();
-            assert!(page.snapshot.diagnostics.is_empty(), "{:?} in\n{program}", page.snapshot.diagnostics);
+            assert!(
+                page.snapshot.diagnostics.is_empty(),
+                "{:?} in\n{program}",
+                page.snapshot.diagnostics
+            );
             assert!(page.snapshot.nodes.len() >= 3, "{program}");
         }
     }
@@ -1522,21 +2307,45 @@ closed = Modal("Hidden", false, [TextContent("Never")])
     #[test]
     fn stack_and_card_project_upstream_flex_parameters() {
         let mut page = Session::new().unwrap();
-        page.ingest(r#"root = Stack([plain, card, sunk, row, wrapped])
+        page.ingest(
+            r#"root = Stack([plain, card, sunk, row, wrapped])
 plain = Stack([TextContent("A")])
 card = Card([TextContent("B")])
 sunk = Card([TextContent("C")], "sunk", "row", "xl", "center", "between")
 row = Stack([TextContent("D")], "row", "none", "end", "evenly")
 wrapped = Stack([TextContent("E")], "row", "2xl", "baseline", "between", true)
-"#, 1).unwrap();
-        let node = |name: &str| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
-        assert_eq!((node("plain").kind, node("plain").aux, node("plain").extent), (STACK, 12, FLEX_LAYOUT));
-        assert_eq!((node("card").aux, node("card").extent), (12, FLEX_LAYOUT | 1 << 7));
-        assert_eq!((node("sunk").kind, node("sunk").aux, node("sunk").extent),
-                   (ROW, 24, FLEX_LAYOUT | 2 << 1 | 3 << 4 | 2 << 7));
-        assert_eq!((node("row").kind, node("row").aux, node("row").extent), (ROW, 0, FLEX_LAYOUT | 3 << 1 | 5 << 4));
+"#,
+            1,
+        )
+        .unwrap();
+        let node = |name: &str| {
+            page.snapshot
+                .nodes
+                .iter()
+                .find(|node| node.statement == name)
+                .unwrap()
+        };
+        assert_eq!(
+            (node("plain").kind, node("plain").aux, node("plain").extent),
+            (STACK, 12, FLEX_LAYOUT)
+        );
+        assert_eq!(
+            (node("card").aux, node("card").extent),
+            (12, FLEX_LAYOUT | 1 << 7)
+        );
+        assert_eq!(
+            (node("sunk").kind, node("sunk").aux, node("sunk").extent),
+            (ROW, 24, FLEX_LAYOUT | 2 << 1 | 3 << 4 | 2 << 7)
+        );
+        assert_eq!(
+            (node("row").kind, node("row").aux, node("row").extent),
+            (ROW, 0, FLEX_LAYOUT | 3 << 1 | 5 << 4)
+        );
         let wrapped = node("wrapped");
-        assert_eq!((wrapped.aux, wrapped.extent), (36, FLEX_LAYOUT | 4 << 1 | 1 << 9));
+        assert_eq!(
+            (wrapped.aux, wrapped.extent),
+            (36, FLEX_LAYOUT | 4 << 1 | 1 << 9)
+        );
         assert!(wrapped.key.ends_with(":wrap"));
         assert!(!node("row").key.ends_with(":wrap"));
     }
@@ -1544,10 +2353,20 @@ wrapped = Stack([TextContent("E")], "row", "2xl", "baseline", "between", true)
     #[test]
     fn password_inputs_are_masked_validated_and_submitted_as_upstream() {
         let mut page = Session::new().unwrap();
-        page.ingest(r#"root = Form("login", Buttons([Button("Sign in")]), [FormControl("Password", secret)])
+        page.ingest(
+            r#"root = Form("login", Buttons([Button("Sign in")]), [FormControl("Password", secret)])
 secret = Input("secret", "Password", "password", {required: true, minLength: 8})
-"#, 1).unwrap();
-        let find = |page: &Session, kind: u32| page.snapshot.nodes.iter().position(|node| node.kind == kind).unwrap();
+"#,
+            1,
+        )
+        .unwrap();
+        let find = |page: &Session, kind: u32| {
+            page.snapshot
+                .nodes
+                .iter()
+                .position(|node| node.kind == kind)
+                .unwrap()
+        };
         let secret = find(&page, INPUT);
         let key = page.snapshot.nodes[secret].key.clone();
         assert_eq!(page.snapshot.nodes[secret].flags & PASSWORD, PASSWORD);
@@ -1555,13 +2374,21 @@ secret = Input("secret", "Password", "password", {required: true, minLength: 8})
         page.input(secret, "short").unwrap();
         page.click(find(&page, BUTTON)).unwrap();
         assert!(page.events.is_empty());
-        assert!(page.snapshot.diagnostics.iter().any(|(code, _)| *code == "invalid-form-field"));
+        assert!(
+            page.snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "invalid-form-field")
+        );
         page.input(find(&page, INPUT), "long enough").unwrap();
         page.click(find(&page, BUTTON)).unwrap();
         assert_eq!(page.events.len(), 1);
         assert!(page.events[0].form_json.contains("long enough"));
 
-        assert!(matches!(page.apply_edit(r#"secret = Input("secret", "Password", "text")"#, 1 << 20), Ok(EditOutcome::Applied)));
+        assert!(matches!(
+            page.apply_edit(r#"secret = Input("secret", "Password", "text")"#, 1 << 20),
+            Ok(EditOutcome::Applied)
+        ));
         let text = find(&page, INPUT);
         assert_eq!(page.snapshot.nodes[text].flags & PASSWORD, 0);
         assert_ne!(page.snapshot.nodes[text].key, key);
@@ -1574,30 +2401,87 @@ secret = Input("secret", "Password", "password", {required: true, minLength: 8})
         page.ingest(r#"root = Stack([sheet])
 sheet = EditableTable("people", [{type: "text", key: "name", header: "Name", width: 160}, {type: "number", key: "age", header: "Age"}, {type: "select", key: "role", header: "Role", options: [{value: "dev", label: "Developer"}, {value: "pm", label: "Manager"}]}, {type: "date-single", key: "start", header: "Start"}, {type: "url", key: "site", header: "Site"}], [{id: "a", values: ["Ada", 36, "dev", "2026-01-05", "https://example.com"]}, {id: "b", values: ["Lin", 41.5]}])
 "#, 2).unwrap();
-        let sheet = page.snapshot.nodes.iter().position(|node| node.statement == "sheet").unwrap();
+        let sheet = page
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.statement == "sheet")
+            .unwrap();
         let node = &page.snapshot.nodes[sheet];
-        assert_eq!((node.kind, node.text.as_str(), node.data.len()), (EDITABLE_TABLE, "people", 5));
+        assert_eq!(
+            (node.kind, node.text.as_str(), node.data.len()),
+            (EDITABLE_TABLE, "people", 5)
+        );
         let texts = |row: &[Cell]| row.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>();
-        assert_eq!(texts(&node.data[0]), ["Name", "Age", "Role", "Start", "Site"]);
-        assert_eq!((node.data[0][0].number, node.data[0][1].number), (Some(160.0), None));
-        assert_eq!(texts(&node.data[1]), ["text", "number", "select", "date-single", "url"]);
-        assert_eq!(node.data[2][2].text, "dev\u{1f}Developer\u{1e}pm\u{1f}Manager");
-        assert_eq!(texts(&node.data[3]), ["a", "Ada", "36", "dev", "2026-01-05", "https://example.com"]);
-        assert_eq!((node.data[3][2].number, node.data[3][1].number), (Some(36.0), None));
+        assert_eq!(
+            texts(&node.data[0]),
+            ["Name", "Age", "Role", "Start", "Site"]
+        );
+        assert_eq!(
+            (node.data[0][0].number, node.data[0][1].number),
+            (Some(160.0), None)
+        );
+        assert_eq!(
+            texts(&node.data[1]),
+            ["text", "number", "select", "date-single", "url"]
+        );
+        assert_eq!(
+            node.data[2][2].text,
+            "dev\u{1f}Developer\u{1e}pm\u{1f}Manager"
+        );
+        assert_eq!(
+            texts(&node.data[3]),
+            ["a", "Ada", "36", "dev", "2026-01-05", "https://example.com"]
+        );
+        assert_eq!(
+            (node.data[3][2].number, node.data[3][1].number),
+            (Some(36.0), None)
+        );
         assert_eq!(texts(&node.data[4]), ["b", "Lin", "41.5", "", "", ""]);
-        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+        assert!(
+            !page
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "unsupported-component")
+        );
 
         assert!(page.input(sheet, "{}").is_err());
-        page.input(sheet, r#"[{"id":"a","values":["Ada L",37,"pm","2026-02-01","https://example.org"]}]"#).unwrap();
+        page.input(
+            sheet,
+            r#"[{"id":"a","values":["Ada L",37,"pm","2026-02-01","https://example.org"]}]"#,
+        )
+        .unwrap();
         assert_eq!(page.events.len(), 1);
-        assert_eq!((page.events[0].action.as_str(), page.events[0].message.as_str(), page.events[0].form_name.as_str()),
-                   ("continue_conversation", "Save Changes", "people"));
+        assert_eq!(
+            (
+                page.events[0].action.as_str(),
+                page.events[0].message.as_str(),
+                page.events[0].form_name.as_str()
+            ),
+            ("continue_conversation", "Save Changes", "people")
+        );
         let form: serde_json::Value = serde_json::from_str(&page.events[0].form_json).unwrap();
         assert!(form.to_string().contains("Ada L"), "{form}");
-        let sheet = page.snapshot.nodes.iter().position(|node| node.statement == "sheet").unwrap();
+        let sheet = page
+            .snapshot
+            .nodes
+            .iter()
+            .position(|node| node.statement == "sheet")
+            .unwrap();
         let node = &page.snapshot.nodes[sheet];
         assert_eq!(node.data.len(), 4);
-        assert_eq!(texts(&node.data[3]), ["a", "Ada L", "37", "pm", "2026-02-01", "https://example.org"]);
+        assert_eq!(
+            texts(&node.data[3]),
+            [
+                "a",
+                "Ada L",
+                "37",
+                "pm",
+                "2026-02-01",
+                "https://example.org"
+            ]
+        );
     }
 
     #[test]
@@ -1610,40 +2494,105 @@ chart = PieChart(["A"], [1])
         let mut page = Session::new().unwrap();
         page.ingest(source, 2).unwrap();
         let nodes = &page.snapshot.nodes;
-        let gallery = nodes.iter().position(|node| node.statement == "gallery").unwrap();
-        assert_eq!((nodes[gallery].kind, nodes[gallery].flags, nodes[gallery].aux),
-                   (CARD_BLOCK, CARD_CAROUSEL | CAROUSEL_PAGED, 8));
-        let slides: Vec<usize> = (0..nodes.len()).filter(|&index| nodes[index].parent == gallery).collect();
+        let gallery = nodes
+            .iter()
+            .position(|node| node.statement == "gallery")
+            .unwrap();
+        assert_eq!(
+            (
+                nodes[gallery].kind,
+                nodes[gallery].flags,
+                nodes[gallery].aux
+            ),
+            (CARD_BLOCK, CARD_CAROUSEL | CAROUSEL_PAGED, 8)
+        );
+        let slides: Vec<usize> = (0..nodes.len())
+            .filter(|&index| nodes[index].parent == gallery)
+            .collect();
         assert_eq!(slides.len(), 3);
         for (position, &slide) in slides.iter().enumerate() {
-            assert_eq!((nodes[slide].kind, nodes[slide].flags), (CARD_ITEM, CAROUSEL_SLIDE));
+            assert_eq!(
+                (nodes[slide].kind, nodes[slide].flags),
+                (CARD_ITEM, CAROUSEL_SLIDE)
+            );
             assert_eq!(nodes[slide].component, "CarouselItem");
-            assert!(nodes[slide].key.ends_with(&format!("/children:CarouselItem:inline:{position}")));
+            assert!(
+                nodes[slide]
+                    .key
+                    .ends_with(&format!("/children:CarouselItem:inline:{position}"))
+            );
         }
-        let contents = |slide: usize| nodes.iter().filter(|node| node.parent == slide)
-            .map(|node| node.key.rsplit('/').next().unwrap().to_owned()).collect::<Vec<_>>();
-        assert_eq!(contents(slides[0]), ["children:TextContent:inline:0", "children:TextContent:named:note:0",
-                                         "children:TextContent:named:note:1"]);
+        let contents = |slide: usize| {
+            nodes
+                .iter()
+                .filter(|node| node.parent == slide)
+                .map(|node| node.key.rsplit('/').next().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            contents(slides[0]),
+            [
+                "children:TextContent:inline:0",
+                "children:TextContent:named:note:0",
+                "children:TextContent:named:note:1"
+            ]
+        );
         assert_eq!(contents(slides[1]), ["children:PieChart:named:chart:0"]);
         assert!(contents(slides[2]).is_empty());
-        let sunk = nodes.iter().find(|node| node.component == "CarouselItem" && node.parent != gallery).unwrap();
+        let sunk = nodes
+            .iter()
+            .find(|node| node.component == "CarouselItem" && node.parent != gallery)
+            .unwrap();
         assert_eq!(sunk.flags, CAROUSEL_SLIDE | CARD_TINT);
         assert!(nodes.iter().any(|node| node.text == "Solo"));
-        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
+        assert!(
+            !page
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "unsupported-component")
+        );
 
         // A slide appended later leaves earlier slide keys unchanged.
         let mut longer = Session::new().unwrap();
-        longer.ingest(&source.replace("[chart], []]", "[chart], [], [TextContent(\"Late\")]]"), 2).unwrap();
-        let keys = |session: &Session| session.snapshot.nodes.iter().filter(|node| node.component == "CarouselItem")
-            .map(|node| node.key.clone()).collect::<Vec<_>>();
+        longer
+            .ingest(
+                &source.replace("[chart], []]", "[chart], [], [TextContent(\"Late\")]]"),
+                2,
+            )
+            .unwrap();
+        let keys = |session: &Session| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.component == "CarouselItem")
+                .map(|node| node.key.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(keys(&longer)[..3], keys(&page)[..3]);
         assert_eq!(keys(&longer).len(), keys(&page).len() + 1);
 
         let slides = vec![r#"[TextContent("x")]"#; MAX_CARD_ITEMS + 1].join(",");
         let mut bounded = Session::new().unwrap();
-        bounded.ingest(&format!("root = Carousel([{slides}])"), 2).unwrap();
-        assert_eq!(bounded.snapshot.nodes.iter().filter(|node| node.component == "CarouselItem").count(), MAX_CARD_ITEMS);
-        assert!(bounded.snapshot.diagnostics.contains(&("card-size-limit", "root".to_owned())));
+        bounded
+            .ingest(&format!("root = Carousel([{slides}])"), 2)
+            .unwrap();
+        assert_eq!(
+            bounded
+                .snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.component == "CarouselItem")
+                .count(),
+            MAX_CARD_ITEMS
+        );
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("card-size-limit", "root".to_owned()))
+        );
     }
 
     #[test]
@@ -1653,12 +2602,49 @@ chart = PieChart(["A"], [1])
 pie = PieChart([Slice("A", 2), Slice("B", 3)], [], "donut")
 "#, 2).unwrap();
         // Upstream renders a placed Slice as nothing, and its validator drops Slice chart labels.
-        assert!(page.snapshot.nodes.iter().all(|node| node.component != "Slice"));
-        assert_eq!(page.snapshot.nodes.iter().filter(|node| node.parent == 0).count(), 2);
-        assert_eq!(page.snapshot.diagnostics.iter().filter(|(code, _)| *code == "slice-outside-chart").count(), 2);
-        assert!(!page.snapshot.diagnostics.iter().any(|(code, _)| *code == "unsupported-component"));
-        assert_eq!(page.snapshot.diagnostics.iter().filter(|diagnostic| *diagnostic == &("type-mismatch", "pie".to_owned())).count(), 2);
-        let pie = page.snapshot.nodes.iter().find(|node| node.statement == "pie").unwrap();
+        assert!(
+            page.snapshot
+                .nodes
+                .iter()
+                .all(|node| node.component != "Slice")
+        );
+        assert_eq!(
+            page.snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.parent == 0)
+                .count(),
+            2
+        );
+        assert_eq!(
+            page.snapshot
+                .diagnostics
+                .iter()
+                .filter(|(code, _)| *code == "slice-outside-chart")
+                .count(),
+            2
+        );
+        assert!(
+            !page
+                .snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "unsupported-component")
+        );
+        assert_eq!(
+            page.snapshot
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| *diagnostic == &("type-mismatch", "pie".to_owned()))
+                .count(),
+            2
+        );
+        let pie = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "pie")
+            .unwrap();
         assert_eq!((pie.kind, pie.data[0].len()), (CHART, 0));
         assert!(page.snapshot.nodes.iter().any(|node| node.text == "Kept"));
     }
@@ -1666,22 +2652,39 @@ pie = PieChart([Slice("A", 2), Slice("B", 3)], [], "donut")
     #[test]
     fn polar_charts_preserve_values_and_bound_projection() {
         let mut page = Session::new().unwrap();
-        page.ingest(r#"root = Stack([pie, donut, radial])
+        page.ingest(
+            r#"root = Stack([pie, donut, radial])
 pie = PieChart(["A", "B", "C", "D"], [2, -3, null, 0])
 donut = PieChart(["A", "B"], [5], "donut", "semiCircular")
 radial = RadialChart(["A", "B"], [2, 8])
-"#, 2).unwrap();
-        let chart = |name| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
+"#,
+            2,
+        )
+        .unwrap();
+        let chart = |name| {
+            page.snapshot
+                .nodes
+                .iter()
+                .find(|node| node.statement == name)
+                .unwrap()
+        };
         let pie = chart("pie");
         assert_eq!(pie.kind, CHART);
         assert_eq!(pie.flags, POLAR_CHART);
         assert_eq!(pie.data[1][2].number, Some(-3.0));
         assert_eq!(pie.data[1][3].number, None);
         assert_eq!(pie.data[1][4].number, Some(0.0));
-        assert_eq!(chart("donut").flags, POLAR_CHART | DONUT_CHART | SEMICIRCULAR_CHART);
+        assert_eq!(
+            chart("donut").flags,
+            POLAR_CHART | DONUT_CHART | SEMICIRCULAR_CHART
+        );
         assert_eq!(chart("donut").data[1][2].number, None);
         assert_eq!(chart("radial").flags, POLAR_CHART | RADIAL_CHART);
-        assert!(page.snapshot.diagnostics.contains(&("negative-polar-chart-value", "pie".to_owned())));
+        assert!(
+            page.snapshot
+                .diagnostics
+                .contains(&("negative-polar-chart-value", "pie".to_owned()))
+        );
 
         let labels = vec!["\"A\""; MAX_CATEGORIES + 1].join(",");
         let values = vec!["1"; MAX_CATEGORIES + 1].join(",");
@@ -1690,7 +2693,12 @@ radial = RadialChart(["A", "B"], [2, 8])
         bounded.ingest(&source, 2).unwrap();
         assert_eq!(bounded.snapshot.nodes[0].data[0].len(), MAX_CATEGORIES);
         assert_eq!(bounded.snapshot.nodes[0].data[1].len(), MAX_CATEGORIES + 1);
-        assert!(bounded.snapshot.diagnostics.contains(&("chart-size-limit", "root".to_owned())));
+        assert!(
+            bounded
+                .snapshot
+                .diagnostics
+                .contains(&("chart-size-limit", "root".to_owned()))
+        );
     }
 
     #[test]
@@ -1701,8 +2709,20 @@ horizontal = HorizontalBarChart(["A", "B"], [Series("One", [2, -3]), Series("Two
 grouped = BarChart(["A"], [Series("One", [2]), Series("Two", [4]), Series("Three", [8]), Series("Four", [-3])], "grouped", null, null, null, {One: "G", Three: "G"})
 stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", null, null, null, {One: "G", Two: "H"})
 "#, 2).unwrap();
-        let chart = |name| page.snapshot.nodes.iter().find(|node| node.statement == name).unwrap();
-        let slots = |node: &Node| node.data.iter().skip(1).map(|row| row[0].number.unwrap() as usize).collect::<Vec<_>>();
+        let chart = |name| {
+            page.snapshot
+                .nodes
+                .iter()
+                .find(|node| node.statement == name)
+                .unwrap()
+        };
+        let slots = |node: &Node| {
+            node.data
+                .iter()
+                .skip(1)
+                .map(|row| row[0].number.unwrap() as usize)
+                .collect::<Vec<_>>()
+        };
         let horizontal = chart("horizontal");
         assert_eq!(horizontal.kind, CHART);
         assert_eq!(horizontal.flags, HORIZONTAL_CHART);
@@ -1722,18 +2742,37 @@ stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", 
             "line = LineChart([\"A\", \"B\"], [Series(\"Data\", [1, 2])], \"step\")\n",
             "unsupported = AreaChart([\"A\"], [Series(\"Data\", [1])], \"natural\")\n",
         ), 2).unwrap();
-        let area = page.snapshot.nodes.iter().find(|node| node.statement == "area").unwrap();
+        let area = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "area")
+            .unwrap();
         assert_eq!(area.kind, CHART);
         assert_eq!(area.flags, LINE_CHART | AREA_CHART | STEP_CHART);
         assert_eq!(area.aux, 200);
         assert_eq!(area.data[1][1].number, Some(5.0));
         assert_eq!(area.data[1][2].number, None);
         assert_eq!(area.data[1][3].number, Some(-3.0));
-        let line = page.snapshot.nodes.iter().find(|node| node.statement == "line").unwrap();
+        let line = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "line")
+            .unwrap();
         assert_eq!(line.flags, LINE_CHART | STEP_CHART);
-        let unsupported = page.snapshot.nodes.iter().find(|node| node.statement == "unsupported").unwrap();
+        let unsupported = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.statement == "unsupported")
+            .unwrap();
         assert!(unsupported.data.is_empty());
-        assert!(page.snapshot.diagnostics.contains(&("unsupported-chart-variant", "unsupported".to_owned())));
+        assert!(
+            page.snapshot
+                .diagnostics
+                .contains(&("unsupported-chart-variant", "unsupported".to_owned()))
+        );
     }
 
     #[test]
@@ -1751,7 +2790,11 @@ stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", 
         assert_eq!(page.snapshot.nodes[1].key, key);
         assert_eq!(page.snapshot.nodes[1].aux, 0);
         page.click(2).unwrap();
-        assert!(page.events[0].form_json.contains(r#""topic":{"componentType":"select","value":"2"}"#));
+        assert!(
+            page.events[0]
+                .form_json
+                .contains(r#""topic":{"componentType":"select","value":"2"}"#)
+        );
     }
 
     #[test]
@@ -1765,11 +2808,33 @@ stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", 
         source.push_str(&vec!["Col(\"Name\", [\"Value\"])"; MAX_COLUMNS + 1].join(","));
         source.push_str("])\n");
         page.ingest(&source, 2).unwrap();
-        assert_eq!(page.snapshot.nodes.iter().filter(|node| node.kind == PAGE).count(), 1);
-        let table = page.snapshot.nodes.iter().find(|node| node.kind == TABLE).unwrap();
+        assert_eq!(
+            page.snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.kind == PAGE)
+                .count(),
+            1
+        );
+        let table = page
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.kind == TABLE)
+            .unwrap();
         assert_eq!(table.data[0].len(), MAX_COLUMNS);
-        assert!(page.snapshot.diagnostics.iter().any(|(code, _)| *code == "duplicate-tab-value"));
-        assert!(page.snapshot.diagnostics.iter().any(|(code, _)| *code == "table-size-limit"));
+        assert!(
+            page.snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "duplicate-tab-value")
+        );
+        assert!(
+            page.snapshot
+                .diagnostics
+                .iter()
+                .any(|(code, _)| *code == "table-size-limit")
+        );
     }
 
     #[test]
@@ -1780,12 +2845,16 @@ stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", 
         assert!(!is_iso_date("2024-00-01"));
         assert!(!is_iso_date("2024-01-01T00:00:00"));
         let mut page = Session::new().unwrap();
-        page.ingest(concat!(
-            "root = Stack([bad, range, send])\n",
-            "bad = Slider(\"bad\", \"discrete\", 0, 1, 0.00001)\n",
-            "range = DatePicker(\"range\", \"range\")\n",
-            "send = Button(\"Send\")\n",
-        ), 2).unwrap();
+        page.ingest(
+            concat!(
+                "root = Stack([bad, range, send])\n",
+                "bad = Slider(\"bad\", \"discrete\", 0, 1, 0.00001)\n",
+                "range = DatePicker(\"range\", \"range\")\n",
+                "send = Button(\"Send\")\n",
+            ),
+            2,
+        )
+        .unwrap();
         assert_eq!(page.snapshot.nodes[1].kind, LABEL);
         assert_eq!(page.snapshot.nodes[2].kind, LABEL);
         page.click(3).unwrap();
