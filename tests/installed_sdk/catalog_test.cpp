@@ -299,9 +299,12 @@ cards = OptionCards("plan", "single", [OptionCard("a", "Standard"), OptionCard("
 )";
         if (!require(session && panel_->replace_document(session, source) == UpdateResult::applied,
                      "basic native showcase did not parse")) return false;
+        // Headers, callouts, tags and steps are drawn controls whose window label holds
+        // their text; plain labels are native static text.
         const auto label = [this](const wxString& name) {
-            const auto* widget = named<wxStaticText>(*panel_, name);
-            return widget ? widget->GetLabelText() : wxString{};
+            const auto* widget = named<wxWindow>(*panel_, name);
+            if (const auto* text = wxDynamicCast(widget, wxStaticText)) return text->GetLabelText();
+            return widget ? widget->GetLabel() : wxString{};
         };
         const auto* check = named<wxCheckBox>(*panel_, "notify");
         const auto* cards = named<wxRadioBox>(*panel_, "cards");
@@ -315,7 +318,7 @@ cards = OptionCards("plan", "single", [OptionCard("a", "Standard"), OptionCard("
                      && cards && cards->GetStringSelection() == "Standard" && !cards->IsItemEnabled(2),
                      "a basic layout component, switch, or option card did not project")) return false;
         return require(panel_->apply_edit(session, "$visible = false") == UpdateResult::applied
-                       && !named<wxStaticText>(*panel_, "callout"), "callout did not respond to its visibility binding");
+                       && !named<wxWindow>(*panel_, "callout"), "callout did not respond to its visibility binding");
     }
 
     bool verify_area_chart() {

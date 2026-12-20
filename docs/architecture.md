@@ -101,11 +101,20 @@ Component families live in subdirectories:
 
 | Directory | Contents |
 | --- | --- |
-| `controls/` | Cards, lists, media, Markdown, modal dialogs, data tables and editable tables |
+| `controls/` | Cards, lists, media, Markdown, modal dialogs, data tables and editable tables, and the drawn headers, callouts, tags and steps |
 | `charts/` | The chart control and the pure layout functions for bar, point (line, area, scatter) and polar (pie, radial, radar) charts |
 | `layout/` | The upstream flex layout used by `Stack` and `Card` |
 | `markdown/` | The bounded Markdown parser used by `MarkDownRenderer` and `TextContent` |
 | `platform/` | Platform integration, currently GTK accessible names |
+| `theme/` | The palette, surfaces, status tones, icons, button and field styling, and the arrival highlight |
+
+### Appearance
+
+Every colour derives from the desktop theme's window, text and selection colours, so the renderer follows light, dark and high-contrast themes and recolours when the theme changes. Pages sit on a slightly darker tone than the window colour; cards are raised surfaces with layered hairline shadows and a 12-pixel radius; sunk cards are recessed panels. Callouts and tags take a status tone (info, success, warning, danger or neutral) blended from the surface. Accent text and strokes are moved toward the text colour until they reach 4.5:1 contrast.
+
+Buttons and inputs stay native controls. On GTK the renderer adds style classes to them (`suggested-action` for primary buttons, `destructive-action` for destructive primary buttons, `flat` for tertiary buttons, and `openui-*` size classes) and installs one screen-wide stylesheet whose rules match only those `openui-*` classes, so the host application's own widgets are unaffected.
+
+While a stream is open, a card or callout that arrives in a chunk shows an accent highlight that fades over 1.3 seconds. Nested blocks that arrive with their parent do not highlight separately. The highlight is skipped when the desktop turns animations off (`gtk-enable-animations`).
 
 Chart and Markdown layout code is written as pure functions over plain data, which is why it can be unit-tested without a display (`tests/unit/`).
 

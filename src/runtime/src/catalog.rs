@@ -176,6 +176,36 @@ fn number(element: &Element, key: &str) -> Option<f64> {
     }
 }
 
+/// The status tone a Callout, TextCallout or Tag variant asks for. TextCallout says "danger"
+/// where Callout says "error"; both render the same tone.
+pub(super) fn callout_tone(variant: &str) -> &'static str {
+    match variant {
+        "info" => "info",
+        "warning" => "warning",
+        "success" => "success",
+        "error" | "danger" => "danger",
+        _ => "neutral",
+    }
+}
+
+/// Packs a Button's variant (bits 0-1), destructive type (bit 2) and size (bits 3-4).
+/// Upstream buttons default to the primary variant and the medium size.
+pub(super) fn button_style(element: &Element) -> i32 {
+    let variant = match prop(element, "variant") {
+        "secondary" => 1,
+        "tertiary" => 2,
+        _ => 0,
+    };
+    let destructive = i32::from(prop(element, "type") == "destructive");
+    let size = match prop(element, "size") {
+        "small" => 1,
+        "extra-small" => 2,
+        "large" => 3,
+        _ => 0,
+    };
+    variant | destructive << 2 | size << 3
+}
+
 pub(super) fn icon_size(size: &str) -> i32 {
     match size {
         "xs" | "extra-small" => 16,

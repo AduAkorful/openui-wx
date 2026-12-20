@@ -11,6 +11,7 @@
 #include "controls/markdown_control.hpp"
 #include "controls/media_controls.hpp"
 #include "controls/list_controls.hpp"
+#include "controls/calm_controls.hpp"
 #include "controls/card_controls.hpp"
 #include "controls/modal_control.hpp"
 #include "layout/flex_layout.hpp"
@@ -83,6 +84,7 @@ struct Widget {
     std::optional<std::vector<NativeValue>> native_values;
     bool native_failed = false;
     const char* media_error = nullptr;
+    int button_style = -1;
     std::size_t index = 0;
     std::uint64_t instance = 0;
     std::string component;
@@ -156,6 +158,13 @@ public:
         panel_.SetSizer(outer);
         viewport_->SetSizer(layout_);
         viewport_->SetScrollRate(panel_.FromDIP(16), panel_.FromDIP(16));
+        // Calm surfaces sit on a page tone a step away from the window colour.
+        viewport_->SetBackgroundColour(detail::calm_palette().page);
+        viewport_->Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+            viewport_->SetBackgroundColour(detail::calm_palette().page);
+            viewport_->Refresh();
+            event.Skip();
+        });
     }
 
     bool register_image(std::string_view source, const wxBitmap& bitmap);

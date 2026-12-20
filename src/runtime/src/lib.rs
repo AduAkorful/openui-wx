@@ -597,6 +597,7 @@ impl Snapshot {
                     return Ok(());
                 }
                 node.text = text_pair(prop(element, "title"), prop(element, "description"));
+                node.hint = callout_tone(prop(element, "variant")).to_owned();
             }
             "StepsItem" => {
                 node.text = text_pair(prop(element, "title"), prop(element, "details"));
@@ -607,11 +608,12 @@ impl Snapshot {
                 node.hint = prop(element, "language").to_owned();
             }
             "TagBlock" => {
-                node.text = items(element, "tags")
+                let tags: Vec<_> = items(element, "tags")
                     .iter()
                     .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(" · ");
+                    .collect();
+                node.text = tags.join(" · ");
+                node.data = tags.iter().map(|tag| vec![Cell::label(*tag)]).collect();
             }
             "Image" | "ImageBlock" | "ImageText" | "ImageTextLarge" | "Icon" | "IconText" => {
                 self.media(element, &mut node);
@@ -680,7 +682,11 @@ impl Snapshot {
                 node.bold = matches!(prop(element, "size"), "small-heavy" | "large-heavy");
                 node.flags |= MARKDOWN_LABEL;
             }
-            "Label" | "Tag" => node.text = prop(element, "text").to_owned(),
+            "Label" => node.text = prop(element, "text").to_owned(),
+            "Tag" => {
+                node.text = prop(element, "text").to_owned();
+                node.hint = callout_tone(prop(element, "variant")).to_owned();
+            }
             "Text" | "BoldText" => {
                 let primary = if element.props.contains_key("value") {
                     "value"
@@ -760,6 +766,7 @@ impl Snapshot {
                     },
                 )
                 .to_owned();
+                node.aux = button_style(element);
                 if element.name == "IconButton" {
                     node.flags |= ICON_BUTTON;
                     let (name, category) = self.icon_props(element, &node.statement);
@@ -892,6 +899,20 @@ impl Snapshot {
         }
         if carousel {
             self.carousel_slides(element, index, form_name, runtime)?;
+        }
+        if element.name == "Steps" {
+            // Each step carries its 1-based position and the step count, so the renderer can
+            // number markers and stop the connector at the last step.
+            let steps: Vec<_> = (index + 1..self.nodes.len())
+                .filter(|&child| {
+                    self.nodes[child].parent == index && self.nodes[child].component == "StepsItem"
+                })
+                .collect();
+            let count = i32::try_from(steps.len()).unwrap_or(i32::MAX);
+            for (position, child) in steps.into_iter().enumerate() {
+                self.nodes[child].aux = i32::try_from(position + 1).unwrap_or(i32::MAX);
+                self.nodes[child].extent = count;
+            }
         }
         Ok(())
     }

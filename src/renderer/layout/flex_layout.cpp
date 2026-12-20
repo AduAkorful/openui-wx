@@ -3,6 +3,7 @@
 #include <wx/dcclient.h>
 #include <wx/settings.h>
 
+#include <memory>
 #include <vector>
 
 namespace openui::wx::detail {
@@ -71,35 +72,62 @@ void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
     }
 }
 
-FlexPanel::FlexPanel(wxWindow* parent) : wxPanel(parent) {
+FlexPanel::FlexPanel(wxWindow* parent) : wxPanel(parent), arrival_(*this) {
+    SetBackgroundStyle(wxBG_STYLE_PAINT);
+    apply_background();
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
-        if (variant_ == 2) Refresh();
+        if (variant_ != 0) Refresh(false);
         event.Skip();
     });
-    Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
-        wxPaintDC dc(this);
-        if (variant_ != 2) return;
-        // Upstream sunk cards: a recessed fill with the default border and a 3xl radius.
-        const auto base = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
-        const auto text = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
-        const auto mix = [&](int percent) {
-            const auto blend = [percent](unsigned char from, unsigned char to) {
-                return static_cast<unsigned char>((from * (100 - percent) + to * percent) / 100);
-            };
-            return wxColour(blend(base.Red(), text.Red()), blend(base.Green(), text.Green()),
-                            blend(base.Blue(), text.Blue()));
-        };
-        dc.SetBrush(wxBrush(mix(6)));
-        dc.SetPen(wxPen(mix(18), FromDIP(1)));
-        dc.DrawRoundedRectangle(wxRect(GetClientSize()), FromDIP(12));
+    Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        apply_background();
+        Refresh();
+        event.Skip();
     });
+}
+
+void FlexPanel::apply_background() {
+    // Children read their surroundings from this colour, so it names the surface they sit on.
+    const auto palette = calm_palette();
+    const auto inherited = GetParent() ? GetParent()->GetBackgroundColour() : palette.surface;
+    SetBackgroundColour(variant_ == 1 ? palette.surface : variant_ == 2 ? palette.sunk : inherited);
+}
+
+void FlexPanel::paint() {
+    wxPaintDC dc(this);
+    const auto size = GetClientSize();
+    const auto outside = variant_ == 0 ? GetBackgroundColour()
+        : GetParent() ? GetParent()->GetBackgroundColour() : calm_palette().surface;
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    dc.SetBrush(wxBrush(outside));
+    dc.DrawRectangle(wxRect(size));
+    if (variant_ != 1 && variant_ != 2) return;
+    std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+    if (!gc) return;
+    const auto palette = calm_palette();
+    const double radius = FromDIP(12);
+    if (variant_ == 2) {
+        paint_rounded(*gc, wxRect2DDouble(0, 0, size.x, size.y), radius, palette.sunk);
+        return;
+    }
+    const double margin = raised_margin(*this);
+    const wxRect2DDouble surface(margin, margin, size.x - 2 * margin, size.y - 2 * margin);
+    const double scale = GetDPIScaleFactor();
+    paint_raised(*gc, surface, radius, palette.surface, palette, scale);
+    paint_glow(*gc, surface, radius, palette, arrival_.level(), scale);
 }
 
 bool FlexPanel::set_variant(int variant) {
     if (variant_ == variant) return false;
     variant_ = variant;
+    apply_background();
     Refresh();
     return true;
+}
+
+void FlexPanel::arrive() {
+    if (variant_ == 1 || variant_ == 2) arrival_.start();
 }
 
 } // namespace openui::wx::detail

@@ -69,10 +69,24 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = container;
         break;
     }
-    case NodeKind::label:
+    case NodeKind::label: {
+        const auto component = detail::copy(node.component);
         if (node.flags & detail::markdown_label) widget.window = new detail::MarkdownLabel(parent);
-        else widget.window = new wxStaticText(parent, wxID_ANY, {});
+        else if (component == "Callout" || component == "TextCallout") {
+            widget.window = new detail::TextBlock(parent, detail::BlockKind::callout);
+        } else if (component == "StepsItem") {
+            widget.window = new detail::TextBlock(parent, detail::BlockKind::step);
+        } else if (component == "CardHeader") {
+            widget.window = new detail::TextBlock(parent, detail::BlockKind::header);
+        } else if (component == "InlineHeader") {
+            widget.window = new detail::TextBlock(parent, detail::BlockKind::inline_header);
+        } else if (component == "Tag" || component == "TagBlock") {
+            widget.window = new detail::TagStrip(parent);
+        } else {
+            widget.window = new wxStaticText(parent, wxID_ANY, {});
+        }
         break;
+    }
     case NodeKind::native: {
         const auto component = detail::copy(node.component);
         const auto definition = std::find_if(registry_.begin(), registry_.end(),
@@ -108,6 +122,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         // controls are also bounded by the event adapter.
         if (!(style & wxTE_MULTILINE)) input->SetMaxLength(max_input_length);
         if (replay_) input->SetEditable(false);
+        detail::style_input(*input);
         input->Bind(wxEVT_TEXT, [this, key, input, lifetime](wxCommandEvent&) {
             if (lifetime.expired() || !is_current(key, input)) return;
             const auto original = input->GetValue();

@@ -36,6 +36,9 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
         }
     }
 
+    std::unordered_set<std::size_t> created_now;
+    // Content that lands while a stream is open marks its arrival; a whole document does not.
+    const bool arriving = stream_ && stream_->status() == StreamStatus::open;
     std::unordered_map<wxSizer*, std::size_t> positions;
     std::unordered_map<wxNotebook*, std::size_t> book_positions;
     for (std::size_t index = 0; index < views.size(); ++index) {
@@ -64,6 +67,13 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
         auto& widget = it->second;
         widget.index = index;
         bool changed = update(widget, node, std::move(data));
+        if (created) {
+            created_now.insert(index);
+            // Only the outermost new block glows, so the mark shows where the stream landed.
+            if (arriving && (node.parent == no_parent || !created_now.contains(node.parent))) {
+                if (auto* arrives = dynamic_cast<detail::Arrives*>(widget.window)) arrives->arrive();
+            }
+        }
 #if defined(__linux__) && defined(__WXGTK3__)
         if (node.kind == NodeKind::input) {
             auto name = display_text(node.hint);
@@ -102,8 +112,10 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
             const bool snippet_label = node.parent != no_parent && views[node.parent].kind == NodeKind::card_item
                 && (views[node.parent].flags & detail::card_snippet) && position == 0;
             int proportion = node.kind == NodeKind::notebook || snippet_label ? 1 : 0;
-            int flags = wxEXPAND | (in_card_block ? 0 : wxALL);
-            int border = in_card_block ? 0 : panel_.FromDIP(4);
+            // Steps run together so each connector meets the next marker.
+            const bool in_steps = node.parent != no_parent && detail::copy(views[node.parent].component) == "Steps";
+            int flags = wxEXPAND | (in_card_block || in_steps ? 0 : wxALL);
+            int border = in_card_block || in_steps ? 0 : panel_.FromDIP(node.parent == no_parent ? 12 : 4);
             if (node.parent != no_parent && (views[node.parent].kind == NodeKind::column
                                              || views[node.parent].kind == NodeKind::row)) {
                 const auto spec = detail::FlexSpec::from(views[node.parent].extent);

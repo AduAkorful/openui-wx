@@ -27,6 +27,7 @@ add_library(openuiwx_renderer SHARED
     renderer/panel_refresh.cpp
     renderer/panel_events.cpp
     renderer/charts/chart_control.cpp
+    renderer/controls/calm_controls.cpp
     renderer/controls/card_controls.cpp
     renderer/controls/data_table.cpp
     renderer/controls/editable_table_control.cpp
@@ -35,6 +36,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/media_controls.cpp
     renderer/controls/modal_control.cpp
     renderer/layout/flex_layout.cpp
+    renderer/theme/calm_theme.cpp
     renderer/markdown/markdown.cpp)
 add_library(OpenUIWX::Renderer ALIAS openuiwx_renderer)
 add_dependencies(openuiwx_renderer openuiwx_runtime_build)

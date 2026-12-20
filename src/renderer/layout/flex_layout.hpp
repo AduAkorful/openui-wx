@@ -3,6 +3,8 @@
 #include <wx/panel.h>
 #include <wx/sizer.h>
 
+#include "../theme/calm_theme.hpp"
+
 namespace openui::wx::detail {
 
 // Layout parameters packed by the runtime for Stack and Card (see flex_layout in catalog.rs).
@@ -37,15 +39,21 @@ private:
     int justify_ = 0;
 };
 
-// The container window for Stack and Card. Sunk cards paint an inset rounded panel.
-class FlexPanel final : public wxPanel {
+// The container window for Stack and Card. Cards paint a raised surface with a soft shadow,
+// sunk cards a recessed panel, and stacks and clear cards take their parent's background.
+class FlexPanel final : public wxPanel, public Arrives {
 public:
     explicit FlexPanel(wxWindow* parent);
     bool set_variant(int variant);
     int variant() const { return variant_; }
+    void arrive() override;
 
 private:
+    void apply_background();
+    void paint();
+
     int variant_ = 0;
+    Arrival arrival_;
 };
 
 } // namespace openui::wx::detail

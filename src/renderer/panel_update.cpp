@@ -70,8 +70,10 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         if (auto* flex = dynamic_cast<detail::FlexBoxSizer*>(children)) changed |= flex->set_justify(spec.justify);
         changed |= static_cast<detail::FlexPanel*>(widget.window)->set_variant(spec.variant);
         // Upstream sunk cards pad all sides by space-l; clear cards pad only the sides.
-        const int padding = spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) : 0;
-        const int sides = spec.variant == 2 ? wxALL : spec.variant == 3 ? wxLEFT | wxRIGHT : 0;
+        // Raised cards keep a margin inside their edge for the shadow.
+        const int padding = spec.variant == 1 ? panel_.FromDIP(18) + detail::raised_margin(panel_)
+            : spec.variant == 2 || spec.variant == 3 ? panel_.FromDIP(18) : 0;
+        const int sides = spec.variant == 1 || spec.variant == 2 ? wxALL : spec.variant == 3 ? wxLEFT | wxRIGHT : 0;
         if (auto* item = widget.window->GetSizer()->GetItem(widget.children)) {
             if (item->GetBorder() != padding || (item->GetFlag() & wxALL) != sides) {
                 item->SetBorder(padding);
@@ -82,6 +84,20 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         break;
     }
     case NodeKind::label: {
+        if (auto* block = dynamic_cast<detail::TextBlock*>(widget.window)) {
+            changed = block->update(text, hint, node.aux, node.extent);
+            break;
+        }
+        if (auto* tags = dynamic_cast<detail::TagStrip*>(widget.window)) {
+            std::vector<wxString> labels;
+            if (data.empty()) {
+                labels.push_back(text);
+            } else {
+                for (const auto& row : data) labels.push_back(row.front().text);
+            }
+            changed = tags->update(labels, hint, text);
+            break;
+        }
         auto* label = static_cast<wxStaticText*>(widget.window);
         const auto weight = node.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL;
         if (node.flags & detail::markdown_label) {
@@ -102,6 +118,11 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
     }
     case NodeKind::button: {
         auto* button = static_cast<wxButton*>(widget.window);
+        if (widget.button_style != node.aux) {
+            detail::style_button(*button, node.aux);
+            widget.button_style = node.aux;
+            changed = true;
+        }
         if (button->GetLabelText() != text) {
             button->SetLabelText(text);
             changed = true;
