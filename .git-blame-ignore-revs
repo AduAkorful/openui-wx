@@ -1,0 +1,3 @@
+# Formatting-only commits, skipped by `git blame` with blame.ignoreRevsFile.
+# Format every C++ source with clang-format and check it
+adc56761ea131ba76829df05cb8c1e4f34ba9b82
