@@ -24,7 +24,7 @@ inline std::string copy(Text text) {
 
 enum class NodeKind : std::uint32_t {
     column = 1, row, label, input, button, choice, radio, check, separator,
-    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown, media, gallery, entity_list, list_item, metric, card_block, card_item, modal, editable_table, date_range, table_grid
+    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown, media, gallery, entity_list, list_item, metric, card_block, card_item, modal, editable_table, date_range, table_grid, slider_range
 };
 
 constexpr std::uint32_t multiline = 1;
@@ -73,6 +73,7 @@ struct NodeView {
     std::uint32_t flags;
     std::int32_t aux;
     std::int32_t extent;
+    std::int32_t upper;
     std::size_t rows;
 };
 
@@ -140,6 +141,7 @@ bool ouwx_runtime_ingest(Session* session, Text source, IngestMode mode);
 std::uint32_t ouwx_runtime_edit(Session* session, Text patch, std::size_t byte_limit);
 bool ouwx_runtime_input(Session* session, std::size_t index, Text value);
 bool ouwx_runtime_select(Session* session, std::size_t index, std::size_t selection);
+bool ouwx_runtime_select_range(Session* session, std::size_t index, std::size_t low, std::size_t high);
 bool ouwx_runtime_click(Session* session, std::size_t index);
 bool ouwx_runtime_follow_link(Session* session, std::size_t index, Text url);
 Counts ouwx_runtime_counts(const Session* session);

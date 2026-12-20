@@ -277,7 +277,7 @@ more = AccordionItem("details", "Renamed section", [code])
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_media() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
-            || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_table_grid()
+            || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_table_grid()
             || !verify_flex_layout()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
@@ -1428,6 +1428,49 @@ when = DatePicker("when", "range", {required: true})
         return require(actions_ == before + 1 && action_ && action_->form_name == "trip"
                        && action_->form_json.find(R"("value":{"from":"2026-12-20","to":"2026-12-24"})") != std::string::npos,
                        "the range did not submit both dates");
+    }
+
+    // A Slider given two values draws two thumbs that the keyboard moves one at a time.
+    bool verify_range_slider() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Form("stay", Buttons([Button("Search")]), [FormControl("Price", price)])
+price = Slider("price", "continuous", 0, 500, 10, [260, 80], "Nightly price")
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "range slider fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* slider = named<wxControl>(*panel_, "price");
+        auto* search = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Search";
+        }), wxButton);
+        if (!require(slider && search && !wxDynamicCast(slider, wxSlider) && slider->AcceptsFocus()
+                     && slider->GetLabel() == wxString::FromUTF8("Nightly price: 80 \u2013 260"),
+                     "a two-value slider is not one focusable two-thumb control")) return false;
+        const auto press = [slider](int code, bool shift = false) {
+            wxKeyEvent event(wxEVT_KEY_DOWN);
+            event.m_keyCode = code;
+            event.m_shiftDown = shift;
+            event.SetEventObject(slider);
+            slider->GetEventHandler()->ProcessEvent(event);
+            wxTheApp->Yield(true);
+        };
+        press(WXK_RIGHT);
+        press(WXK_RIGHT);
+        press(WXK_TAB);
+        press(WXK_LEFT);
+        if (!require(named<wxControl>(*panel_, "price") == slider && slider->GetLabel() == wxString::FromUTF8("Nightly price: 100 \u2013 250"),
+                     "the keyboard did not move the lower thumb, then the upper one")) return false;
+        press(WXK_TAB, true);
+        press(WXK_END);
+        if (!require(slider->GetLabel() == wxString::FromUTF8("Nightly price: 250 \u2013 250"), "the lower thumb passed the upper one")) {
+            return false;
+        }
+        press(WXK_HOME);
+        const auto before = actions_;
+        command(*search, wxEVT_BUTTON);
+        return require(actions_ == before + 1 && action_ && action_->form_name == "stay"
+                       && action_->form_json.find(R"("value":[0,250])") != std::string::npos,
+                       "the range slider did not submit both values");
     }
 
     bool verify_table_grid() {

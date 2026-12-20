@@ -242,6 +242,9 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         }
         break;
     }
+    case NodeKind::slider_range:
+        changed = static_cast<detail::RangeSlider*>(widget.window)->update(node.extent, node.aux, node.upper, text, hint);
+        break;
     case NodeKind::date: {
         auto* picker = static_cast<wxDatePickerCtrl*>(widget.window);
         wxDateTime desired;

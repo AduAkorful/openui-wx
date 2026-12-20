@@ -16,6 +16,7 @@
 #include "controls/modal_control.hpp"
 #include "layout/flex_layout.hpp"
 #include "controls/date_range_control.hpp"
+#include "controls/range_slider.hpp"
 #include "controls/table_grid.hpp"
 #include "controls/editable_table_control.hpp"
 #include "platform/gtk_accessibility.hpp"
@@ -237,6 +238,7 @@ private:
     UpdateResult edit(const std::string& key, std::string_view value);
     void save_table(const std::string& key, const std::string& json);
     void select(const std::string& key, std::size_t selection);
+    void select_range(const std::string& key, int low, int high);
     void click(std::string key);
     void follow_link(std::string key, const std::string& url);
     void focus_first_invalid_field();

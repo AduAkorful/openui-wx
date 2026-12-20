@@ -39,6 +39,7 @@ const MODAL: u32 = 27;
 const EDITABLE_TABLE: u32 = 28;
 const DATE_RANGE: u32 = 29;
 const TABLE_GRID: u32 = 30;
+const SLIDER_RANGE: u32 = 31;
 
 #[repr(C)]
 #[derive(Default)]
@@ -81,6 +82,7 @@ pub struct NodeView {
     flags: u32,
     aux: i32,
     extent: i32,
+    upper: i32,
     rows: usize,
 }
 
@@ -139,6 +141,8 @@ struct Node {
     flags: u32,
     aux: i32,
     extent: i32,
+    /// The upper thumb's tick of a range slider, where `aux` is the lower one.
+    upper: i32,
     data: Vec<Vec<Cell>>,
     native_values: Vec<Value>,
     interaction: Interaction,
@@ -158,6 +162,7 @@ impl Node {
             flags: self.flags,
             aux: self.aux,
             extent: self.extent,
+            upper: self.upper,
             rows: self.data.len(),
         }
     }
@@ -299,8 +304,32 @@ impl Session {
         self.refresh(effects)
     }
 
+    /// Moves both thumbs of a range slider; the lower tick comes first in the written value.
+    fn select_range(&mut self, index: usize, low: usize, high: usize) -> Result<(), ()> {
+        let node = self.snapshot.nodes.get(index).ok_or(())?;
+        let Interaction::Field(field) = &node.interaction else {
+            return Err(());
+        };
+        let (Some(range), SLIDER_RANGE) = (&field.range, node.kind) else {
+            return Err(());
+        };
+        let (low, high) = (low.min(high), low.max(high));
+        let (Some(low), Some(high)) = (range.value(low), range.value(high)) else {
+            return Ok(());
+        };
+        let effects = field.write(
+            &mut self.runtime,
+            Value::List(vec![Value::Num(low), Value::Num(high)]),
+        );
+        self.refresh(effects)
+    }
+
     fn select(&mut self, index: usize, selection: usize) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
+        if node.kind == SLIDER_RANGE {
+            // One tick cannot describe two thumbs; select_range moves them.
+            return Err(());
+        }
         let effects = match &node.interaction {
             Interaction::Field(field) if node.kind == MODAL => {
                 field.write(&mut self.runtime, Value::Bool(selection != 0))
@@ -1105,6 +1134,28 @@ pub unsafe extern "C" fn ouwx_runtime_select(
         unsafe { session.as_mut() }
             .ok_or(())?
             .select(index, value)?;
+        Ok(true)
+    })
+}
+
+/// Moves both thumbs of range slider `index` to ticks `low` and `high`, in either order.
+/// Returns false if the node is not a range slider. Ticks past the last one are ignored.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ouwx_runtime_select_range(
+    session: *mut Session,
+    index: usize,
+    low: usize,
+    high: usize,
+) -> bool {
+    guarded(|| {
+        unsafe { session.as_mut() }
+            .ok_or(())?
+            .select_range(index, low, high)?;
         Ok(true)
     })
 }
@@ -1985,6 +2036,66 @@ mod tests {
         assert_eq!(session.snapshot.nodes[range].text, "2026-12-20/");
         session.input(range, "/not-a-date").unwrap();
         assert_eq!(session.snapshot.nodes[range].text, "");
+    }
+
+    #[test]
+    fn a_two_value_slider_selects_an_ordered_range() {
+        let mut session = Session::new().unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Form(\"shop\", Buttons([Button(\"Search\")]), [FormControl(\"Price\", price)])\n",
+                    "price = Slider(\"price\", \"continuous\", 0, 100, 5, [80, 20], \"Price\")\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let index = |session: &Session, kind| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.kind == kind)
+                .unwrap()
+        };
+        let price = index(&session, SLIDER_RANGE);
+        let node = &session.snapshot.nodes[price];
+        assert!(node.key.ends_with(":range"));
+        assert_eq!((node.aux, node.upper, node.extent), (4, 16, 20));
+        assert_eq!(node.hint, "20 \u{2013} 80");
+        assert!(
+            session.select(price, 3).is_err(),
+            "one tick cannot move two thumbs"
+        );
+        session.select_range(price, 18, 2).unwrap();
+        let node = &session.snapshot.nodes[price];
+        assert_eq!((node.aux, node.upper), (2, 18));
+        assert_eq!(node.hint, "10 \u{2013} 90");
+        session.select_range(price, 2, 99).unwrap();
+        assert_eq!(
+            session.snapshot.nodes[price].upper, 18,
+            "a tick past the end is ignored"
+        );
+        session.click(index(&session, BUTTON)).unwrap();
+        assert_eq!(
+            session.events[0].form_json,
+            r#"{"shop":{"price":{"componentType":"slider","value":[10,90]}}}"#
+        );
+        let single = {
+            let mut session = Session::new().unwrap();
+            session
+                .ingest(
+                    "root = Slider(\"level\", \"continuous\", 0, 10, 1, [3])\n",
+                    2,
+                )
+                .unwrap();
+            session.snapshot.nodes[0].kind
+        };
+        assert_eq!(single, SLIDER);
+        assert!(
+            session.select_range(0, 0, 1).is_err(),
+            "only a range slider takes two ticks"
+        );
     }
 
     #[test]

@@ -659,25 +659,51 @@ impl Snapshot {
             Value::Null => default,
             _ => return false,
         };
-        if list.len() > 1 || default.len() > 1 {
+        // As upstream, a two-number value gives the slider two thumbs that select a range.
+        let thumbs = list.len().max(1);
+        if thumbs > 2 || default.len() > 2 {
             return false;
         }
-        let actual = match list.first() {
-            Some(Value::Num(value)) if value.is_finite() => *value,
-            None => min,
-            _ => return false,
+        let mut ticks = Vec::with_capacity(thumbs);
+        for value in list {
+            match value {
+                Value::Num(value) if value.is_finite() => ticks.push(range.tick(*value)),
+                _ => return false,
+            }
+        }
+        if ticks.is_empty() {
+            ticks.push(0);
+        }
+        ticks.sort_unstable();
+        let mut default_ticks: Vec<usize> = default
+            .iter()
+            .map(|value| match value {
+                Value::Num(value) if value.is_finite() => range.tick(*value),
+                _ => 0,
+            })
+            .collect();
+        default_ticks.sort_unstable();
+        if default_ticks.len() != thumbs {
+            default_ticks = if thumbs == 2 {
+                vec![0, range.steps]
+            } else {
+                vec![0]
+            };
+        }
+        let values = |ticks: &[usize]| {
+            ticks
+                .iter()
+                .map(|tick| range.value(*tick).unwrap_or(min))
+                .collect::<Vec<_>>()
         };
-        let tick = range.tick(actual);
-        let display = range.value(tick).unwrap_or(min);
-        let default_tick = match default.first() {
-            Some(Value::Num(value)) if value.is_finite() => range.tick(*value),
-            _ => 0,
-        };
-        field.default = Value::List(vec![Value::Num(range.value(default_tick).unwrap_or(min))]);
-        field.value = Value::List(vec![Value::Num(display)]);
-        node.kind = SLIDER;
-        node.key.push_str(":single");
-        node.aux = tick as i32;
+        let display = values(&ticks);
+        field.default = Value::List(values(&default_ticks).into_iter().map(Value::Num).collect());
+        field.value = Value::List(display.iter().copied().map(Value::Num).collect());
+        node.kind = if thumbs == 2 { SLIDER_RANGE } else { SLIDER };
+        node.key
+            .push_str(if thumbs == 2 { ":range" } else { ":single" });
+        node.aux = ticks[0] as i32;
+        node.upper = ticks[thumbs - 1] as i32;
         node.extent = range.steps as i32;
         let label = prop(element, "label");
         node.text = if label.is_empty() {
@@ -685,7 +711,11 @@ impl Snapshot {
         } else {
             label.to_owned()
         };
-        node.hint = label_value(&Value::Num(display));
+        node.hint = display
+            .iter()
+            .map(|value| label_value(&Value::Num(*value)))
+            .collect::<Vec<_>>()
+            .join(" \u{2013} ");
         field.range = Some(range);
         node.interaction = Interaction::Field(Box::new(field));
         true

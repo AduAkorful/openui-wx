@@ -1,0 +1,46 @@
+#pragma once
+
+#include <wx/control.h>
+
+#include <functional>
+
+namespace openui::wx::detail {
+
+// A Slider with two thumbs, for upstream's range mode. wxWidgets has no native two-thumb
+// slider, so this draws one in the Calm style: a track, the selected span in the accent, and
+// a round thumb at each end. Drag either thumb, or click the track to move the nearer one.
+// From the keyboard, Left, Right, Page Up, Page Down, Home and End move the active thumb, and
+// Tab moves from the lower thumb to the upper one before leaving the control.
+class RangeSlider final : public wxControl {
+public:
+    explicit RangeSlider(wxWindow* parent);
+
+    // `steps` is the last tick; `low` and `high` are thumb ticks. Returns true if anything changed.
+    bool update(int steps, int low, int high, const wxString& name, const wxString& value);
+    int low() const { return low_; }
+    int high() const { return high_; }
+    // Called with the new ticks, lower first, whenever the user moves a thumb.
+    void set_on_change(std::function<void(int, int)> on_change) { on_change_ = std::move(on_change); }
+
+protected:
+    wxSize DoGetBestClientSize() const override;
+    bool AcceptsFocus() const override { return IsEnabled(); }
+
+private:
+    void paint();
+    void press(wxMouseEvent& event);
+    void drag(wxMouseEvent& event);
+    void key(wxKeyEvent& event);
+    void move(bool upper, int tick);
+    int tick_at(int x) const;
+    double x_of(int tick) const;
+
+    int steps_ = 1;
+    int low_ = 0;
+    int high_ = 1;
+    bool upper_active_ = false;
+    bool dragging_ = false;
+    std::function<void(int, int)> on_change_;
+};
+
+} // namespace openui::wx::detail

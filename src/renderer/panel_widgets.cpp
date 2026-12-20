@@ -201,6 +201,14 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = slider;
         break;
     }
+    case NodeKind::slider_range: {
+        auto* slider = new detail::RangeSlider(parent);
+        slider->set_on_change([this, key, slider, lifetime](int low, int high) {
+            if (!lifetime.expired() && is_current(key, slider)) select_range(key, low, high);
+        });
+        widget.window = slider;
+        break;
+    }
     case NodeKind::date: {
         auto* date = new wxDatePickerCtrl(parent, wxID_ANY, wxDefaultDateTime,
                                            wxDefaultPosition, wxDefaultSize, wxDP_DROPDOWN | wxDP_ALLOWNONE);
@@ -320,7 +328,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     }
     if (replay_ && (node.kind == NodeKind::button || node.kind == NodeKind::choice ||
                    node.kind == NodeKind::radio || node.kind == NodeKind::check ||
-                   node.kind == NodeKind::slider || node.kind == NodeKind::date ||
+                   node.kind == NodeKind::slider || node.kind == NodeKind::slider_range || node.kind == NodeKind::date ||
                    node.kind == NodeKind::date_range)) {
         widget.window->Disable();
     }

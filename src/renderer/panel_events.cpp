@@ -101,6 +101,19 @@ void RendererPanel::Impl::select(const std::string& key, std::size_t selection) 
     refresh();
 }
 
+void RendererPanel::Impl::select_range(const std::string& key, int low, int high) {
+    const ApplyGuard guard(applying_);
+    const auto found = widgets_.find(key);
+    if (!active_ || found == widgets_.end() || low < 0 || high < 0) return;
+    sync_clock();
+    if (!detail::ouwx_runtime_select_range(runtime_.get(), found->second.index, static_cast<std::size_t>(low),
+                                           static_cast<std::size_t>(high))) {
+        runtime_failure();
+        return;
+    }
+    refresh();
+}
+
 void RendererPanel::Impl::click(std::string key) {
     const auto found = widgets_.find(key);
     if (!active_ || found == widgets_.end()) {

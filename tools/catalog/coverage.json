@@ -199,10 +199,10 @@
       "date_and_slider_reject_unsupported_bounds, a_date_range_orders_its_dates_and_submits_both, installed_sdk.native_catalog"
     ],
     "Slider": [
-      "Partial",
-      "Native single-thumb control with finite bounds, increments and a one-item numeric list.",
-      "Range mode (two thumbs) is not supported. Very large tick sets are not drawn.",
-      "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog"
+      "Native",
+      "A native single-thumb slider, or for a two-number value upstream's range mode: a two-thumb control drawn in the Calm style that keeps the thumbs in order, with mouse dragging and keyboard control of each thumb (Tab moves between them). Finite bounds and increments, as upstream.",
+      "Very large tick sets are not drawn.",
+      "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog, a_two_value_slider_selects_an_ordered_range, installed_sdk.range_slider"
     ],
     "Tabs": [
       "Native",

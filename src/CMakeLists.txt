@@ -38,6 +38,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/markdown_control.cpp
     renderer/controls/media_controls.cpp
     renderer/controls/modal_control.cpp
+    renderer/controls/range_slider.cpp
     renderer/layout/flex_layout.cpp
     renderer/theme/calm_theme.cpp
     renderer/markdown/markdown.cpp)
