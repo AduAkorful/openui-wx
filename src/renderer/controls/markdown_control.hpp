@@ -39,11 +39,14 @@ public:
     wxString GetLabelText() const override { return plain_; }
     // Called with a web link's address when the user activates it.
     void set_on_link(std::function<void(const std::string&)> on_link) { on_link_ = std::move(on_link); }
+    // Whether the label holds native links, which take clicks themselves.
+    bool has_links() const { return linked_; }
 
 private:
     void render(std::string_view source);
     std::optional<std::string> source_;
     wxString plain_;
+    bool linked_ = false;
     std::function<void(const std::string&)> on_link_;
     std::unique_ptr<GtkLabelLinks> links_;
 };

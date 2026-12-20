@@ -4,10 +4,11 @@ Generated UI is made of native wxWidgets controls, so it inherits the platform's
 
 ## Keyboard
 
-Every interactive component is a native, focusable control. Tab order follows the component tree. While source is streaming, new components can appear above the focused control without moving focus or the caret: the renderer keeps the same native window for a control as long as its identity is stable (see [Architecture](architecture.md#widget-identity-and-reconciliation)).
+Every interactive component is a native, focusable control. Tab order follows the component tree. Text, pictures and layout never take focus themselves, so Tab moves only between controls. While source is streaming, new components can appear above the focused control without moving focus or the caret: the renderer keeps the same native window for a control as long as its identity is stable (see [Architecture](architecture.md#widget-identity-and-reconciliation)).
 
 Components with their own keyboard behavior:
 
+- **ListItem** with an action, and the card items of the card blocks: the row or card is one focusable button. Enter or Space runs it, and an accent ring marks focus. Tab reaches a card before the controls inside it, such as a CompositeCardItem's footer button, which keeps its own clicks. A row or card that loses its action lets go of focus.
 - **Carousel**: Previous and Next buttons page one slide at a time and are disabled at either end. Paging to an end moves focus to the other button.
 - **ImageGallery**: the preview dialog steps through the images with Left and Right, or its Previous and Next buttons, and Escape closes it.
 - **Slider** in range mode: one focusable control with two thumbs. Left, Right, Page Up, Page Down, Home and End move the active thumb, which a ring marks. Tab moves from the lower thumb to the upper one, then on to the next control; Shift+Tab goes back. The accessible name gives the label and both values.
@@ -19,7 +20,7 @@ Components with their own keyboard behavior:
 
 ## Accessible names
 
-On Linux, the renderer names a text field after the visible label of the `FormControl` that wraps it, falling back to the field's placeholder. Shared card actions use the card title as context for their **Select** button. Custom controls should be named by the host: the Python binding provides `set_accessible_name(widget, name)`, which uses the widget's GTK accessible object.
+On Linux, the renderer names a text field after the visible label of the `FormControl` that wraps it, falling back to the field's placeholder. Clickable list rows are exposed as buttons named for their action label and title, such as "Read: First report". Clickable cards are buttons named by their title, or, on a background picture, by the picture's alt text, as upstream's aria-label. Custom controls should be named by the host: the Python binding provides `set_accessible_name(widget, name)`, which uses the widget's GTK accessible object.
 
 ## Verified on Linux
 

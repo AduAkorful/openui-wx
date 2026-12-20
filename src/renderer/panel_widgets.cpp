@@ -1,6 +1,7 @@
 // Creating and removing the native widget for each projected node.
 
 #include "renderer_panel_impl.hpp"
+#include "controls/display_panel.hpp"
 
 namespace openui::wx {
 
@@ -96,7 +97,7 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         const auto component = detail::copy(node.component);
         const auto definition = std::find_if(registry_.begin(), registry_.end(),
             [&component](const auto& entry) { return component == entry.name; });
-        auto* mount = new wxPanel(parent);
+        auto* mount = new detail::DisplayPanel(parent);
         auto* layout = new wxBoxSizer(wxVERTICAL);
         mount->SetSizer(layout);
         widget.window = mount;
@@ -308,13 +309,13 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     }
     case NodeKind::card_item: {
-        auto* card = new detail::CardItemControl(parent, node.flags & detail::card_snippet,
+        auto* card = new detail::CardItemControl(parent, detail::card_look(detail::copy(node.component)),
+                                                 node.flags & detail::card_action, node.flags & detail::card_tint,
                                                  node.flags & detail::carousel_slide);
         widget.window = card;
         widget.children = card->contents();
-        auto* button = card->action_button();
-        button->Bind(wxEVT_BUTTON, [this, key, card, button, lifetime](wxCommandEvent&) {
-            if (!lifetime.expired() && is_current(key, card) && button->IsShown() && button->IsEnabled()) click(key);
+        card->set_on_click([this, key, card, lifetime] {
+            if (!lifetime.expired() && is_current(key, card)) click(key);
         });
         break;
     }
@@ -323,9 +324,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         break;
     case NodeKind::list_item: {
         auto* item = new detail::ListItemControl(parent);
-        auto* button = item->action_button();
-        button->Bind(wxEVT_BUTTON, [this, key, item, button, lifetime](wxCommandEvent&) {
-            if (!lifetime.expired() && is_current(key, item) && button->IsShown() && button->IsEnabled()) click(key);
+        item->set_on_click([this, key, item, lifetime] {
+            if (!lifetime.expired() && is_current(key, item)) click(key);
         });
         widget.window = item;
         break;
@@ -365,6 +365,10 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
                    node.kind == NodeKind::slider || node.kind == NodeKind::slider_range || node.kind == NodeKind::date ||
                    node.kind == NodeKind::date_range)) {
         widget.window->Disable();
+    }
+    // Content inside a clickable row or card passes its clicks and hover to it.
+    for (auto* ancestor = parent; ancestor && ancestor != &panel_; ancestor = ancestor->GetParent()) {
+        if (auto* surface = dynamic_cast<detail::ClickSurface*>(ancestor)) surface->adopt(*widget.window);
     }
     const auto statement = display_text(node.statement);
     if (!statement.empty()) {

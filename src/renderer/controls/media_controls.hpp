@@ -1,5 +1,7 @@
 #pragma once
 
+#include "controls/display_panel.hpp"
+
 #include "controls/data_table.hpp"
 
 #include <wx/bitmap.h>
@@ -53,7 +55,7 @@ struct MediaSpec {
     bool operator==(const MediaSpec&) const = default;
 };
 
-class MediaControl final : public wxPanel {
+class MediaControl final : public DisplayPanel {
 public:
     explicit MediaControl(wxWindow* parent);
     bool update(const MediaSpec& spec, ImageRegistry& images);
@@ -74,7 +76,7 @@ class GalleryTile;
 
 // ImageGallery: up to five tiles in upstream's layout for that count, the first image
 // largest. Clicking a tile, or the button below, opens a preview of every image.
-class GalleryControl final : public wxPanel {
+class GalleryControl final : public DisplayPanel {
 public:
     explicit GalleryControl(wxWindow* parent);
     bool update(const NativeRows& data, ImageRegistry& images);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "controls/display_panel.hpp"
+
 #include <wx/panel.h>
 #include <wx/tglbtn.h>
 
@@ -14,7 +16,7 @@ class ImageRegistry;
 // A SwitchItem: its label and description, with the platform's own switch beside them. On
 // GTK this is a GtkSwitch, keyboard and screen reader support included; elsewhere it is a
 // check box. Clicking the label toggles the switch, as a label for it would.
-class SwitchRow final : public wxPanel {
+class SwitchRow final : public DisplayPanel {
 public:
     explicit SwitchRow(wxWindow* parent);
     ~SwitchRow() override;

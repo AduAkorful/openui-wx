@@ -26,6 +26,10 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Tag shows its icon and applies upstream's sm, md and lg sizes, as TagBlock does.
 - SwitchItem uses the platform's switch, a GtkSwitch on GTK, beside its label and description. SwitchGroup applies its card and sunk variants.
 - Chips are drawn as pills and OptionCards as selectable cards with their icon or image, both native toggle buttons tinted in the accent while chosen, laid out in wrapping rows.
+- ListItem rows and the five card items are clickable as a whole, as upstream: each is one focusable button with hover, an accent focus ring, Enter and Space, named for its action. List rows draw their thumbnail or number and a chevron after the action label. Cards drop their Select button for upstream's chevron, or the visual card's badge.
+- ContextCardItem and VisualCardItem pictures fill the card under a dark overlay or gradient, with white text and translucent tags. The visual card's body sits on a panel at its foot, and a pictured card is named by its alt text.
+- SnippetCardItem shows a side's full heading and content as a tooltip while the side is cut short.
+- Carousel slides take upstream's rounded slide frame.
 - The Workbench confirms before opening an address in the browser.
 - The screenshot tool registers generated sample pictures as `asset:sample-1` to `asset:sample-8`.
 
@@ -36,7 +40,14 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - MarkDownRenderer has inner padding.
 - Single-choice Chips and OptionCards are toggle buttons rather than a radio box. As before, a choice moves between items and is never cleared.
 - The C++ API reference and embedding guide said an `open_url` action's address was in `message`; it is in the new `url` field.
+- Neutral tag pills are a wash of the text colour over what is behind them, so they keep their contrast on light pages.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
+
+### Fixed
+
+- Text, pictures and layout panels were invisible Tab stops. They no longer take keyboard focus; the controls inside them still do.
+- A row or card that loses its action lets go of keyboard focus instead of keeping it.
+- A card's tags take the picture's look when the picture streams in after them.
 
 ## 0.1.0 - 2026-12-19
 

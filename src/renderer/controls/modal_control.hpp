@@ -1,5 +1,7 @@
 #pragma once
 
+#include "controls/display_panel.hpp"
+
 #include <wx/panel.h>
 #include <wx/weakref.h>
 
@@ -14,7 +16,7 @@ namespace openui::wx::detail {
 // A hidden placeholder that keeps the modal's place in the layout and owns a modeless native
 // dialog. Modeless display keeps streaming updates flowing; the renderer disables the content
 // behind it instead of running a nested event loop.
-class ModalControl final : public wxPanel {
+class ModalControl final : public DisplayPanel {
 public:
     explicit ModalControl(wxWindow* parent);
     ~ModalControl() override;

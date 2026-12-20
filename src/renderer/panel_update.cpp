@@ -333,11 +333,29 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         changed = static_cast<detail::ModalControl*>(widget.window)->update(
             text, node.aux, (node.flags & detail::modal_open) != 0);
         break;
-    case NodeKind::card_item:
-        changed = static_cast<detail::CardItemControl*>(widget.window)->update(
-            text, (node.flags & detail::card_action) != 0, !replay_ && stream_->status() == StreamStatus::finished,
-            (node.flags & detail::card_tint) != 0);
+    case NodeKind::card_item: {
+        detail::CardItemSpec spec;
+        spec.look = detail::card_look(detail::copy(node.component));
+        spec.title = text;
+        spec.action = (node.flags & detail::card_action) != 0;
+        // Upstream cards stay inert until the stream that made them has finished.
+        spec.enabled = !replay_ && stream_->status() == StreamStatus::finished;
+        spec.tinted = (node.flags & detail::card_tint) != 0;
+        spec.value = spec.look != detail::CardLook::snippet || node.aux != 0;
+        // The card's one data row: a snippet's tooltip text, or a picture's source and alt text.
+        if (spec.look == detail::CardLook::snippet && !data.empty()) {
+            for (std::size_t i = 0; i < spec.tooltip.size() && i < data.front().size(); ++i) {
+                spec.tooltip[i] = data.front()[i].text;
+            }
+        } else if (!data.empty() && data.front().size() >= 2) {
+            spec.image = data.front()[0].text.ToStdString(wxConvUTF8);
+            spec.image_alt = data.front()[1].text;
+        }
+        auto* card = static_cast<detail::CardItemControl*>(widget.window);
+        changed = card->update(spec, images_);
+        widget.media_error = card->unavailable() ? "card-image-unavailable" : nullptr;
         break;
+    }
     case NodeKind::entity_list:
         changed = static_cast<detail::EntityListControl*>(widget.window)->update(data, node.flags & detail::list_small);
         break;
@@ -350,6 +368,8 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         spec.small = node.flags & detail::list_small;
         spec.action = node.flags & detail::list_action;
         spec.enabled = !replay_;
+        spec.count = node.extent >> 1;
+        spec.list_subtitles = (node.extent & 1) != 0;
         const auto& row = data.front();
         spec.source = row[0].text.utf8_string();
         spec.alt = row[1].text;

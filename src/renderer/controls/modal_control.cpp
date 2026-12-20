@@ -11,12 +11,12 @@
 
 namespace openui::wx::detail {
 
-ModalControl::ModalControl(wxWindow* parent) : wxPanel(parent) {
+ModalControl::ModalControl(wxWindow* parent) : DisplayPanel(parent) {
     wxPanel::Show(false);
     auto* dialog = new wxDialog(wxGetTopLevelParent(parent), wxID_ANY, wxString{}, wxDefaultPosition, wxDefaultSize,
                                 wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
     dialog_ = dialog;
-    content_ = new wxScrolledWindow(dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
+    content_ = new Display<wxScrolledWindow>(dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
     content_->SetScrollRate(0, FromDIP(16));
     children_ = new wxBoxSizer(wxVERTICAL);
     content_->SetSizer(children_);

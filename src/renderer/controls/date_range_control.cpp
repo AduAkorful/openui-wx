@@ -35,7 +35,7 @@ bool set(wxDatePickerCtrl& picker, const wxDateTime& desired) {
 
 } // namespace
 
-DateRangeControl::DateRangeControl(wxWindow* parent) : wxPanel(parent, wxID_ANY) {
+DateRangeControl::DateRangeControl(wxWindow* parent) : DisplayPanel(parent, wxID_ANY) {
     from_ = picker(this, "Start date");
     to_ = picker(this, "End date");
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "controls/display_panel.hpp"
+
 #include <wx/panel.h>
 #include <wx/sizer.h>
 
@@ -41,7 +43,7 @@ private:
 
 // The container window for Stack and Card. Cards paint a raised surface with a soft shadow,
 // sunk cards a recessed panel, and stacks and clear cards take their parent's background.
-class FlexPanel final : public wxPanel, public Arrives {
+class FlexPanel final : public DisplayPanel, public Arrives {
 public:
     explicit FlexPanel(wxWindow* parent);
     bool set_variant(int variant);

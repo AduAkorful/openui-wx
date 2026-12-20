@@ -1,4 +1,5 @@
 #include "calm_controls.hpp"
+#include "controls/display_panel.hpp"
 #include "controls/media_controls.hpp"
 #include "theme/vector_icons.hpp"
 
@@ -26,10 +27,10 @@ CalmIcon icon_for(const wxString& tone) {
 }
 
 // The pill behind one tag.
-class TagPill final : public wxPanel {
+class TagPill final : public DisplayPanel {
 public:
     TagPill(wxWindow* parent, const wxString& text, const wxString& tone, int size, const wxBitmapBundle& icon)
-        : wxPanel(parent), tone_(tone) {
+        : DisplayPanel(parent), tone_(tone) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         label_ = new wxStaticText(this, wxID_ANY, {});
         label_->SetLabelText(text);
@@ -53,19 +54,25 @@ public:
             row->Add(sizer, 0, wxLEFT | wxRIGHT, FromDIP(horizontal[size]));
         }
         SetSizer(row);
-        label_->SetForegroundColour(calm_palette().tone(tone_).ink);
+        label_->SetForegroundColour(look().ink);
         Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
             wxPaintDC dc(this);
-            const auto palette = calm_palette();
             std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
             if (!gc) return;
             const wxRect2DDouble all(0, 0, GetClientSize().x, GetClientSize().y);
-            paint_rounded(*gc, inflate_all(all), 0, parent_background(*this));
-            paint_rounded(*gc, all, all.m_height / 2, palette.tone(tone_).fill);
+            // On a surface that paints behind its tags, the pill's corners show that surface.
+            if (!surface_tag_tone(*this, tone_)) paint_rounded(*gc, inflate_all(all), 0, parent_background(*this));
+            paint_rounded(*gc, all, all.m_height / 2, look().fill);
         });
     }
 
 private:
+    Tone look() const {
+        if (const auto restyled = surface_tag_tone(*this, tone_)) return *restyled;
+        // The pill is tinted over whatever the tags sit on, the page as well as a card.
+        return calm_palette().tone(tone_, parent_background(*GetParent()));
+    }
+
     static wxRect2DDouble inflate_all(const wxRect2DDouble& rect) {
         return {rect.m_x - 1, rect.m_y - 1, rect.m_width + 2, rect.m_height + 2};
     }
@@ -283,14 +290,21 @@ wxSize TagStrip::DoGetBestClientSize() const {
     return {width, height + line_height + gap};
 }
 
+void TagStrip::restyle() {
+    if (!tags_.empty()) rebuild();
+}
+
 void TagStrip::rebuild() {
     SetBackgroundColour(parent_background(*this));
+    // Over a surface that paints behind its tags, such as a picture, the strip stays clear.
+    SetBackgroundStyle(surface_tag_tone(*this, tone_) ? wxBG_STYLE_PAINT : wxBG_STYLE_ERASE);
     pills_->Clear(true);
     wxBitmapBundle icon;
     if (!icon_.empty() || !category_.empty()) {
         static constexpr int icon_size[] = {12, 14, 16};
         const int pixels = icon_size[std::clamp(size_, 0, 2)];
-        icon = vector_icon(icon_, pixels, calm_palette().tone(tone_).ink);
+        const auto restyled = surface_tag_tone(*this, tone_);
+        icon = vector_icon(icon_, pixels, restyled ? restyled->ink : calm_palette().tone(tone_).ink);
         if (!icon.IsOk()) icon = resolve_icon(icon_, category_, pixels);
     }
     for (const auto& tag : tags_) {

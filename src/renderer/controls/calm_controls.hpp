@@ -54,6 +54,8 @@ public:
     bool update(const std::vector<wxString>& tags, const wxString& tone, const wxString& text, int size = 1,
                 const wxString& icon = {}, const wxString& category = {});
     wxString GetLabel() const override { return text_; }
+    // Draws the pills again for a surface that has changed how its tags look.
+    void restyle();
     // Read-only text, like the native labels it replaces: Tab passes it by.
     bool AcceptsFocus() const override { return false; }
     bool AcceptsFocusFromKeyboard() const override { return false; }

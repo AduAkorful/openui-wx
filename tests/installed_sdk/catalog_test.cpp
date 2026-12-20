@@ -25,6 +25,7 @@
 #include <wx/tglbtn.h>
 #include <wx/timer.h>
 #include <wx/uiaction.h>
+#include <wx/utils.h>
 #include <wx/weakref.h>
 #include <wx/wrapsizer.h>
 
@@ -96,6 +97,67 @@ int switch_on(wxWindow& row) {
     (void)row;
     return -1;
 #endif
+}
+
+// What assistive technology is told a window is, such as a "push button" called "Read: First".
+struct Accessible {
+    std::string role;
+    std::string name;
+};
+
+Accessible accessible(wxWindow& window) {
+#if defined(__WXGTK3__)
+    static const auto object = gtk<void* (*)(void*)>("gtk_widget_get_accessible");
+    static const auto role = gtk<int (*)(void*)>("atk_object_get_role");
+    static const auto role_name = gtk<const char* (*)(int)>("atk_role_get_name");
+    static const auto name = gtk<const char* (*)(void*)>("atk_object_get_name");
+    auto* accessible = object && window.GetHandle() ? object(window.GetHandle()) : nullptr;
+    if (!accessible || !role || !role_name || !name) return {};
+    const auto* kind = role_name(role(accessible));
+    const auto* label = name(accessible);
+    return {kind ? kind : "", label ? label : ""};
+#else
+    (void)window;
+    return {};
+#endif
+}
+
+// ATK 2.50 renamed the role "push button" to "button".
+bool button_role(std::string_view role) { return role == "button" || role == "push button"; }
+
+// A clickable row or card reads as one named button where the platform reports roles.
+bool push_button(wxWindow& window, std::string_view name) {
+#if defined(__WXGTK3__)
+    const auto exposed = accessible(window);
+    return window.AcceptsFocus() && button_role(exposed.role) && exposed.name == name;
+#else
+    (void)name;
+    return window.AcceptsFocus();
+#endif
+}
+
+bool plain(wxWindow& window) {
+    return !window.AcceptsFocus() && !button_role(accessible(window).role);
+}
+
+// Enter on a clickable row or card, as the keyboard sends it once the surface has focus.
+void press_enter(wxWindow& surface) {
+    surface.SetFocus();
+    wxKeyEvent event(wxEVT_KEY_DOWN);
+    event.m_keyCode = WXK_RETURN;
+    event.SetEventObject(&surface);
+    surface.GetEventHandler()->ProcessEvent(event);
+}
+
+template <class Ready>
+bool wait_for(Ready ready) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!ready()) {
+        if (std::chrono::steady_clock::now() > until) return false;
+        wxTheApp->Yield(true);
+        wxMilliSleep(10);
+    }
+    return true;
 }
 
 void command(wxWindow& window, wxEventType type, int value = 0) {
@@ -980,48 +1042,37 @@ price = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "dow
                 return item && item->IsShown() && item->GetLabelText() == value;
             }), wxStaticText);
         };
-        const auto action = [](wxWindow& parent) {
-            return wxDynamicCast(find_child(parent, [](wxWindow& child) {
-                return wxDynamicCast(&child, wxButton) != nullptr;
-            }), wxButton);
-        };
-        const auto shown_bitmap = [](wxWindow& parent) {
-            return wxDynamicCast(find_child(parent, [](wxWindow& child) {
-                auto* item = wxDynamicCast(&child, wxStaticBitmap);
-                return item && item->IsShown() && item->GetBitmap().IsOk();
-            }), wxStaticBitmap);
-        };
         if (!require(field && facts && list && first && second && metric && price,
                      "native list, row or metric was not projected")) return false;
-        auto* first_action = action(*first);
-        auto* second_action = action(*second);
         auto* amount = label(*facts, "$12");
         auto* previous_value = label(*price, "$12");
         if (!require(label(*facts, "Key") && label(*facts, "Total") && amount
                      && amount->GetFont().GetFamily() == wxFONTFAMILY_TELETYPE
                      && (amount->GetWindowStyleFlag() & wxALIGN_RIGHT)
-                     && label(*first, "1.") && label(*second, "2.")
-                     && first_action && first_action->IsEnabled() && first_action->GetLabelText() == "Read"
-                     && second_action && !second_action->IsShown()
+                     && label(*first, "First report") && label(*first, "Summary")
+                     && push_button(*first, "Read: First report") && plain(*second)
                      && label(*metric, "$12") && label(*metric, wxString::FromUTF8("↑ +5.5%"))
                      && previous_value && previous_value->GetFont().GetStrikethrough()
                      && label(*price, wxString::FromUTF8("↓ -2%")),
-                     "entity alignment, numbering, actions or metric styling is incorrect")) return false;
+                     "entity alignment, row actions or metric styling is incorrect")) return false;
         field->SetValue("Edited list");
         field->SetFocus();
         field->SetInsertionPoint(3);
         if (!require(panel_->append_chunk(session, R"(late = ListItem("Late report", "Arrived")
 )") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied
                      && named<wxPanel>(*panel_, "first") == first && named<wxPanel>(*panel_, "second") == second
-                     && action(*first) == first_action && label(*second, "3.")
+                     && push_button(*first, "Read: First report") && label(*second, "Second report")
                      && named<wxTextCtrl>(*panel_, "field") == field && wxWindow::FindFocus() == field
                      && field->GetValue() == "Edited list" && field->GetInsertionPoint() == 3,
-                     "list streaming lost row identity, numbering, focus or the field edit")) return false;
+                     "list streaming lost row identity, its action, focus or the field edit")) return false;
         const auto before = actions_;
-        command(*first_action, wxEVT_BUTTON);
+        press_enter(*first);
         if (!require(actions_ == before + 1 && action_ && action_->message == "Open first" && action_->form_name.empty(),
-                     "list item did not dispatch its page-scoped typed action")) return false;
-        first_action->SetFocus();
+                     "Enter on a list row did not dispatch its page-scoped typed action")) return false;
+        // A row without an action takes no clicks.
+        press_enter(*second);
+        if (!require(actions_ == before + 1, "a list row without an action dispatched one")) return false;
+        first->SetFocus();
         constexpr std::string_view changed = R"OPENUI(list = ListBlock([second, first, late], "image", "small")
 facts = EntityList([{left: "Revenue", right: "$20", rightVariant: "number"}], "small", {left: "Key", right: "Value"}, {left: "Total", right: "$20"})
 metric = MetricIndicatorInline("$20", "Today", {direction: "up", value: 0})
@@ -1029,9 +1080,8 @@ price = MetricIndicatorWithStrikethrough("$8", "Sale", "$10", {direction: "down"
 )OPENUI";
         if (!require(panel_->apply_edit(session, changed) == UpdateResult::applied
                      && named<wxPanel>(*panel_, "list") == list && named<wxPanel>(*panel_, "first") == first
-                     && named<wxPanel>(*panel_, "second") == second && action(*first) == first_action
-                     && wxWindow::FindFocus() == first_action && !label(*first, "1.")
-                     && shown_bitmap(*first) && shown_bitmap(*first)->GetBitmap().GetWidth() == 32
+                     && named<wxPanel>(*panel_, "second") == second && push_button(*first, "Read: First report")
+                     && wxWindow::FindFocus() == first
                      && named<wxPanel>(*panel_, "facts") == facts && label(*facts, "$20")
                      && !label(*facts, "Key") && !label(*facts, "Total")
                      && named<wxPanel>(*panel_, "metric") == metric && label(*metric, wxString::FromUTF8("↑ +0%"))
@@ -1040,17 +1090,42 @@ price = MetricIndicatorWithStrikethrough("$8", "Sale", "$10", {direction: "down"
                      && label(*price, wxString::FromUTF8("↓ -20%")),
                      "list reorder, image variant, compact entity rows or metric edit lost state")) return false;
         if (!require(panel_->apply_edit(session, R"(first = ListItem("First report", "Summary", {src: "asset:wide", alt: "Preview"}))") == UpdateResult::applied
-                     && action(*first) == first_action && !first_action->IsShown() && !first_action->IsEnabled(),
-                     "removing a list action did not disable its existing control")) return false;
-        command(*first_action, wxEVT_BUTTON);
+                     && named<wxPanel>(*panel_, "first") == first && plain(*first) && wxWindow::FindFocus() != first,
+                     "removing a list action left its row clickable or holding focus")) return false;
+        press_enter(*first);
         if (!require(actions_ == before + 1, "removed list action was dispatched")) return false;
         const auto replay = panel_->begin_replay_stream();
         if (!require(replay && panel_->replace_document(replay, R"(root = ListBlock([item])
 item = ListItem("Replay item", null, null, "Read", @ToAssistant("Blocked"))
 )") == UpdateResult::applied, "list replay fixture failed")) return false;
         auto* replay_item = named<wxPanel>(*panel_, "item");
-        return require(replay_item && action(*replay_item) && !action(*replay_item)->IsEnabled(),
-                       "list action was enabled in replay");
+        if (!require(replay_item && !replay_item->AcceptsFocus(), "list action was enabled in replay")) return false;
+        press_enter(*replay_item);
+        return require(actions_ == before + 1, "a replayed list row dispatched its action");
+    }
+
+    // A real pointer click in the middle of a window, through the windowing system.
+    bool click(wxWindow& window) {
+        const auto area = window.GetScreenRect();
+        if (!simulator_.MouseMove(area.GetPosition() + wxSize(area.width / 2, area.height / 2))) return false;
+        wxTheApp->Yield(true);
+        return simulator_.MouseClick();
+    }
+
+    // Focuses a window and waits for the toolkit to deliver the focus. FindFocus reports a
+    // requested focus at once, but Tab moves on from the focus the toolkit last delivered.
+    bool focus_for_keys(wxWindow& window) {
+        focus_arrived_ = false;
+        window.Bind(wxEVT_SET_FOCUS, &CatalogFrame::on_focus_arrived, this);
+        window.SetFocus();
+        const bool arrived = wait_for([this] { return focus_arrived_; });
+        window.Unbind(wxEVT_SET_FOCUS, &CatalogFrame::on_focus_arrived, this);
+        return arrived;
+    }
+
+    void on_focus_arrived(wxFocusEvent& event) {
+        focus_arrived_ = true;
+        event.Skip();
     }
 
     bool verify_cards() {
@@ -1085,18 +1160,11 @@ margin = Text("text", "Margin")
         auto* north_card = north->GetParent();
         auto* south_card = south->GetParent();
         auto* revenue_card = revenue->GetParent();
-        const auto action = [](wxWindow& parent) {
-            return wxDynamicCast(find_child(parent, [](wxWindow& child) {
-                return wxDynamicCast(&child, wxButton) != nullptr;
-            }), wxButton);
-        };
         const auto track = [](wxWindow& parent) {
             return wxDynamicCast(find_child(parent, [](wxWindow& child) {
                 return wxDynamicCast(&child, wxScrolledWindow) != nullptr;
             }), wxScrolledWindow);
         };
-        auto* north_action = action(*north_card);
-        auto* overview_action = action(*revenue_card);
         auto* snippet_track = track(*snippets);
         auto* overview_track = track(*overview);
         const auto grid = [](wxScrolledWindow* track) {
@@ -1104,7 +1172,7 @@ margin = Text("text", "Margin")
         };
         auto* snippet_grid = grid(snippet_track);
         auto* overview_grid = grid(overview_track);
-        if (!require(north_action && overview_action && !north_action->IsEnabled() && !overview_action->IsEnabled()
+        if (!require(!north_card->AcceptsFocus() && !revenue_card->AcceptsFocus()
                      && snippet_grid && snippet_grid->GetCols() == 2 && snippet_grid->GetItemCount() == 2
                      && snippet_grid->GetHGap() == snippets->FromDIP(12)
                      && overview_grid && overview_grid->GetCols() == 4 && overview_grid->GetItemCount() == 4
@@ -1115,7 +1183,7 @@ margin = Text("text", "Margin")
         if (!require(overview_track->GetVirtualSize().x > overview_track->GetClientSize().x && carousel_offset > 0,
                      "overview carousel could not scroll horizontally")) return false;
         const auto before = actions_;
-        command(*north_action, wxEVT_BUTTON);
+        press_enter(*north_card);
         if (!require(actions_ == before, "streaming card dispatched an action")) return false;
         field->SetValue("Edited cards");
         field->SetFocus();
@@ -1124,17 +1192,17 @@ margin = Text("text", "Margin")
 )") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied
                      && named<wxPanel>(*panel_, "snippets") == snippets && named<wxPanel>(*panel_, "north") == north
                      && north->GetParent() == north_card && south->GetParent() == south_card
-                     && snippet_grid->GetItemCount() == 3 && action(*north_card) == north_action
-                     && north_action->IsEnabled() && overview_action->IsEnabled()
+                     && snippet_grid->GetItemCount() == 3
+                     && push_button(*north_card, "North") && push_button(*revenue_card, "Revenue")
                      && overview_track->GetViewStart().x == carousel_offset
                      && field->GetValue() == "Edited cards" && field->GetInsertionPoint() == 3
                      && wxWindow::FindFocus() == field,
                      "late card streaming lost grid, item identity, focus or field edit")) return false;
-        command(*north_action, wxEVT_BUTTON);
+        press_enter(*north_card);
         if (!require(actions_ == before + 1 && action_ && action_->message == "Show report"
                      && action_->context_json == R"CTX("Existing\nSelected item: {\"itemIndex\":0,\"itemId\":\"north\",\"itemTitle\":\"North\",\"itemSubtitle\":\"Region\",\"itemValue\":\"$12\"}")CTX",
                      "snippet action did not attach the current item context")) return false;
-        north_action->SetFocus();
+        north_card->SetFocus();
         constexpr std::string_view changed = R"OPENUI(snippets = SnippetCardBlock([SnippetCardItem("south", south, southValue), SnippetCardItem("north", north, northValue), late], "grid", true, @ToAssistant("Show report"), "4px")
 northValue = BoldText("number", "$19")
 overview = OverviewCardBlock([OverviewCardItem("revenue", revenue, revenueMetric), OverviewCardItem("cost", cost), OverviewCardItem("orders", orders), OverviewCardItem("margin", margin)], "grid", false, @ToAssistant("Open metric"), 6)
@@ -1143,17 +1211,17 @@ revenueMetric = MetricIndicatorInline("$44", "Total", {direction: "up", value: 8
         if (!require(panel_->apply_edit(session, changed) == UpdateResult::applied
                      && named<wxPanel>(*panel_, "north") == north && north->GetParent() == north_card
                      && named<wxPanel>(*panel_, "south") == south && south->GetParent() == south_card
-                     && snippet_grid->GetItem(1)->GetWindow() == north_card && action(*north_card) == north_action
-                     && wxWindow::FindFocus() == north_action && snippet_grid->GetHGap() == snippets->FromDIP(4)
+                     && snippet_grid->GetItem(1)->GetWindow() == north_card
+                     && wxWindow::FindFocus() == north_card && snippet_grid->GetHGap() == snippets->FromDIP(4)
                      && named<wxPanel>(*panel_, "overview") == overview && revenue->GetParent() == revenue_card
                      && named<wxPanel>(*panel_, "revenueMetric") == metric && overview_grid->GetCols() == 2
                      && overview_track->GetViewStart().x == 0,
                      "card ID reorder or carousel-to-grid edit replaced a native card or lost focus")) return false;
-        command(*north_action, wxEVT_BUTTON);
+        press_enter(*north_card);
         if (!require(actions_ == before + 2 && action_->context_json ==
                      R"CTX("Selected item: {\"itemIndex\":1,\"itemId\":\"north\",\"itemTitle\":\"North\",\"itemSubtitle\":\"Region\",\"itemValue\":\"$19\"}")CTX",
                      "reordered snippet action used stale item context")) return false;
-        command(*overview_action, wxEVT_BUTTON);
+        press_enter(*revenue_card);
         if (!require(actions_ == before + 3 && action_->message == "Open metric" && action_->context_json ==
                      R"CTX("Selected item: {\"itemIndex\":0,\"itemId\":\"revenue\",\"itemTitle\":\"Revenue\",\"itemSubtitle\":\"Current\",\"itemMetricValue\":\"$44\"}")CTX",
                      "overview action did not use the edited metric context")) return false;
@@ -1162,30 +1230,57 @@ revenueMetric = MetricIndicatorInline("$44", "Total", {direction: "up", value: 8
         wxTheApp->Yield(true);
         panel_->Layout();
         wxTheApp->Yield(true);
-        if (!require(snippet_grid->GetCols() == 1 && snippet_grid->GetItem(1)->GetWindow() == north_card,
+        if (!require(snippet_grid->GetCols() == 1 && snippet_grid->GetItem(1)->GetWindow() == north_card
+                     && north->GetToolTipText().empty(),
                      "responsive card grid failed to reflow without replacing cards")) return false;
         if (!require(panel_->apply_edit(session, R"(overview = OverviewCardBlock([OverviewCardItem("revenue", revenue, revenueMetric), OverviewCardItem("cost", cost), OverviewCardItem("orders", orders), OverviewCardItem("margin", margin)], "grid", false, null, 6))") == UpdateResult::applied
-                     && revenue->GetParent() == revenue_card && action(*revenue_card) == overview_action
-                     && !overview_action->IsShown() && !overview_action->IsEnabled(),
-                     "removing a shared card action replaced or enabled its button")) return false;
-        command(*overview_action, wxEVT_BUTTON);
+                     && revenue->GetParent() == revenue_card && plain(*revenue_card),
+                     "removing a shared card action replaced the card or left it clickable")) return false;
+        press_enter(*revenue_card);
         if (!require(actions_ == before + 3, "removed card action reached the host")) return false;
         const auto replay = panel_->begin_replay_stream();
         if (!require(replay && panel_->replace_document(replay, R"(root = OverviewCardBlock([OverviewCardItem("a", a), OverviewCardItem("b", Text("text", "B"))], "grid", true, @ToAssistant("Blocked"))
 a = Text("text", "A")
 )") == UpdateResult::applied, "card replay fixture failed")) return false;
         auto* replay_title = named<wxStaticText>(*panel_, "a");
-        return require(replay_title && action(*replay_title->GetParent())
-                       && !action(*replay_title->GetParent())->IsEnabled(), "card actions enabled in replay");
+        if (!require(replay_title && !replay_title->GetParent()->AcceptsFocus(), "card actions enabled in replay")) {
+            return false;
+        }
+        // A snippet side that is cut short shows its full heading and content as a tooltip.
+        const auto narrow = panel_->begin_stream();
+        if (!require(narrow && panel_->replace_document(narrow, R"(root = SnippetCardBlock([SnippetCardItem("wide", wide, Text("number", "$1")), SnippetCardItem("short", brief)], "grid")
+wide = IconText(Icon("check"), null, null, "A regional summary whose title runs far past the edge of its snippet card", "Quarter to date")
+brief = IconText(Icon("info"), null, null, "Short")
+)") == UpdateResult::applied,
+                     "snippet tooltip fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* wide = named<wxPanel>(*panel_, "wide");
+        auto* short_title = named<wxPanel>(*panel_, "brief");
+        return require(wide && short_title
+                       && wide->GetToolTipText() == "A regional summary whose title runs far past the edge of its snippet card\nQuarter to date"
+                       && short_title->GetToolTipText().empty(),
+                       "a cut-short snippet side has no tooltip, or a whole one has one");
     }
 
     bool verify_rich_cards() {
         const auto session = panel_->begin_stream();
-        constexpr std::string_view source = R"OPENUI(root = Stack([field, contexts, products, places])
+        // The risk card's picture arrives in a later chunk than its title tag.
+        constexpr std::string_view head = R"OPENUI(root = Stack([field, contexts, products, places])
 field = Input("name", "Name")
 contexts = ContextCardBlock([plan, risk], "carousel", true, @ToAssistant("Pick context"), 8)
 plan = ContextCardItem("plan", "Plan", "**Ready** now", "gray")
-risk = ContextCardItem("risk", Tag("Risk"), "Low", "gray", "asset:wide", "Wide sky")
+risk = ContextCardItem("risk", Tag("Risk"), "Low", "gray")OPENUI";
+        const auto risk_tag = [this] {
+            auto* risk = named<wxPanel>(*panel_, "risk");
+            return risk ? wxDynamicCast(find_child(*risk, [](wxWindow& child) {
+                auto* text = wxDynamicCast(&child, wxStaticText);
+                return text && text->GetLabelText() == "Risk";
+            }), wxStaticText) : nullptr;
+        };
+        if (!require(session && panel_->append_chunk(session, head) == UpdateResult::applied
+                     && risk_tag() && risk_tag()->GetForegroundColour() != *wxWHITE,
+                     "a context card's title tag did not stream in before its picture")) return false;
+        constexpr std::string_view source = R"OPENUI(, "asset:wide", "Wide sky")
 products = CompositeCardBlock([lamp, chair], "grid", false, @ToAssistant("Pick product", "Shop"))
 lamp = CompositeCardItem("lamp", ImageText("asset:tall", "Desk lamp", "Lamp", "Brass"), [Text("text", "Warm light"), TagBlock(["New", "Sale"])], {price: MetricIndicatorWithStrikethrough("$40", null, "$55"), button: buy})
 buy = Button("Buy", @ToAssistant("Buy lamp"))
@@ -1193,15 +1288,9 @@ chair = CompositeCardItem("chair", Text("text", "Chair"), [], {price: BoldText("
 places = VisualCardBlock([lisbon, coast], "grid", true, @ToAssistant("Pick place"))
 lisbon = VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:wide", Tag("City"), "Tram")
 )OPENUI";
-        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied,
+        if (!require(panel_->append_chunk(session, source) == UpdateResult::applied,
                      "rich card streaming fixture failed")) return false;
         wxTheApp->Yield(true);
-        const auto select = [](wxWindow& card) {
-            return wxDynamicCast(find_child(card, [](wxWindow& child) {
-                auto* button = wxDynamicCast(&child, wxButton);
-                return button && button->GetLabelText() == "Select";
-            }), wxButton);
-        };
         const auto has_text = [](wxWindow& card, const wxString& text) {
             return find_child(card, [&text](wxWindow& child) {
                 auto* label = wxDynamicCast(&child, wxStaticText);
@@ -1230,25 +1319,24 @@ lisbon = VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:w
         if (!require(field && contexts && products && places && plan && risk && lamp && chair && lisbon && buy
                      && buy->GetParent() != lamp && lamp->IsDescendant(buy),
                      "context, composite or visual cards did not project")) return false;
-        auto* plan_action = select(*plan);
-        auto* lamp_action = select(*lamp);
-        auto* lisbon_action = select(*lisbon);
         auto* context_grid = grid(*contexts);
         auto* product_grid = grid(*products);
         auto* place_grid = grid(*places);
-        if (!require(plan_action && lamp_action && lisbon_action && !plan_action->IsEnabled() && !lamp_action->IsEnabled()
+        if (!require(!plan->AcceptsFocus() && !lamp->AcceptsFocus() && !lisbon->AcceptsFocus()
                      && context_grid && context_grid->GetCols() == 2 && context_grid->GetHGap() == contexts->FromDIP(8)
                      && product_grid && product_grid->GetCols() == 2 && place_grid && place_grid->GetItemCount() == 1,
                      "rich card layout or streaming action state is incorrect")) return false;
-        if (!require(plan->UseBgCol() && !risk->UseBgCol() && has_text(*plan, "Plan") && has_text(*plan, "Ready")
-                     && !has_text(*plan, "**") && has_image(*risk) && has_text(*risk, "Risk") && has_text(*risk, "Low"),
-                     "context card tint, title, Markdown body or background image is incorrect")) return false;
+        if (!require(has_text(*plan, "Plan") && has_text(*plan, "Ready") && !has_text(*plan, "**")
+                     && has_text(*risk, "Risk") && has_text(*risk, "Low"),
+                     "context card title or Markdown body is incorrect")) return false;
+        if (!require(risk_tag() && risk_tag()->GetForegroundColour() == *wxWHITE,
+                     "a tag kept its plain look after its card's picture arrived")) return false;
         if (!require(has_image(*lamp) && has_text(*lamp, "Lamp") && has_text(*lamp, "Warm light") && has_text(*lamp, "New")
                      && has_text(*lamp, "$40") && has_text(*lamp, "$55") && has_text(*chair, "$90")
-                     && has_image(*lisbon) && has_text(*lisbon, "City") && has_text(*lisbon, "Lisbon"),
+                     && has_text(*lisbon, "City") && has_text(*lisbon, "Lisbon"),
                      "composite or visual card parts are missing")) return false;
         const auto before = actions_;
-        command(*plan_action, wxEVT_BUTTON);
+        press_enter(*plan);
         if (!require(actions_ == before, "streaming rich card dispatched an action")) return false;
         field->SetValue("Edited rich cards");
         field->SetFocus();
@@ -1257,33 +1345,46 @@ lisbon = VisualCardItem(BoldText("number", "Lisbon", "Portugal"), "pt", "asset:w
 )") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied
                      && named<wxPanel>(*panel_, "plan") == plan && named<wxPanel>(*panel_, "lamp") == lamp
                      && named<wxPanel>(*panel_, "lisbon") == lisbon && named<wxButton>(*panel_, "buy") == buy
-                     && place_grid->GetItemCount() == 2 && select(*plan) == plan_action
-                     && plan_action->IsEnabled() && lamp_action->IsEnabled() && buy->IsEnabled()
+                     && place_grid->GetItemCount() == 2
+                     && push_button(*plan, "Plan") && push_button(*lamp, "Lamp") && buy->IsEnabled()
                      && field->GetValue() == "Edited rich cards" && field->GetInsertionPoint() == 4
                      && wxWindow::FindFocus() == field,
                      "late rich card lost card identity, focus or field edit")) return false;
-        command(*lamp_action, wxEVT_BUTTON);
+        // A click on the card's text is the card's; a click on its Buy button is the button's.
+        auto* warm = wxDynamicCast(find_child(*lamp, [](wxWindow& child) {
+            auto* text = wxDynamicCast(&child, wxStaticText);
+            return text && text->IsShown() && text->GetLabelText() == "Warm light";
+        }), wxStaticText);
+        if (!require(warm && click(*warm) && wait_for([&] { return actions_ == before + 1; }), "a click on a card's text did not reach it")) {
+            return false;
+        }
         if (!require(actions_ == before + 1 && action_ && action_->message == "Pick product" && action_->context_json ==
                      R"CTX("Shop\nSelected item: {\"itemIndex\":0,\"itemId\":\"lamp\",\"itemHeaderTitle\":\"Lamp\",\"itemHeaderSubtitle\":\"Brass\",\"itemHeaderAlt\":\"Desk lamp\",\"itemBodyCount\":2,\"itemFooterPrice\":\"$40\",\"itemFooterButtonLabel\":\"Buy\"}")CTX",
                      "composite card action did not attach the upstream item context")) return false;
-        command(*buy, wxEVT_BUTTON);
-        if (!require(actions_ == before + 2 && action_->message == "Buy lamp", "composite footer button lost its own action")) return false;
+        if (!require(click(*buy) && wait_for([&] { return actions_ == before + 2; })
+                     && action_->message == "Buy lamp", "composite footer button lost its own action")) return false;
+        wxTheApp->Yield(true);
+        if (!require(actions_ == before + 2, "a click on the footer button also selected its card")) return false;
+        // Tab reaches the card first, then the controls inside it.
+        if (!require(focus_for_keys(*lamp) && simulator_.Char(WXK_TAB)
+                     && wait_for([&] { return wxWindow::FindFocus() == buy; }),
+                     "Tab did not move from a card to the button inside it")) return false;
         auto* coast = named<wxPanel>(*panel_, "coast");
-        if (!require(coast && select(*coast) && has_text(*coast, "Seaside") && !has_image(*coast),
-                     "late visual card did not project")) return false;
-        command(*select(*coast), wxEVT_BUTTON);
+        if (!require(coast && push_button(*coast, "Seaside") && has_text(*coast, "Seaside") && push_button(*lisbon, "Tram"),
+                     "late visual card did not project as a named button")) return false;
+        press_enter(*coast);
         if (!require(actions_ == before + 3 && action_->message == "Pick place" && action_->context_json ==
                      R"CTX("Selected item: {\"itemIndex\":1,\"itemId\":\"coast\",\"itemTag\":\"Coast\",\"itemBody\":\"Seaside\"}")CTX",
                      "visual card action did not attach the upstream item context")) return false;
-        plan_action->SetFocus();
+        plan->SetFocus();
         if (!require(panel_->apply_edit(session, R"(contexts = ContextCardBlock([risk, plan], "grid", true, @ToAssistant("Pick context"), 8)
 plan = ContextCardItem("plan", "Plan", "Updated", null)
 )") == UpdateResult::applied
-                     && named<wxPanel>(*panel_, "plan") == plan && select(*plan) == plan_action
-                     && context_grid->GetItem(1)->GetWindow() == plan && wxWindow::FindFocus() == plan_action
-                     && !plan->UseBgCol() && has_text(*plan, "Updated") && !has_text(*plan, "Ready"),
+                     && named<wxPanel>(*panel_, "plan") == plan && push_button(*plan, "Plan")
+                     && context_grid->GetItem(1)->GetWindow() == plan && wxWindow::FindFocus() == plan
+                     && has_text(*plan, "Updated") && !has_text(*plan, "Ready"),
                      "context card reorder or tint removal replaced the card or lost focus")) return false;
-        command(*plan_action, wxEVT_BUTTON);
+        press_enter(*plan);
         if (!require(actions_ == before + 4 && action_->message == "Pick context" && action_->context_json ==
                      R"CTX("Selected item: {\"itemIndex\":1,\"itemId\":\"plan\",\"itemTitle\":\"Plan\",\"itemBody\":\"Updated\"}")CTX",
                      "edited context card used stale item context")) return false;
@@ -1296,8 +1397,19 @@ a = CompositeCardItem("a", Text("text", "A"), [], {button: Button("Replay buy", 
             auto* button = wxDynamicCast(&child, wxButton);
             return button && button->GetLabelText() == "Replay buy";
         }), wxButton) : nullptr;
-        return require(replay_card && select(*replay_card) && !select(*replay_card)->IsEnabled()
-                       && replay_buy && !replay_buy->IsEnabled(), "rich card actions enabled in replay");
+        if (!require(replay_card && !replay_card->AcceptsFocus() && replay_buy && !replay_buy->IsEnabled(),
+                     "rich card actions enabled in replay")) return false;
+        // A card picture that cannot be shown is reported, and the card keeps its text.
+        const auto missing = panel_->begin_stream();
+        if (!require(missing && panel_->replace_document(missing, R"(root = VisualCardBlock([gone])
+gone = VisualCardItem(BoldText("number", "Porto"), "po", "asset:missing", Tag("City"), "River")
+)") == UpdateResult::applied, "missing card picture fixture failed")) return false;
+        auto* gone = named<wxPanel>(*panel_, "gone");
+        return require(gone && has_text(*gone, "Porto")
+                       && std::ranges::any_of(panel_->diagnostics(), [](const Diagnostic& diagnostic) {
+                              return diagnostic.code == "card-image-unavailable" && diagnostic.statement == "gone";
+                          }),
+                       "a missing card picture was not reported");
     }
 
     bool verify_carousel() {
@@ -1345,6 +1457,7 @@ four = TextContent("Four")
                      && previous->GetToolTipText() == "Previous slide"
                      && next->GetToolTipText() == "Next slide" && !previous->IsEnabled() && next->IsEnabled(),
                      "carousel slide styling, width or initial paging state is incorrect")) return false;
+        const auto sunk = first->GetBackgroundColour();
         const auto left = [track](wxWindow& slide) { return track->CalcUnscrolledPosition(slide.GetPosition()).x; };
         const auto view = [track] {
             int unit = 0;
@@ -1375,10 +1488,10 @@ five = TextContent("Five")
         wxTheApp->Yield(true);
         if (!require(named<wxPanel>(*panel_, "gallery") == gallery && slides->GetItemCount() == 5
                      && named<wxWindow>(*panel_, "one")->GetParent() == first && slides->GetItem(std::size_t{0})->GetWindow() == first
-                     && !first->UseBgCol() && view() == paged && open->IsEnabled()
+                     && first->GetBackgroundColour() != sunk && view() == paged && open->IsEnabled()
                      && field->GetValue() == "Edited carousel" && field->GetInsertionPoint() == 3
                      && wxWindow::FindFocus() == field,
-                     "late slide replaced slides, lost the page, focus or field edit")) return false;
+                     "late slide replaced slides, kept the sunk fill, lost the page, focus or field edit")) return false;
         const auto before = actions_;
         command(*open, wxEVT_BUTTON);
         if (!require(actions_ == before + 1 && action_ && action_->message == "Open one",
@@ -1824,6 +1937,7 @@ nick = Input("nick", "Nickname")
     std::optional<ActionEvent> action_;
     std::size_t actions_ = 0;
     bool pressed_ = false;
+    bool focus_arrived_ = false;
     std::chrono::steady_clock::time_point deadline_;
     bool preview_;
     bool assets_registered_ = false;
@@ -1835,6 +1949,11 @@ class CatalogApp final : public wxApp {
 public:
     bool OnInit() override {
         const bool preview = argc == 2 && wxString(argv[1]) == "--preview";
+#ifdef __WXGTK__
+        // The simulated keys go through GTK's own input method rather than a desktop input
+        // daemon, such as IBus, which can drop a key on a display it does not serve.
+        wxSetEnv("GTK_IM_MODULE", "gtk-im-context-simple");
+#endif
         auto* frame = new CatalogFrame(preview);
         frame->Show();
         frame->Raise();

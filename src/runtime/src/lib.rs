@@ -1024,6 +1024,20 @@ impl Snapshot {
                 self.nodes[child].extent = count;
             }
         }
+        if self.nodes[index].flags & LIST_BLOCK != 0 {
+            // Each item carries the list's item count, so the last one drops its divider, and
+            // bit 0 says whether any item has a subtitle, which sizes every indicator alike.
+            let rows: Vec<_> = (index + 1..self.nodes.len())
+                .filter(|&child| {
+                    self.nodes[child].parent == index && self.nodes[child].kind == LIST_ITEM
+                })
+                .collect();
+            let subtitles = rows.iter().any(|&row| !self.nodes[row].hint.is_empty());
+            let count = i32::try_from(rows.len()).unwrap_or(i32::MAX >> 1);
+            for row in rows {
+                self.nodes[row].extent = (count << 1) | i32::from(subtitles);
+            }
+        }
         Ok(())
     }
 }

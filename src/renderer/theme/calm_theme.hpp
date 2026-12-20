@@ -11,6 +11,7 @@
 #include <wx/window.h>
 
 #include <chrono>
+#include <optional>
 
 class wxButton;
 class wxTextCtrl;
@@ -35,7 +36,9 @@ struct CalmPalette {
     wxColour on_accent;
 
     // Status tones for callouts and tags: neutral, info, success, warning or danger.
-    Tone tone(const wxString& name) const;
+    Tone tone(const wxString& name) const { return tone(name, surface); }
+    // The same tone tinted over a background other than the surface, such as the page.
+    Tone tone(const wxString& name, const wxColour& behind) const;
 };
 
 CalmPalette calm_palette();
@@ -88,6 +91,21 @@ public:
 protected:
     ~Arrives() = default;
 };
+
+// A surface that paints behind the tags on it and restyles their pills, as upstream's image
+// cards do with translucent dark tags. Tags use the nearest one among their ancestors.
+class TagSurface {
+public:
+    // The pill fill and text for a tag of this tone, or nothing to keep the tag's own look.
+    // When it gives one, the tag paints no background of its own around the pill.
+    virtual std::optional<Tone> tag_tone(const wxString& tone) const = 0;
+
+protected:
+    ~TagSurface() = default;
+};
+
+// The restyled look for a tag inside window, from the nearest TagSurface around it.
+std::optional<Tone> surface_tag_tone(const wxWindow& window, const wxString& tone);
 
 // Applies the Calm button style: Button variant bits 0-1 (primary, secondary, tertiary),
 // destructive bit 2 and size bits 3-4 (medium, small, extra-small, large). An icon-only

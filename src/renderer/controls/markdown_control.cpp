@@ -206,6 +206,7 @@ void MarkdownLabel::render(std::string_view source) {
     // wxGTK's GetLabelText strips a decoded literal ampersand as a mnemonic.
     // Keep the semantic plain value for hosts and native label queries.
     plain_ = plain;
+    linked_ = linked;
 #if defined(__linux__) && defined(__WXGTK3__)
     if (linked) {
         // wxWidgets' markup has no links, so the label takes this markup from GTK directly.

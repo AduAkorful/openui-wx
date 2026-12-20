@@ -72,7 +72,7 @@ void FlexBoxSizer::RepositionChildren(const wxSize& minimum) {
     }
 }
 
-FlexPanel::FlexPanel(wxWindow* parent) : wxPanel(parent), arrival_(*this) {
+FlexPanel::FlexPanel(wxWindow* parent) : DisplayPanel(parent), arrival_(*this) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     apply_background();
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {

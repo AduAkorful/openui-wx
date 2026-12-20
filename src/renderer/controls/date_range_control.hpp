@@ -1,5 +1,7 @@
 #pragma once
 
+#include "controls/display_panel.hpp"
+
 #include <wx/panel.h>
 
 #include <functional>
@@ -12,7 +14,7 @@ namespace openui::wx::detail {
 
 // DatePicker's range mode: start and end dates as two native pickers. The runtime
 // value is "FROM/TO" with ISO dates, where either side may be empty.
-class DateRangeControl final : public wxPanel {
+class DateRangeControl final : public DisplayPanel {
 public:
     explicit DateRangeControl(wxWindow* parent);
 

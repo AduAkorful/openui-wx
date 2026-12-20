@@ -1021,6 +1021,17 @@ impl Snapshot {
         };
         let own = |name: &str| element.props.get(name).and_then(Value::as_str);
         let id = own("id");
+        // Upstream shows a snippet side's full text as a tooltip when it is cut short.
+        let tooltip = (element.name == "SnippetCardItem").then(|| {
+            ["lhs:title", "lhs:subtitle", "rhs:value", "rhs:subtext"]
+                .into_iter()
+                .map(|path| {
+                    let (slot, name) = path.split_once(':').unwrap_or_default();
+                    Cell::label(string(slot, name).unwrap_or(""))
+                })
+                .collect::<Vec<_>>()
+        });
+        let value = child("rhs").is_some();
         let text = |value: Option<&str>| value.map(serde_json::Value::from);
         // Each card type mirrors its upstream renderer: the action label and the
         // item context fields, in their upstream insertion order.
@@ -1159,6 +1170,11 @@ impl Snapshot {
         }
         let node = &mut self.nodes[index];
         node.text = label;
+        if let Some(tooltip) = tooltip {
+            // A snippet without a value shows a chevron in its place when it is clickable.
+            node.aux = i32::from(value);
+            node.data.push(tooltip);
+        }
         if plan.is_some() || unsupported {
             node.flags |= CARD_ACTION;
             node.interaction = Interaction::Button {
@@ -1185,22 +1201,17 @@ impl Snapshot {
         Ok(())
     }
 
-    /// Projects the card's own image and plain-string title ahead of its element slots.
+    /// Projects the card's background image and plain-string title ahead of its element slots.
     pub(super) fn card_item_prefix(&mut self, element: &Element, index: usize) -> Result<(), ()> {
         if matches!(element.name.as_str(), "ContextCardItem" | "VisualCardItem") {
             let source = prop(element, "bgImageSrc");
             if !source.is_empty() {
+                // Upstream paints the image behind the whole card, so it rides on the card:
+                // one row of its source and alt text.
                 let statement = self.nodes[index].statement.clone();
-                let node = Node {
-                    kind: MEDIA,
-                    component: "Image".to_owned(),
-                    text: self.media_source(source, &statement),
-                    hint: prop(element, "bgImageAlt").to_owned(),
-                    aux: 320,
-                    extent: 180,
-                    ..Node::default()
-                };
-                self.push_card_part(index, "bgImage", node)?;
+                let source = self.media_source(source, &statement);
+                let alt = prop(element, "bgImageAlt");
+                self.nodes[index].data = vec![vec![Cell::label(source), Cell::label(alt)]];
             }
         }
         if element.name == "ContextCardItem" {
@@ -1952,6 +1963,13 @@ overviews = OverviewCardBlock([OverviewCardItem("revenue", Text("text", "Revenue
             .unwrap();
         assert_eq!(snippet.kind, CARD_ITEM);
         assert_eq!(snippet.flags, CARD_SNIPPET | CARD_ACTION);
+        // The tooltip row holds each side's heading and content; aux says the value is there.
+        let tooltip: Vec<_> = snippet.data[0]
+            .iter()
+            .map(|cell| cell.text.as_str())
+            .collect();
+        assert_eq!(tooltip, ["North", "Region", "$12", ""]);
+        assert_eq!(snippet.aux, 1);
         let key = snippet.key.clone();
         let block = page
             .snapshot
@@ -2094,17 +2112,19 @@ visuals = VisualCardBlock([VisualCardItem(BoldText("number", "Lisbon", "Portugal
             (body.kind, body.flags, body.bold, body.text.as_str()),
             (LABEL, MARKDOWN_LABEL, true, "**Ready** now")
         );
-        // A background image replaces the tint and comes before the tag title.
+        // A background image replaces the tint and rides on the card as its source and alt.
         let risk = find(&page, "card:4:risk");
         assert_eq!(nodes!()[risk].flags, CARD_ACTION);
-        let image = &nodes!()[risk + 1];
-        assert_eq!(
-            (image.kind, image.text.as_str(), image.hint.as_str()),
-            (MEDIA, "asset:sky", "Sky")
-        );
+        fn picture(page: &Session, card: usize) -> Vec<String> {
+            page.snapshot.nodes[card].data[0]
+                .iter()
+                .map(|cell| cell.text.clone())
+                .collect()
+        }
+        assert_eq!(picture(&page, risk), ["asset:sky", "Sky"]);
         assert!(
-            nodes!()[risk + 2].key.ends_with("/title:Tag:inline")
-                && nodes!()[risk + 2].text == "Risk"
+            nodes!()[risk + 1].key.ends_with("/title:Tag:inline")
+                && nodes!()[risk + 1].text == "Risk"
         );
         assert_eq!(
             nodes!()
@@ -2177,10 +2197,10 @@ Selected item: {"itemIndex":1,"itemId":"chair","itemBodyCount":0,"itemFooterPric
         assert_eq!(page.events[0].message, "Buy lamp");
 
         let lisbon = find(&page, "card:2:pt");
-        assert_eq!(nodes!()[lisbon + 1].kind, MEDIA);
+        assert_eq!(picture(&page, lisbon), ["asset:lisbon", "Tram"]);
         assert!(
-            nodes!()[lisbon + 2].key.ends_with("/tag:Tag:inline")
-                && nodes!()[lisbon + 3].key.ends_with("/body:BoldText:inline")
+            nodes!()[lisbon + 1].key.ends_with("/tag:Tag:inline")
+                && nodes!()[lisbon + 2].key.ends_with("/body:BoldText:inline")
         );
         page.click(lisbon).unwrap();
         assert_eq!(
@@ -2227,6 +2247,14 @@ Selected item: {"itemIndex":1,"itemId":"chair","itemBodyCount":0,"itemFooterPric
                 .iter()
                 .all(|node| node.flags & CARD_CAROUSEL == 0)
         );
+        // A snippet without a value says so, for the chevron that takes its place.
+        let lone = mixed
+            .snapshot
+            .nodes
+            .iter()
+            .find(|node| node.kind == CARD_ITEM && node.flags & CARD_SNIPPET != 0)
+            .unwrap();
+        assert_eq!((lone.aux, lone.data[0][0].text.as_str()), (0, ""));
     }
 
     #[test]
@@ -2260,6 +2288,9 @@ previous = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "
         assert_eq!(first.aux, 1);
         assert_eq!(first.flags, LIST_IMAGE | LIST_SMALL | LIST_ACTION);
         assert_eq!(first.data[0][0].text, "asset:wide");
+        // Every item carries the list's count, and bit 0 says some item has a subtitle.
+        assert_eq!(first.extent, (2 << 1) | 1);
+        assert_eq!(page.snapshot.nodes[index("second")].extent, (2 << 1) | 1);
         assert_eq!(page.snapshot.nodes[index("second")].aux, 2);
         assert_eq!(
             page.snapshot.nodes[index("second")].flags,

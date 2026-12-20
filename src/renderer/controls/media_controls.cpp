@@ -162,10 +162,10 @@ wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int 
 }
 
 MediaControl::MediaControl(wxWindow* parent)
-    : wxPanel(parent), layout_(new wxBoxSizer(wxVERTICAL)),
+    : DisplayPanel(parent), layout_(new wxBoxSizer(wxVERTICAL)),
       bitmap_(new wxStaticBitmap(this, wxID_ANY, wxBitmapBundle{})),
       caption_(new wxStaticText(this, wxID_ANY, {})),
-      text_panel_(new wxPanel(this)), title_(new wxStaticText(text_panel_, wxID_ANY, {})),
+      text_panel_(new DisplayPanel(this)), title_(new wxStaticText(text_panel_, wxID_ANY, {})),
       subtitle_(new wxStaticText(text_panel_, wxID_ANY, {})) {
     auto* media = new wxBoxSizer(wxVERTICAL);
     media->Add(bitmap_, 0, wxALIGN_CENTER_HORIZONTAL);
@@ -257,9 +257,9 @@ void bind_click(wxWindow& window, const Handler& handler) {
 
 // One gallery tile: the picture fills the tile with rounded corners, and brightens slightly
 // under the pointer. An unapproved source shows a recessed tile with its alt text.
-class GalleryTile final : public wxPanel {
+class GalleryTile final : public DisplayPanel {
 public:
-    explicit GalleryTile(wxWindow* parent) : wxPanel(parent) {
+    explicit GalleryTile(wxWindow* parent) : DisplayPanel(parent) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         unavailable_label_ = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                               wxALIGN_CENTRE_HORIZONTAL);
@@ -337,7 +337,7 @@ private:
 };
 
 GalleryControl::GalleryControl(wxWindow* parent)
-    : wxPanel(parent), layout_(new wxGridBagSizer(FromDIP(8), FromDIP(8))),
+    : DisplayPanel(parent), layout_(new wxGridBagSizer(FromDIP(8), FromDIP(8))),
       show_all_(new wxButton(this, wxID_ANY, "View larger")) {
     // Tiles round their corners against this colour.
     SetBackgroundColour(parent->GetBackgroundColour());

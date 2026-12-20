@@ -61,7 +61,7 @@ wxString tick_caption(double value, double magnitude) {
 } // namespace
 
 Chart::Chart(wxWindow* parent)
-    : wxPanel(parent), canvas_(new wxPanel(this)), values_button_(new wxButton(this, wxID_ANY, "Show chart values")),
+    : DisplayPanel(parent), canvas_(new DisplayPanel(this)), values_button_(new wxButton(this, wxID_ANY, "Show chart values")),
       values_(new wxDataViewListCtrl(this, wxID_ANY)) {
     auto* layout = new wxBoxSizer(wxVERTICAL);
     SetSizer(layout);

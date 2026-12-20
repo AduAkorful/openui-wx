@@ -111,7 +111,7 @@ wxString escape_markup(const wxString& text) {
 } // namespace
 
 SwitchRow::SwitchRow(wxWindow* parent)
-    : wxPanel(parent), title_(new wxStaticText(this, wxID_ANY, {})), description_(new wxStaticText(this, wxID_ANY, {})) {
+    : DisplayPanel(parent), title_(new wxStaticText(this, wxID_ANY, {})), description_(new wxStaticText(this, wxID_ANY, {})) {
     auto font = title_->GetFont();
     font.SetWeight(wxFONTWEIGHT_MEDIUM);
     title_->SetFont(font);

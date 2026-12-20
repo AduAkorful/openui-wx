@@ -1,5 +1,7 @@
 #pragma once
 
+#include "controls/display_panel.hpp"
+
 #include "controls/data_table.hpp"
 
 #include <wx/panel.h>
@@ -19,7 +21,7 @@ namespace openui::wx::detail {
 
 // A spreadsheet-like table with native cell editors. Edits stay local, as in upstream's grid,
 // until Save Changes writes the whole table as one form field.
-class EditableTableControl final : public wxPanel {
+class EditableTableControl final : public DisplayPanel {
 public:
     explicit EditableTableControl(wxWindow* parent);
 

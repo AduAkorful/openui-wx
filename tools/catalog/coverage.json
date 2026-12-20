@@ -74,13 +74,13 @@
     ],
     "Tag": [
       "Native",
-      "A pill tinted for the variant, holding native text, with an optional leading icon in the variant's text colour and sm, md and lg sizes.",
+      "A pill tinted for the variant, holding native text, with an optional leading icon in the variant's text colour and sm, md and lg sizes. On a card's picture a tag is translucent black with white text, as upstream.",
       "",
       "installed_sdk.native_catalog"
     ],
     "TagBlock": [
       "Native",
-      "Each tag drawn as a neutral pill holding native text, wrapping onto new lines, in sm, md and lg sizes.",
+      "Each tag drawn as a neutral pill holding native text, wrapping onto new lines, in sm, md and lg sizes. The neutral pill is a wash of the text colour over what is behind it, so it keeps its contrast on light and dark pages.",
       "",
       "installed_sdk.native_catalog"
     ],
@@ -392,8 +392,8 @@
     ],
     "ListItem": [
       "Native",
-      "Native title, subtitle, optional thumbnail fallback and labelled action button in a ListBlock. Actions use the page scope and are disabled during replay.",
-      "The whole row is not clickable; the action icon is not drawn.",
+      "A row in a ListBlock with title, subtitle, a rounded thumbnail or number, and the action label followed by a chevron. With an action the whole row is one focusable button named for the action label and title: a click, Enter or Space runs it, and hover or focus darkens its thumbnail and chevron. Rows with actions are divided by hairlines. Actions use the page scope and are disabled during replay.",
+      "",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "MetricIndicatorInline": [
@@ -411,13 +411,13 @@
     "SnippetCardBlock": [
       "Native",
       "Native bounded responsive two-column grid with configurable gap, keyed cards and shared action.",
-      "Card surfaces are not clickable; grid styling does not exactly match upstream.",
+      "Grid styling does not exactly match upstream.",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "SnippetCardItem": [
       "Native",
-      "Native bordered row card with rendered IconText or ImageText and optional Text or BoldText, stable explicit ID, labelled action and typed item context.",
-      "No tooltip; layout styling does not exactly match upstream.",
+      "A rounded card with rendered IconText or ImageText and optional Text or BoldText, stable explicit ID and typed item context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron stands in for a missing value. While a side is cut short, its full heading and content show as a tooltip, as upstream.",
+      "",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "OverviewCardBlock": [
@@ -428,8 +428,8 @@
     ],
     "OverviewCardItem": [
       "Native",
-      "Native bordered column card with rendered media or text heading and optional metric, stable explicit ID and current shared-action context.",
-      "No tooltip; the card surface is not clickable.",
+      "A rounded column card with rendered media or text heading and optional metric, stable explicit ID and current shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron sits in its top row.",
+      "",
       "card_items_use_ids_and_current_item_action_context, installed_sdk.native_catalog"
     ],
     "ContextCardBlock": [
@@ -440,8 +440,8 @@
     ],
     "ContextCardItem": [
       "Native",
-      "Native bordered card with plain or Tag title, bold inline Markdown body, theme-aware gray tint and stable explicit ID. A host-approved background image renders as a bounded banner above the text and replaces the tint.",
-      "The image is a banner rather than a full-bleed overlay; tags are not pills; the surface is not clickable.",
+      "A borderless rounded card with a plain or Tag title in secondary text above a heavy inline Markdown body, a gray wash and a stable explicit ID. A host-approved background image fills the card under a dark overlay, with white text and translucent tags. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron sits beside the title. A card on a picture is named by the picture's alt text, as upstream.",
+      "",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "CompositeCardBlock": [
@@ -452,8 +452,8 @@
     ],
     "CompositeCardItem": [
       "Native",
-      "Native bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context.",
-      "Body sizing is not compacted; the surface is not clickable.",
+      "A bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. The footer button keeps its own clicks and follows the card in Tab order.",
+      "Body sizing is not compacted.",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "VisualCardBlock": [
@@ -464,8 +464,8 @@
     ],
     "VisualCardItem": [
       "Native",
-      "Native bordered card with a host-approved background image as a bounded banner, Tag and BoldText body, stable explicit ID and shared-action context.",
-      "The photo is a banner rather than a full-bleed overlay; tags are not pills; the surface is not clickable.",
+      "A card at least 280 pixels tall: a host-approved picture fills it behind a darkening gradient, a translucent Tag sits at the top, and the BoldText body sits on a panel at its foot. Stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, hovering flattens its shadow and focus draws an accent ring. A chevron badge sits at the top right, and the card is named by the picture's alt text, as upstream.",
+      "",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "Slice": [

@@ -57,12 +57,12 @@ const NativeCell& empty_cell() {
 
 } // namespace
 
-EditableTableControl::EditableTableControl(wxWindow* parent) : wxPanel(parent) {
+EditableTableControl::EditableTableControl(wxWindow* parent) : DisplayPanel(parent) {
     grid_ = new wxDataViewListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                    wxDV_ROW_LINES | wxDV_VERT_RULES | wxDV_SINGLE);
     grid_->SetMinSize({FromDIP(200), FromDIP(150)});
     grid_->Bind(wxEVT_DATAVIEW_ITEM_VALUE_CHANGED, &EditableTableControl::changed, this);
-    bar_ = new wxPanel(this);
+    bar_ = new DisplayPanel(this);
     count_ = new wxStaticText(bar_, wxID_ANY, wxString{});
     reset_ = new wxButton(bar_, wxID_ANY, "Reset");
     save_ = new wxButton(bar_, wxID_ANY, "Save Changes");

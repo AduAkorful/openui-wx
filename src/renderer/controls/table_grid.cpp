@@ -11,7 +11,7 @@
 
 namespace openui::wx::detail {
 
-TableGrid::TableGrid(wxWindow* parent) : wxPanel(parent), cells_(new wxFlexGridSizer(1, 0, 0)) {
+TableGrid::TableGrid(wxWindow* parent) : DisplayPanel(parent), cells_(new wxFlexGridSizer(1, 0, 0)) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     // Cells such as tags read their surroundings from this colour.
     SetBackgroundColour(parent->GetBackgroundColour());

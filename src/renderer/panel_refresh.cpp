@@ -133,6 +133,13 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
                     if (horizontal && detail::copy(node.component) == "Card") proportion = 1;
                 }
             }
+            if (node.parent != no_parent && views[node.parent].kind == NodeKind::card_item) {
+                // A card lays out its own slots; the slot follows the card's key in the part's.
+                const auto& parent_key = keys[node.parent];
+                const auto slot = std::string_view(key).substr(parent_key.size() + 1);
+                auto& card = static_cast<detail::CardItemControl&>(*widgets_.at(parent_key).window);
+                card.arrange(*widget.window, slot.substr(0, slot.find(':')), proportion, flags, border);
+            }
             if (!item || item->GetWindow() != widget.window) {
                 owner->Detach(widget.window);
                 owner->Insert(position, widget.window, proportion, flags, border);
@@ -155,7 +162,9 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
             if (page != wxNOT_FOUND && book->GetSelection() != page) book->ChangeSelection(page);
         }
     }
-    if (focus && wxWindow::FindFocus() != focus.get() && focus->IsShownOnScreen() && focus->IsEnabled()) {
+    // A control the update made unfocusable, such as a row that lost its action, stays let go.
+    if (focus && wxWindow::FindFocus() != focus.get() && focus->IsShownOnScreen() && focus->IsEnabled()
+        && focus->AcceptsFocus()) {
         focus->SetFocus();
     }
 

@@ -183,7 +183,7 @@ CalmPalette calm_palette() {
     return palette;
 }
 
-Tone CalmPalette::tone(const wxString& name) const {
+Tone CalmPalette::tone(const wxString& name, const wxColour& behind) const {
     struct Hue {
         const char* name;
         wxColour base;
@@ -198,10 +198,19 @@ Tone CalmPalette::tone(const wxString& name) const {
     }};
     for (const auto& hue : hues) {
         if (name == hue.name) {
-            return {mix(surface, hue.base, dark ? 0.17 : 0.11), dark ? hue.dark_ink : hue.light_ink};
+            return {mix(behind, hue.base, dark ? 0.17 : 0.11), dark ? hue.dark_ink : hue.light_ink};
         }
     }
-    return {mix(surface, ink, dark ? 0.08 : 0.05), sub};
+    // A light page is close to white, so a neutral pill needs a firmer tint to stand out on it.
+    return {mix(behind, ink, 0.08), sub};
+}
+
+std::optional<Tone> surface_tag_tone(const wxWindow& window, const wxString& tone) {
+    for (const auto* ancestor = window.GetParent(); ancestor; ancestor = ancestor->GetParent()) {
+        if (const auto* surface = dynamic_cast<const TagSurface*>(ancestor)) return surface->tag_tone(tone);
+        if (ancestor->IsTopLevel()) break;
+    }
+    return std::nullopt;
 }
 
 int raised_margin(const wxWindow& window) { return window.FromDIP(5); }

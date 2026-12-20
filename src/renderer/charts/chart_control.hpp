@@ -1,5 +1,7 @@
 #pragma once
 
+#include "controls/display_panel.hpp"
+
 #include "controls/data_table.hpp"
 
 #include <wx/panel.h>
@@ -13,7 +15,7 @@ class wxPaintEvent;
 
 namespace openui::wx::detail {
 
-class Chart final : public wxPanel {
+class Chart final : public DisplayPanel {
 public:
     explicit Chart(wxWindow* parent);
     bool update(NativeRows rows, wxString x_label, wxString y_label, int height, std::uint32_t flags);
