@@ -37,7 +37,7 @@ public:
 
     // `steps` is the last tick; `low` and `high` are thumb ticks. Returns true if anything changed.
     bool update(int steps, int low, int high, const wxString& name, const wxString& value);
-    // Marks the steps under the track, as `MarkedSlider` does. Returns true if it changed.
+    // Dots the steps inside a wider track, as upstream's discrete variant. Returns true if it changed.
     bool set_marked(bool marked);
     // The label screen readers name the slider by, such as its FormControl's; the field's own
     // name when empty. The current range follows it in the accessible name.

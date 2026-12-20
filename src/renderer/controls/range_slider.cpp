@@ -17,9 +17,11 @@ namespace {
 
 constexpr int thumb_dip = 18;
 constexpr int track_dip = 4;
-// The closest two marks may sit, and how far they reach below the track.
+// The closest two step marks may sit.
 constexpr int mark_gap_dip = 6;
-constexpr int mark_dip = 5;
+// A discrete range slider's track and the dots it holds, as upstream's.
+constexpr int marked_track_dip = 10;
+constexpr int dot_dip = 4;
 
 } // namespace
 
@@ -94,9 +96,7 @@ RangeSlider::RangeSlider(wxWindow* parent)
     });
 }
 
-wxSize RangeSlider::DoGetBestClientSize() const {
-    return FromDIP(wxSize(200, thumb_dip + 10 + (marked_ ? 2 * mark_dip : 0)));
-}
+wxSize RangeSlider::DoGetBestClientSize() const { return FromDIP(wxSize(200, thumb_dip + 10)); }
 
 bool RangeSlider::update(int steps, int low, int high, const wxString& name, const wxString& value) {
     steps = std::max(1, steps);
@@ -227,23 +227,22 @@ void RangeSlider::paint() {
     gc->DrawRectangle(0, 0, size.x, size.y);
 
     const double middle = size.y / 2.0;
-    const double track = FromDIP(track_dip);
+    // A discrete slider widens its track to upstream's 10 pixels to hold its step dots.
+    const double track = FromDIP(marked_ ? marked_track_dip : track_dip);
     const double radius = FromDIP(thumb_dip) / 2.0;
     const auto accent = IsEnabled() ? palette.accent : mix(palette.line, palette.sub, 0.4);
     paint_rounded(*gc, {radius, middle - track / 2, size.x - 2 * radius, track}, track / 2, palette.line);
     const double from = x_of(low_), to = x_of(high_);
     paint_rounded(*gc, {from, middle - track / 2, to - from, track}, track / 2, accent);
     if (const int stride = marked_ ? mark_stride(steps_, x_of(steps_) - x_of(0), FromDIP(mark_gap_dip)) : 0) {
-        // Under the track as the toolkit marks a single-thumb slider, in the accent between the thumbs.
-        const double top = middle + radius + FromDIP(1), length = FromDIP(mark_dip);
-        const double pen = std::max(1, FromDIP(1));
+        // Upstream's dots inside the track: the foreground between the thumbs, muted elsewhere.
+        const double dot = FromDIP(dot_dip);
+        gc->SetPen(*wxTRANSPARENT_PEN);
         for (int tick = 0;; tick = std::min(tick + stride, steps_)) {
-            const double x = std::round(x_of(tick) - pen / 2) + pen / 2;
-            gc->SetPen(wxPen(tick >= low_ && tick <= high_ ? accent : palette.sub, pen));
-            gc->StrokeLine(x, top, x, top + length);
+            gc->SetBrush(wxBrush(tick >= low_ && tick <= high_ ? palette.ink : palette.sub));
+            gc->DrawEllipse(x_of(tick) - dot / 2, middle - dot / 2, dot, dot);
             if (tick == steps_) break;
         }
-        gc->SetPen(*wxTRANSPARENT_PEN);
     }
 
     const bool focused = HasFocus();

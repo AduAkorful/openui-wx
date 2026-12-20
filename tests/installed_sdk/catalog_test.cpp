@@ -103,6 +103,26 @@ Function gtk(const char* name) {
     return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
 }
 
+// The red, green and blue sums of a row of screen pixels, read afresh through GDK: GTK 3's
+// wxScreenDC can keep showing what the screen held when it was first read.
+std::vector<int> screen_row(wxPoint at, int width) {
+    static const auto root = gtk<void* (*)()>("gdk_get_default_root_window");
+    static const auto grab = gtk<void* (*)(void*, int, int, int, int)>("gdk_pixbuf_get_from_window");
+    static const auto pixels = gtk<unsigned char* (*)(void*)>("gdk_pixbuf_get_pixels");
+    static const auto channels = gtk<int (*)(void*)>("gdk_pixbuf_get_n_channels");
+    static const auto unref = gtk<void (*)(void*)>("g_object_unref");
+    std::vector<int> sums;
+    void* row = root && grab && pixels && channels && unref && width > 0 ? grab(root(), at.x, at.y, width, 1) : nullptr;
+    if (!row) return sums;
+    const auto* data = pixels(row);
+    for (int x = 0; x < width; ++x) {
+        const auto* pixel = data + x * channels(row);
+        sums.push_back(pixel[0] + pixel[1] + pixel[2]);
+    }
+    unref(row);
+    return sums;
+}
+
 // The GtkSwitch inside a SwitchItem's row, if there is one.
 wxWindow* native_switch(wxWindow& row) {
     static const auto type = gtk<unsigned long (*)()>("gtk_switch_get_type");
@@ -2992,8 +3012,7 @@ price = Slider("price", "continuous", 0, 500, 10, [260, 80], "Nightly price")
                      "the range slider did not submit both values"))
             return false;
 
-        // The discrete variant marks its steps under the track, as the single-thumb slider does.
-        const auto unmarked = slider->GetBestSize().y;
+        // The discrete variant dots its steps inside the track, as upstream's.
         const auto marked = panel_->begin_stream();
         if (!require(marked
                          && panel_->append_chunk(
@@ -3006,8 +3025,22 @@ price = Slider("price", "discrete", 0, 500, 10, [260, 80], "Nightly price")
             return false;
         wxTheApp->Yield(true);
         auto* discrete = named<wxControl>(*panel_, "price");
-        return require(discrete && discrete->GetBestSize().y > unmarked,
-                       "a discrete range slider does not mark its steps");
+        if (!require(discrete && discrete->IsShownOnScreen(), "the discrete range slider is missing")) return false;
+        discrete->Refresh();
+        discrete->Update();
+        wxTheApp->Yield(true);
+        // Along the track before the lower thumb, the dots break up the track's even colour.
+        const int start = discrete->FromDIP(10);
+        const int span = discrete->GetClientSize().x * 14 / 100 - start;
+        const auto row = discrete->ClientToScreen(wxPoint(start, discrete->GetClientSize().y / 2));
+        int darkest = 3 * 255, lightest = 0;
+#if defined(__WXGTK3__)
+        for (const int sum : screen_row(row, span)) {
+            darkest = std::min(darkest, sum);
+            lightest = std::max(lightest, sum);
+        }
+#endif
+        return require(lightest - darkest > 60, "a discrete range slider does not dot its steps in the track");
     }
 
     // Upstream's ARIA, as GTK reports it to screen readers: headings, alerts, separators, form
@@ -3437,10 +3470,15 @@ wrapped = Stack([)OPENUI";
         wxTheApp->Yield(true);
         const auto below = [&](wxWindow& card, int offset) {
             const auto point = card.ClientToScreen(wxPoint(card.GetSize().x / 2, card.GetSize().y + offset));
+#if defined(__WXGTK3__)
+            const auto sums = screen_row(point, 1);
+            return sums.empty() ? -1 : sums.front();
+#else
             wxScreenDC screen;
             wxColour colour;
             screen.GetPixel(point, &colour);
             return colour.IsOk() ? colour.Red() + colour.Green() + colour.Blue() : -1;
+#endif
         };
         const auto shaded = [&](wxWindow& card) {
             const auto shade = below(card, panel_->FromDIP(2));
