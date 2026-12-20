@@ -13,7 +13,6 @@ using openui::wx::detail::CurveCommand;
 using openui::wx::detail::CurvePoint;
 using openui::wx::detail::hit_target;
 using openui::wx::detail::spoken;
-using openui::wx::detail::tick_number;
 using openui::wx::detail::tooltip_number;
 using openui::wx::detail::tooltip_percentage;
 using openui::wx::detail::trace_curve;
@@ -75,12 +74,6 @@ int main() {
 
     // Numbers as upstream's tooltipNumberFormatter writes them in en-US.
     check(tooltip_number(0) == "0" && tooltip_number(7) == "7", "small whole numbers changed");
-    check(tick_number(5.5) == "5.5" && tick_number(-0.0) == "0" && tick_number(999) == "999",
-          "small axis captions changed");
-    check(tick_number(1000) == "1.0K" && tick_number(1200) == "1.2K" && tick_number(22000) == "22K",
-          "thousands are not shortened as upstream's axis does");
-    check(tick_number(-3.4e6) == "-3.4M" && tick_number(2.5e9) == "2.5B" && tick_number(4e13) == "40T",
-          "large axis captions differ from upstream");
     check(tooltip_number(-1234.5678) == "-1,234.568", "grouping or decimals differ from upstream");
     check(tooltip_number(99999.9996) == "100,000", "rounding below 100,000 differs from upstream");
     check(tooltip_number(100000) == "100K" && tooltip_number(1234567) == "1.2M", "shortened values differ");

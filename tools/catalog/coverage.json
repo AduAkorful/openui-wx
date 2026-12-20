@@ -254,13 +254,13 @@
     ],
     "BarChart": [
       "Native",
-      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values. Hovering a category tints its band and shows upstream's tooltip with every series' value. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category tints its band and shows upstream's tooltip with every series' value. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
       "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
       "bar_slots_preserve_grouping_and_signs, core.bar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "LineChart": [
       "Native",
-      "Native-drawn natural (monotone), linear and step series, matching d3's curves, with gaps, axes, legend and tabular values. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "Native-drawn natural (monotone), linear and step series, matching d3's curves, with gaps, axes, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
       "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
       "line_and_area_chart_projection_carries_curves_and_gaps, core.chart_hover, installed_sdk.native_catalog"
     ],
@@ -272,13 +272,13 @@
     ],
     "AreaChart": [
       "Native",
-      "Native-drawn natural (monotone), linear and step areas with upstream's fading gradient, a zero baseline, signed values, gaps, legend and tabular values. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "Native-drawn natural (monotone), linear and step areas with upstream's fading gradient, a zero baseline, signed values, gaps, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
       "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
       "line_and_area_chart_projection_carries_curves_and_gaps, core.chart_hover, installed_sdk.native_catalog"
     ],
     "HorizontalBarChart": [
       "Native",
-      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Hovering a category tints its band, dims the others and shows upstream's tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Its value axis is niced to round values, with as many ticks as their captions fit, the end captions aligned to the axis ends, and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category tints its band, dims the others and shows upstream's tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
       "Very wide category lists are not abbreviated. The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
       "bar_slots_preserve_grouping_and_signs, core.bar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
@@ -296,7 +296,7 @@
     ],
     "ScatterChart": [
       "Native",
-      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing and raw coordinate grid. Hovering near a point enlarges it, dims other datasets and shows its coordinates under the axis names. The plot is one focusable chart part: arrow keys, Home and End move through points and each one is read aloud.",
+      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing and raw coordinate grid. Both axes are niced to round values with dashed gridlines, as upstream's d3 scales are. Hovering near a point enlarges it, dims other datasets and shows its coordinates under the axis names. The plot is one focusable chart part: arrow keys, Home and End move through points and each one is read aloud.",
       "The tooltip is drawn within the plot rather than floating over the page.",
       "scatter_radar_and_single_stack_projection, core.point_layout, core.chart_hover, installed_sdk.native_catalog"
     ],

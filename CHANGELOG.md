@@ -45,6 +45,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Single-choice Chips and OptionCards are toggle buttons rather than a radio box. As before, a choice moves between items and is never cleared.
 - The C++ API reference and embedding guide said an `open_url` action's address was in `message`; it is in the new `url` field.
 - Neutral tag pills are a wash of the text colour over what is behind them, so they keep their contrast on light pages.
+- Chart value axes are niced and ticked on round values, as upstream's d3 scales are: 0, 5, 10, 15, 20 rather than 0, 5.5, 11, 16.5, 22. A vertical axis takes a tick for about every 40 pixels of plot height. A horizontal axis takes as many as its captions fit, and on horizontal bars its end captions line up with the axis ends. Captions carry as many decimals as the step needs and are drawn in the secondary text colour, over a dashed gridline at every tick.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
 
 ### Fixed
@@ -53,6 +54,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - A row or card that loses its action lets go of keyboard focus instead of keeping it.
 - A card's tags take the picture's look when the picture streams in after them.
 - Chart axes wrote values from 1,000 up in exponent notation, such as 1e+03. They now shorten them with K, M, B and T, as upstream's axes do.
+- Axis captions round an exact half away from zero, as upstream's do, so a tick at 12,500 reads 13K rather than 12K. A tick near the largest number a double holds was captioned with hundreds of digits; it now takes an exponent, as upstream's does.
 - Pie and radial chart legends wrote values from 1,000 up in exponent notation. They now group thousands, as the tooltip does.
 - Radar chart legend names could run past the chart's edge. The legend now makes room for its widest name and shortens longer names.
 

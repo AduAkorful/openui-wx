@@ -1,5 +1,6 @@
 #pragma once
 
+#include "charts/axis_scale.hpp"
 #include "controls/data_table.hpp"
 
 #include <algorithm>
@@ -7,34 +8,6 @@
 #include <limits>
 
 namespace openui::wx::detail {
-
-// Work in normalized coordinates so even a domain spanning ±DBL_MAX has
-// a finite width. Values at a constant domain are centered in a padded range.
-struct NumericScale {
-    double magnitude = 1;
-    double low = 0;
-    double high = 1;
-
-    [[nodiscard]] double unit(double value) const {
-        return std::clamp((value / magnitude - low) / (high - low), 0.0, 1.0);
-    }
-    [[nodiscard]] double tick(double fraction) const {
-        return low + (high - low) * fraction;
-    }
-};
-
-inline NumericScale numeric_scale(double minimum, double maximum) {
-    NumericScale scale;
-    scale.magnitude = std::max(std::abs(minimum), std::abs(maximum));
-    if (scale.magnitude == 0) scale.magnitude = 1;
-    scale.low = minimum / scale.magnitude;
-    scale.high = maximum / scale.magnitude;
-    if (scale.low == scale.high) {
-        scale.low -= 0.5;
-        scale.high += 0.5;
-    }
-    return scale;
-}
 
 struct ScatterPoint {
     std::size_t dataset;
@@ -63,8 +36,9 @@ inline ScatterLayout layout_scatter(const NativeRows& rows) {
         max_y = std::max(max_y, *row[2].number);
         max_z = std::max(max_z, row[3].number.value_or(0));
     }
-    result.x = numeric_scale(min_x, max_x);
-    result.y = numeric_scale(min_y, max_y);
+    // Upstream nices both scatter scales; neither is anchored at zero.
+    result.x = numeric_scale(min_x, max_x).niced();
+    result.y = numeric_scale(min_y, max_y).niced();
     for (std::size_t index = 1; index < rows.size(); ++index) {
         const auto& row = rows[index];
         const double z = row[3].number.value_or(0);

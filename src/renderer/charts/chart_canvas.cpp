@@ -1,5 +1,6 @@
 #include "charts/chart_canvas.hpp"
 
+#include "charts/axis_scale.hpp"
 #include "charts/bar_layout.hpp"
 #include "charts/point_layout.hpp"
 #include "charts/polar_layout.hpp"
@@ -117,12 +118,19 @@ TooltipItem value_item(const wxString& name, std::optional<double> value, const 
     return {name, value ? tooltip_number(*value) : wxString("No data"), colour};
 }
 
+// A pen dashed so many on, so many off; the dashes scale with its width. Upstream dashes its
+// crosshair 4 and 4 and its gridlines 3 and 3.
+template <int Dash>
 wxPen dashed_pen(const wxColour& colour, int width) {
-    // Upstream's crosshair is a 1px line dashed 4 on, 4 off; dashes scale with the pen.
-    static wxDash dashes[] = {4, 4};
+    static wxDash dashes[] = {Dash, Dash};
     wxPen pen(colour, width, wxPENSTYLE_USER_DASH);
     pen.SetDashes(2, dashes);
     return pen;
+}
+
+// The axis and zero lines: firmer than the dashed grid, so bars and areas have ground to stand on.
+wxColour baseline_colour(const wxColour& background, const wxColour& foreground) {
+    return mix(background, foreground, 0.45);
 }
 
 bool has_values(const ChartData& data) {
@@ -492,9 +500,13 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
         }
     }
     if (low == high) high = 1;
+    // Upstream nices the value scale, so its ends and its ticks fall on round values.
+    const auto scale = NumericScale{magnitude, low, high, std::nullopt}.niced();
+    low = scale.low;
+    high = scale.high;
     const auto size = GetClientSize();
     const auto left = horizontal ? std::min(FromDIP(155), size.x * 2 / 5) : FromDIP(data_.y_label.empty() ? 64 : 80);
-    const auto right = size.x - (horizontal ? FromDIP(36) : margin);
+    const auto right = size.x - margin;
     const auto bottom = size.y - FromDIP(data_.x_label.empty() ? 35 : 55);
     const auto legend_width = FromDIP(112);
     const auto legend_columns = std::max(1, (right - left) / legend_width);
@@ -508,29 +520,34 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
     const auto band = static_cast<double>(horizontal ? bottom - top : right - left) / categories;
     const auto centre = [&](std::size_t category) { return (horizontal ? top : left) + (category + 0.5) * band; };
     const auto zero = y_at(0.0);
-    dc.SetPen(wxPen(ink.foreground));
+    // Upstream draws a dashed gridline at every tick and captions it in the secondary text colour.
+    dc.SetPen(dashed_pen<3>(ink.palette.line, FromDIP(1)));
+    dc.SetTextForeground(ink.palette.sub);
+    if (horizontal) {
+        const TickFit fit{static_cast<double>(right - left), static_cast<double>(FromDIP(60)),
+                          static_cast<double>(FromDIP(4)), true};
+        const auto placed = fit_axis_ticks(
+            scale, fit, [&](double fraction) { return fraction * (right - left); },
+            [&](const wxString& caption) { return dc.GetTextExtent(caption).x; });
+        for (const auto& tick : placed) {
+            const auto x = left + pixel(tick.x);
+            dc.DrawLine(x, top, x, bottom);
+            dc.DrawText(tick.caption, left + pixel(tick.left), bottom + FromDIP(6));
+        }
+    } else {
+        for (const auto& tick : scale.ticks(vertical_tick_count(bottom - top, FromDIP(40)))) {
+            const auto y = pixel(bottom - tick.fraction * (bottom - top));
+            const auto extent = dc.GetTextExtent(tick.caption);
+            dc.DrawLine(left, y, right, y);
+            dc.DrawText(tick.caption, left - extent.x - FromDIP(8), y - extent.y / 2);
+        }
+    }
+    dc.SetPen(wxPen(baseline_colour(ink.background, ink.foreground), FromDIP(1)));
     if (horizontal) {
         dc.DrawLine(left, bottom, right, bottom);
         dc.DrawLine(pixel(x_at(0)), top, pixel(x_at(0)), bottom);
     } else {
-        dc.DrawLine(left, top, left, bottom);
         dc.DrawLine(left, pixel(zero), right, pixel(zero));
-    }
-    const int ticks = horizontal ? std::clamp((right - left) / FromDIP(95), 1, 4) : 4;
-    for (int tick = 0; tick <= ticks; ++tick) {
-        const auto ratio = static_cast<double>(tick) / ticks;
-        const auto value = tick == ticks ? high : std::clamp(low + (high - low) * ratio, low, high);
-        const auto caption = tick_caption(value, magnitude);
-        const auto extent = dc.GetTextExtent(caption);
-        if (horizontal) {
-            const auto x = pixel(x_at(value));
-            dc.DrawLine(x, bottom, x, bottom + 4);
-            dc.DrawText(caption, x - extent.x / 2, bottom + 6);
-        } else {
-            const auto y = pixel(y_at(value));
-            dc.DrawLine(left - 4, y, left, y);
-            dc.DrawText(caption, left - extent.x - 6, y - extent.y / 2);
-        }
     }
     const auto spacing = horizontal ? dc.GetCharHeight() + FromDIP(3) : FromDIP(54);
     const auto label_step = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(spacing / band)));
@@ -548,6 +565,7 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
     dc.DrawText(data_.x_label, left + (right - left - dc.GetTextExtent(data_.x_label).x) / 2,
                 size.y - dc.GetCharHeight() - 3);
     if (!data_.y_label.empty()) dc.DrawRotatedText(data_.y_label, 4, bottom, 90);
+    dc.SetTextForeground(ink.foreground);
 
     // One part per category: its band across the plot, and its value for every series.
     std::vector<ChartTarget> targets(categories);
@@ -611,7 +629,7 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
                 gc.FillPath(path);
             }
         }
-        dc.SetPen(wxPen(ink.foreground));
+        dc.SetPen(wxPen(baseline_colour(ink.background, ink.foreground), FromDIP(1)));
         dc.DrawLine(left, pixel(zero), right, pixel(zero));
     }
     for (std::size_t series = 1; series < rows.size(); ++series) {
@@ -670,7 +688,7 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
     if (line && active) {
         // Upstream's crosshair: a dashed line through the category, and a dot on every series.
         const double x = std::floor(centre(*active)) + 0.5;
-        gc.SetPen(dashed_pen(ink.palette.line, FromDIP(1)));
+        gc.SetPen(dashed_pen<4>(ink.palette.line, FromDIP(1)));
         gc.StrokeLine(x, top, x, bottom);
         for (std::size_t series = 1; series < rows.size(); ++series) {
             if (const auto number = sample(series, *active)) {
@@ -801,28 +819,36 @@ void ChartCanvas::paint_scatter(wxDC& dc, wxGraphicsContext& gc, const Ink& ink)
     if (right - left <= 2 * padding || bottom - top <= 2 * padding) return;
     const auto x_at = [&](double fraction) { return left + padding + fraction * (right - left - 2 * padding); };
     const auto y_at = [&](double fraction) { return bottom - padding - fraction * (bottom - top - 2 * padding); };
-    dc.SetPen(wxPen(ink.foreground));
-    dc.DrawLine(left, top, left, bottom);
-    dc.DrawLine(left, bottom, right, bottom);
-    const int x_ticks = std::clamp((right - left) / FromDIP(100), 1, 4);
-    for (int tick = 0; tick <= x_ticks; ++tick) {
-        const auto fraction = static_cast<double>(tick) / x_ticks;
-        const auto x = pixel(x_at(fraction));
-        const auto caption = tick_caption(layout.x.tick(fraction), layout.x.magnitude);
-        dc.DrawLine(x, bottom, x, bottom + 4);
-        dc.DrawText(caption, x - dc.GetTextExtent(caption).x / 2, bottom + 5);
+    // Dashed gridlines at the ticks of both niced scales, captioned in the secondary text colour.
+    dc.SetPen(dashed_pen<3>(ink.palette.line, FromDIP(1)));
+    dc.SetTextForeground(ink.palette.sub);
+    const TickFit fit{static_cast<double>(size.x - margin - left), static_cast<double>(FromDIP(60)),
+                      static_cast<double>(FromDIP(4))};
+    const auto placed = fit_axis_ticks(
+        layout.x, fit, [&](double fraction) { return x_at(fraction) - left; },
+        [&](const wxString& caption) { return dc.GetTextExtent(caption).x; });
+    for (const auto& tick : placed) {
+        const auto x = left + pixel(tick.x);
+        dc.DrawLine(x, top, x, bottom);
+        dc.DrawText(tick.caption, left + pixel(tick.left), bottom + FromDIP(6));
     }
-    for (int tick = 0; tick <= 4; ++tick) {
-        const auto fraction = tick / 4.0;
-        const auto y = pixel(y_at(fraction));
-        const auto caption = tick_caption(layout.y.tick(fraction), layout.y.magnitude);
-        const auto extent = dc.GetTextExtent(caption);
-        dc.DrawLine(left - 4, y, left, y);
-        dc.DrawText(caption, left - extent.x - 6, y - extent.y / 2);
+    for (const auto& tick : layout.y.ticks(vertical_tick_count(bottom - top - 2 * padding, FromDIP(40)))) {
+        const auto y = pixel(y_at(tick.fraction));
+        const auto extent = dc.GetTextExtent(tick.caption);
+        dc.DrawLine(left, y, right, y);
+        dc.DrawText(tick.caption, left - extent.x - FromDIP(8), y - extent.y / 2);
+    }
+    dc.SetPen(wxPen(baseline_colour(ink.background, ink.foreground), FromDIP(1)));
+    dc.DrawLine(left, bottom, right, bottom);
+    // Upstream keeps the zero gridline solid when the domain spans negative values.
+    if (layout.y.low < 0 && layout.y.high > 0) {
+        const auto y = pixel(y_at(layout.y.unit(0)));
+        dc.DrawLine(left, y, right, y);
     }
     dc.DrawText(data_.x_label, left + (right - left - dc.GetTextExtent(data_.x_label).x) / 2,
                 size.y - dc.GetCharHeight() - 3);
     if (!data_.y_label.empty()) dc.DrawRotatedText(data_.y_label, 4, bottom, 90);
+    dc.SetTextForeground(ink.foreground);
     dc.SetPen(*wxTRANSPARENT_PEN);
     for (std::size_t index = 0; index < legends.size(); ++index) {
         const int x = left + (static_cast<int>(index) % columns) * legend_width;
@@ -967,7 +993,7 @@ void ChartCanvas::paint_radar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
     }
     if (const auto active = highlight_; active && *active < categories) {
         const auto end = position(*active, 1);
-        gc.SetPen(dashed_pen(ink.palette.line, FromDIP(1)));
+        gc.SetPen(dashed_pen<4>(ink.palette.line, FromDIP(1)));
         gc.StrokeLine(centre.x, centre.y, end.x, end.y);
         for (std::size_t series = 0; series < layout.radii.size(); ++series) {
             if (const auto value = layout.radii[series][*active]) {

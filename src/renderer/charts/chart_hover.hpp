@@ -5,9 +5,12 @@
 #include <wx/colour.h>
 #include <wx/string.h>
 
+#include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -116,20 +119,61 @@ inline wxString tooltip_number(double value) {
     return negative && text != "0" ? "-" + text : text;
 }
 
-// An axis caption. From 1,000 up it is shortened as upstream's numberTickFormatter does,
-// with one decimal below ten of a unit, so captions never fall into exponent notation.
+// A number as JavaScript's String(value) writes it: the fewest digits that read back as it,
+// written out in full from 1e-6 up to 1e21 and with an exponent outside that.
+inline wxString shortest_number(double value) {
+    if (value == 0) return "0";
+    if (!std::isfinite(value)) return std::isnan(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity";
+    char buffer[40];
+    const auto end = std::to_chars(buffer, buffer + sizeof buffer, std::abs(value), std::chars_format::scientific).ptr;
+    const std::string text(buffer, end);
+    const auto mark = text.find('e');
+    std::string digits = text.substr(0, mark);
+    digits.erase(std::remove(digits.begin(), digits.end(), '.'), digits.end());
+    // The value is 0.digits times ten to the point.
+    const int point = std::stoi(text.substr(mark + 1)) + 1;
+    const int length = static_cast<int>(digits.size());
+    std::string written;
+    if (length <= point && point <= 21) {
+        written = digits + std::string(static_cast<std::size_t>(point - length), '0');
+    } else if (0 < point && point <= 21) {
+        written = digits.substr(0, static_cast<std::size_t>(point)) + "." + digits.substr(static_cast<std::size_t>(point));
+    } else if (-6 < point && point <= 0) {
+        written = "0." + std::string(static_cast<std::size_t>(-point), '0') + digits;
+    } else {
+        const int exponent = point - 1;
+        written = digits.substr(0, 1) + (length > 1 ? "." + digits.substr(1) : "") + "e"
+                + (exponent < 0 ? "-" : "+") + std::to_string(std::abs(exponent));
+    }
+    return wxString::FromAscii((value < 0 ? "-" + written : written).c_str());
+}
+
+// JavaScript's Number.prototype.toFixed: digits after the point, an exact half taken away from
+// zero where printf would take it to the even digit, no sign on zero, and from 1e21 up the
+// value as String writes it.
+inline wxString js_fixed(double value, int digits) {
+    if (value == 0) value = 0;
+    if (!(std::abs(value) < 1e21)) return shortest_number(value);
+    // A half at this many digits is x = (n + 1/2) / 10^digits, which holds exactly when
+    // x * 2^(digits + 1) is an odd whole number, as 5^digits is odd.
+    const double doubled = std::ldexp(std::abs(value), digits + 1);
+    if (std::floor(doubled) == doubled && std::fmod(doubled, 2) == 1) {
+        value = std::nextafter(value, value < 0 ? -HUGE_VAL : HUGE_VAL);
+    }
+    return wxString::FromCDouble(value, digits);
+}
+
+// Upstream's numberTickFormatter, for axis captions: from 1,000 up shortened with K, M, B or T,
+// to one decimal below ten of a unit; below that, whole numbers as they are and others to two
+// decimals. Captions never fall into exponent notation.
 inline wxString tick_number(double value) {
     if (!std::isfinite(value)) return tooltip_number(value);
     const double size = std::abs(value);
-    if (size < 1000) {
-        const auto text = wxString::Format("%.3g", value);
-        return text == "-0" ? wxString("0") : text;
-    }
     static constexpr std::pair<double, const char*> units[] = {{1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"}};
     for (const auto& [unit, suffix] : units) {
-        if (size >= unit) return wxString::FromCDouble(value / unit, size >= 10 * unit ? 0 : 1) + suffix;
+        if (size >= unit) return js_fixed(value / unit, size >= 10 * unit ? 0 : 1) + suffix;
     }
-    return wxString();
+    return js_fixed(value, value == std::trunc(value) ? 0 : 2);
 }
 
 // A share of a whole to one decimal, as upstream writes a slice's percentage.

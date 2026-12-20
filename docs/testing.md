@@ -35,7 +35,8 @@ ctest --preset dev -L native          # tests that need a display
 | --- | --- |
 | `core.utf8_stream` | Incremental validation, split code points, limits and sticky terminal states |
 | `core.bar_layout`, `core.polar_layout`, `core.point_layout` | Chart geometry: scales, stacking, signed values, polar angles, gaps and bounds |
-| `core.chart_hover` | Chart curves against d3's paths, tooltip and axis number formats, hit testing and the text read for a focused part |
+| `core.axis_scale` | Axis ticks and niced domains against d3's own output, tick captions and caption fitting against upstream's, and domains too large to nice |
+| `core.chart_hover` | Chart curves against d3's paths, the tooltip number format, hit testing and the text read for a focused part |
 | `core.markdown` | The bounded Markdown parser and its truncation rules |
 | `runtime.adapter` | `cargo test` for the runtime adapter, including the conformance fixtures |
 | `native.wxwidgets_smoke` | A wxWidgets window can be created and shown |
