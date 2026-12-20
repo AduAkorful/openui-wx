@@ -59,7 +59,8 @@ The `dev` preset builds the SDK, the Workbench and all tests in `build/dev` with
 
 ### Rust
 
-- Format with `cargo fmt` and keep `cargo clippy` clean for the code you touch.
+- Format with `cargo fmt` and keep `cargo clippy --all-targets -- -D warnings` clean.
+- Give each exported `unsafe` function a `# Safety` section that states what it requires of its pointers.
 - The FFI surface in `src/runtime/src/lib.rs` must not unwind across the boundary. Route new exported functions through the existing `guarded` helper, which turns a panic into a failure result.
 
 ### Python

@@ -19,9 +19,9 @@
       "installed_sdk.native_catalog"
     ],
     "TextContent": [
-      "Partial",
-      "Native static text with relative body sizes and weights for every size value. Markdown markup is escaped where supported, with a literal fallback.",
-      "Markdown is not rendered as formatting; MarkDownRenderer covers formatted Markdown.",
+      "Native",
+      "Native static text with relative body sizes and weights for every size value. Markdown renders through native label markup: headings, bold, italic and inline code spans, bullets and quotes, with plain text where markup is unavailable.",
+      "Links show as their text followed by the URL and are not clickable. Tables and nested lists are not formatted.",
       "markdown_projects_source_and_bounds_unicode, core.markdown, installed_sdk.native_catalog, installed_sdk.offline_stream"
     ],
     "Text": [
@@ -85,10 +85,10 @@
       "installed_sdk.native_catalog"
     ],
     "Form": [
-      "Partial",
-      "Native field and button layout with scoped submission and validation of supported fields. Unsupported fields prevent submission.",
-      "No navigation to the first invalid field. Fields that are themselves partial, such as range date pickers, block submission.",
-      "installed_sdk.native_catalog"
+      "Native",
+      "Native field and button layout with scoped submission and validation of supported fields. A blocked submission moves keyboard focus to the first visible invalid field. Unsupported fields prevent submission.",
+      "Fields the renderer cannot draw, such as sliders with unsupported steps, block submission.",
+      "an_unsupported_field_also_prevents_submission, installed_sdk.native_catalog"
     ],
     "FormControl": [
       "Native",
@@ -193,10 +193,10 @@
       "installed_sdk.native_catalog"
     ],
     "DatePicker": [
-      "Partial",
-      "Native nullable single-date control with YYYY-MM-DD values.",
-      "Range mode and date-time values are not supported.",
-      "date_and_slider_reject_unsupported_bounds, installed_sdk.native_catalog"
+      "Native",
+      "Native nullable single-date control with YYYY-MM-DD values. Range mode shows start and end pickers and stores upstream's {from, to} shape, keeping the earlier date as from.",
+      "Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent Date values, and time of day is not supported.",
+      "date_and_slider_reject_unsupported_bounds, a_date_range_orders_its_dates_and_submits_both, installed_sdk.native_catalog"
     ],
     "Slider": [
       "Partial",

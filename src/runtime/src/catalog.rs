@@ -176,6 +176,9 @@ fn number(element: &Element, key: &str) -> Option<f64> {
     }
 }
 
+/// A card item's upstream context fields, by name, in their upstream insertion order.
+type ItemContext<'a> = Vec<(&'a str, Option<serde_json::Value>)>;
+
 /// The status tone a Callout, TextCallout or Tag variant asks for. TextCallout says "danger"
 /// where Callout says "error"; both render the same tone.
 pub(super) fn callout_tone(variant: &str) -> &'static str {
@@ -297,6 +300,44 @@ fn option_elements(element: &Element) -> impl Iterator<Item = &Element> {
         })
 }
 
+/// Projects a range value, `{from, to}` with ISO dates either of which may be
+/// missing, as "FROM/TO". Returns None for any other shape.
+fn date_range_text(value: &Value) -> Option<String> {
+    let side = |key: &str, map: &Map| match map.get(key) {
+        None | Some(Value::Null) => Some(String::new()),
+        Some(Value::Str(date)) if is_iso_date(date) => Some(date.clone()),
+        _ => None,
+    };
+    match value {
+        Value::Null => Some(String::new()),
+        Value::Map(map) if map.keys().all(|key| key == "from" || key == "to") => {
+            Some(format!("{}/{}", side("from", map)?, side("to", map)?))
+        }
+        _ => None,
+    }
+}
+
+/// Reads a range edit, "FROM/TO", as upstream's `{from, to}` value with ISO dates.
+/// The earlier date becomes `from`, and a range with neither date is empty.
+pub(super) fn date_range_value(text: &str) -> Value {
+    let (from, to) = text.split_once('/').unwrap_or((text, ""));
+    let date = |side: &str| is_iso_date(side).then(|| side.to_owned());
+    let (mut from, mut to) = (date(from), date(to));
+    if let (Some(start), Some(end)) = (&from, &to)
+        && start > end
+    {
+        std::mem::swap(&mut from, &mut to);
+    }
+    if from.is_none() && to.is_none() {
+        return Value::Null;
+    }
+    let side = |date: Option<String>| date.map_or(Value::Null, Value::Str);
+    Value::Map(Map::from_iter([
+        ("from".to_owned(), side(from)),
+        ("to".to_owned(), side(to)),
+    ]))
+}
+
 pub(super) fn is_iso_date(date: &str) -> bool {
     let bytes = date.as_bytes();
     if bytes.len() != 10
@@ -377,7 +418,7 @@ impl Snapshot {
             node.aux = number(element, "rows").unwrap_or(3.0).clamp(1.0, 20.0) as i32;
         }
 
-        node.interaction = Interaction::Field(field);
+        node.interaction = Interaction::Field(Box::new(field));
     }
 
     pub(super) fn choice(
@@ -449,7 +490,7 @@ impl Snapshot {
         }
         node.text = field.name.clone();
         node.hint = prop(element, "placeholder").to_owned();
-        node.interaction = Interaction::Field(field);
+        node.interaction = Interaction::Field(Box::new(field));
     }
 
     pub(super) fn toggles(
@@ -552,9 +593,8 @@ impl Snapshot {
             field.default = Value::List(
                 defaults
                     .iter()
-                    .filter_map(|(name, value)| {
-                        matches!(value, Value::Bool(true)).then(|| Value::Str(name.clone()))
-                    })
+                    .filter(|(_, value)| matches!(value, Value::Bool(true)))
+                    .map(|(name, _)| Value::Str(name.clone()))
                     .collect(),
             );
             field.value = Value::List(
@@ -578,7 +618,7 @@ impl Snapshot {
             field.default = Value::Map(defaults);
         }
         node.kind = STACK;
-        node.interaction = Interaction::Field(field);
+        node.interaction = Interaction::Field(Box::new(field));
         self.nodes.push(node);
         self.nodes.extend(children);
         Ok(())
@@ -645,7 +685,7 @@ impl Snapshot {
         };
         node.hint = label_value(&Value::Num(display));
         field.range = Some(range);
-        node.interaction = Interaction::Field(field);
+        node.interaction = Interaction::Field(Box::new(field));
         true
     }
 
@@ -655,23 +695,28 @@ impl Snapshot {
         form: Option<&str>,
         runtime: &Runtime,
         node: &mut Node,
-    ) -> bool {
-        if prop(element, "mode") == "range" {
-            return false;
-        }
+    ) {
+        let range = prop(element, "mode") == "range";
         let mut field = Field::new(element, form, runtime, "date-picker");
-        if matches!(&field.value, Value::Str(value) if !is_iso_date(value))
-            || !matches!(field.value, Value::Null | Value::Str(_))
-        {
+        let text = if range {
+            date_range_text(&field.value)
+        } else {
+            match &field.value {
+                Value::Null => Some(String::new()),
+                Value::Str(value) if is_iso_date(value) => Some(value.clone()),
+                _ => None,
+            }
+        };
+        let text = text.unwrap_or_else(|| {
             self.diagnostics
                 .push(("invalid-date-value", node.statement.clone()));
             field.value = Value::Null;
-        }
-        node.kind = DATE;
-        node.key.push_str(":single");
-        node.text = field.value.as_str().unwrap_or("").to_owned();
-        node.interaction = Interaction::Field(field);
-        true
+            String::new()
+        });
+        node.kind = if range { DATE_RANGE } else { DATE };
+        node.key.push_str(if range { ":range" } else { ":single" });
+        node.text = text;
+        node.interaction = Interaction::Field(Box::new(field));
     }
 
     pub(super) fn table(&mut self, element: &Element, node: &mut Node) {
@@ -778,108 +823,108 @@ impl Snapshot {
         let text = |value: Option<&str>| value.map(serde_json::Value::from);
         // Each card type mirrors its upstream renderer: the action label and the
         // item context fields, in their upstream insertion order.
-        let (label, kind, fields): (Option<&str>, &str, Vec<(&str, Option<serde_json::Value>)>) =
-            match element.name.as_str() {
-                "SnippetCardItem" => {
-                    let title = string("lhs", "title");
-                    (
-                        title.or(id),
-                        "Snippet",
-                        vec![
-                            ("itemTitle", text(title)),
-                            ("itemSubtitle", text(string("lhs", "subtitle"))),
-                            ("itemValue", text(string("rhs", "value"))),
-                        ],
-                    )
-                }
-                "OverviewCardItem" => {
-                    let title = string("top", "title").or_else(|| string("top", "value"));
-                    (
-                        title.or(id),
-                        "Overview",
-                        vec![
-                            ("itemTitle", text(title)),
-                            (
-                                "itemSubtitle",
-                                text(
-                                    string("top", "subtitle").or_else(|| string("top", "subtext")),
-                                ),
-                            ),
-                            ("itemMetricValue", text(string("bottom", "value"))),
-                        ],
-                    )
-                }
-                "ContextCardItem" => {
-                    let title = match element.props.get("title") {
-                        Some(Value::Str(title)) => title.as_str(),
-                        Some(Value::Element(tag)) => prop(tag, "text"),
-                        _ => "",
-                    };
-                    (
-                        Self::nonempty(Some(title)).or(Self::nonempty(id)),
-                        "Context",
-                        vec![
-                            ("itemTitle", text(Some(title))),
-                            ("itemBody", text(own("body"))),
-                            ("itemBgColor", text(own("bgColor"))),
-                            ("itemBgImageSrc", text(own("bgImageSrc"))),
-                            ("itemBgImageAlt", text(own("bgImageAlt"))),
-                        ],
-                    )
-                }
-                "CompositeCardItem" => {
-                    let title = string("header", "title").or_else(|| string("header", "value"));
-                    let alt = string("header", "alt");
-                    let footer = match element.props.get("footer") {
-                        Some(Value::Map(footer)) => Some(footer),
+        let (label, kind, fields): (Option<&str>, &str, ItemContext<'_>) = match element
+            .name
+            .as_str()
+        {
+            "SnippetCardItem" => {
+                let title = string("lhs", "title");
+                (
+                    title.or(id),
+                    "Snippet",
+                    vec![
+                        ("itemTitle", text(title)),
+                        ("itemSubtitle", text(string("lhs", "subtitle"))),
+                        ("itemValue", text(string("rhs", "value"))),
+                    ],
+                )
+            }
+            "OverviewCardItem" => {
+                let title = string("top", "title").or_else(|| string("top", "value"));
+                (
+                    title.or(id),
+                    "Overview",
+                    vec![
+                        ("itemTitle", text(title)),
+                        (
+                            "itemSubtitle",
+                            text(string("top", "subtitle").or_else(|| string("top", "subtext"))),
+                        ),
+                        ("itemMetricValue", text(string("bottom", "value"))),
+                    ],
+                )
+            }
+            "ContextCardItem" => {
+                let title = match element.props.get("title") {
+                    Some(Value::Str(title)) => title.as_str(),
+                    Some(Value::Element(tag)) => prop(tag, "text"),
+                    _ => "",
+                };
+                (
+                    Self::nonempty(Some(title)).or(Self::nonempty(id)),
+                    "Context",
+                    vec![
+                        ("itemTitle", text(Some(title))),
+                        ("itemBody", text(own("body"))),
+                        ("itemBgColor", text(own("bgColor"))),
+                        ("itemBgImageSrc", text(own("bgImageSrc"))),
+                        ("itemBgImageAlt", text(own("bgImageAlt"))),
+                    ],
+                )
+            }
+            "CompositeCardItem" => {
+                let title = string("header", "title").or_else(|| string("header", "value"));
+                let alt = string("header", "alt");
+                let footer = match element.props.get("footer") {
+                    Some(Value::Map(footer)) => Some(footer),
+                    _ => None,
+                };
+                let footer_prop =
+                    |slot: &str, name: &str| match footer.and_then(|footer| footer.get(slot)) {
+                        Some(Value::Element(component)) => {
+                            component.props.get(name).map(Value::to_json)
+                        }
                         _ => None,
                     };
-                    let footer_prop =
-                        |slot: &str, name: &str| match footer.and_then(|footer| footer.get(slot)) {
-                            Some(Value::Element(component)) => {
-                                component.props.get(name).map(Value::to_json)
-                            }
-                            _ => None,
-                        };
-                    (
-                        Self::nonempty(title)
-                            .or(Self::nonempty(alt))
-                            .or(Self::nonempty(id)),
-                        "Composite",
-                        vec![
-                            ("itemHeaderTitle", text(title)),
-                            (
-                                "itemHeaderSubtitle",
-                                text(
-                                    string("header", "subtitle")
-                                        .or_else(|| string("header", "subtext")),
-                                ),
+                (
+                    Self::nonempty(title)
+                        .or(Self::nonempty(alt))
+                        .or(Self::nonempty(id)),
+                    "Composite",
+                    vec![
+                        ("itemHeaderTitle", text(title)),
+                        (
+                            "itemHeaderSubtitle",
+                            text(
+                                string("header", "subtitle")
+                                    .or_else(|| string("header", "subtext")),
                             ),
-                            ("itemHeaderAlt", text(alt)),
-                            ("itemBodyCount", Some(items(element, "body").len().into())),
-                            ("itemFooterPrice", footer_prop("price", "value")),
-                            ("itemFooterButtonLabel", footer_prop("button", "label")),
-                        ],
-                    )
-                }
-                _ => {
-                    let body = string("body", "value");
-                    let tag = string("tag", "text");
-                    (
-                        Self::nonempty(body)
-                            .or(Self::nonempty(tag))
-                            .or(Self::nonempty(id)),
-                        "Visual",
-                        vec![
-                            ("itemTag", text(tag)),
-                            ("itemBody", text(body)),
-                            ("itemBodySubtext", text(string("body", "subtext"))),
-                            ("itemBgImageSrc", text(own("bgImageSrc"))),
-                            ("itemBgImageAlt", text(own("bgImageAlt"))),
-                        ],
-                    )
-                }
-            };
+                        ),
+                        ("itemHeaderAlt", text(alt)),
+                        ("itemBodyCount", Some(items(element, "body").len().into())),
+                        ("itemFooterPrice", footer_prop("price", "value")),
+                        ("itemFooterButtonLabel", footer_prop("button", "label")),
+                    ],
+                )
+            }
+            _ => {
+                let body = string("body", "value");
+                let tag = string("tag", "text");
+                (
+                    Self::nonempty(body)
+                        .or(Self::nonempty(tag))
+                        .or(Self::nonempty(id)),
+                    "Visual",
+                    vec![
+                        ("itemTag", text(tag)),
+                        ("itemBody", text(body)),
+                        ("itemBodySubtext", text(string("body", "subtext"))),
+                        ("itemBgImageSrc", text(own("bgImageSrc"))),
+                        ("itemBgImageAlt", text(own("bgImageAlt"))),
+                    ],
+                )
+            }
+        };
         let label = label
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{kind} card {}", position + 1));
@@ -1058,7 +1103,7 @@ impl Snapshot {
         if open {
             node.flags |= MODAL_OPEN;
         }
-        node.interaction = Interaction::Field(Field {
+        node.interaction = Interaction::Field(Box::new(Field {
             form: form.map(str::to_owned),
             name: "open".to_owned(),
             binding,
@@ -1069,7 +1114,7 @@ impl Snapshot {
             options: Vec::new(),
             disabled_options: HashSet::new(),
             range: None,
-        });
+        }));
         open
     }
 
@@ -1164,7 +1209,7 @@ impl Snapshot {
             node.data.push(cells);
         }
         node.text = name.clone();
-        node.interaction = Interaction::Field(Field {
+        node.interaction = Interaction::Field(Box::new(Field {
             form: Some(name.clone()),
             name,
             binding: None,
@@ -1175,7 +1220,7 @@ impl Snapshot {
             options: Vec::new(),
             disabled_options: HashSet::new(),
             range: None,
-        });
+        }));
     }
 
     pub(super) fn carousel(&mut self, element: &Element, node: &mut Node) {
@@ -1261,14 +1306,13 @@ impl Snapshot {
                 Cell::label(text("rightVariant")),
             ])
         };
-        if !small {
-            if let Some(header) = element
+        if !small
+            && let Some(header) = element
                 .props
                 .get("header")
                 .and_then(|value| entry(value, "header"))
-            {
-                node.data.push(header);
-            }
+        {
+            node.data.push(header);
         }
         let rows = items(element, "rows");
         if rows.len() > MAX_LIST_ITEMS {
@@ -1280,14 +1324,13 @@ impl Snapshot {
                 .take(MAX_LIST_ITEMS)
                 .filter_map(|value| entry(value, "body")),
         );
-        if !small {
-            if let Some(footer) = element
+        if !small
+            && let Some(footer) = element
                 .props
                 .get("footer")
                 .and_then(|value| entry(value, "footer"))
-            {
-                node.data.push(footer);
-            }
+        {
+            node.data.push(footer);
         }
     }
 
@@ -2879,14 +2922,21 @@ stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", 
             concat!(
                 "root = Stack([bad, range, send])\n",
                 "bad = Slider(\"bad\", \"discrete\", 0, 1, 0.00001)\n",
-                "range = DatePicker(\"range\", \"range\")\n",
+                "$span = {from: \"2024-01-01T00:00\"}\n",
+                "range = DatePicker(\"range\", \"range\", null, $span)\n",
                 "send = Button(\"Send\")\n",
             ),
             2,
         )
         .unwrap();
         assert_eq!(page.snapshot.nodes[1].kind, LABEL);
-        assert_eq!(page.snapshot.nodes[2].kind, LABEL);
+        assert_eq!(page.snapshot.nodes[2].kind, DATE_RANGE);
+        assert_eq!(page.snapshot.nodes[2].text, "");
+        assert!(
+            page.snapshot
+                .diagnostics
+                .contains(&("invalid-date-value", "range".to_owned()))
+        );
         page.click(3).unwrap();
         assert!(page.events.is_empty());
     }

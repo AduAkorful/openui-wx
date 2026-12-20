@@ -13,10 +13,13 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - A theme-derived appearance. Cards are raised surfaces with layered shadows on a page tone; sunk cards are recessed panels. Callout and TextCallout panels are tinted for their variant and carry a status icon. Tags and TagBlock tags are tinted pills. Steps have numbered markers joined by a connector. CardHeader titles are larger.
 - Button variants, destructive type and sizes, mapped on GTK to the desktop theme's button styles through renderer-scoped style classes.
 - An accent highlight that fades on cards and callouts arriving while a stream is open, skipped when the desktop turns animations off.
+- DatePicker range mode: start and end pickers that submit upstream's `{from, to}` value with YYYY-MM-DD dates, the earlier date first.
+- A blocked form submission moves keyboard focus to the first visible invalid field.
 
 ### Changed
 
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
+- TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
 
 ## 0.1.0 - 2026-12-19

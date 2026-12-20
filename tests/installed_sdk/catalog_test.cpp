@@ -271,7 +271,8 @@ more = AccordionItem("details", "Renamed section", [code])
             || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_media()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
-            || !verify_password() || !verify_flex_layout()) return;
+            || !verify_password() || !verify_invalid_focus() || !verify_date_range()
+            || !verify_flex_layout()) return;
         complete(true, "Passed native form controls and keyboard input, typed submission, tab and choice identity, table and chart data, and repeated teardown.");
     }
 
@@ -1250,6 +1251,80 @@ secret = Input("secret", "Password", "password", {required: true})
         return require(edited == UpdateResult::applied && plain && plain != secret && !plain->HasFlag(wxTE_PASSWORD)
                        && plain->GetValue() == "hunter22" && !key.empty() && panel_->text_input(key) == plain,
                        "changing the input type did not replace the masked control");
+    }
+
+    bool verify_invalid_focus() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Form("contact", Buttons([Button("Send")]), [FormControl("Name", name), FormControl("Email", email)])
+name = Input("name", "Name", "text", {required: true})
+email = Input("email", "Email", "email", {required: true})
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "invalid focus fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* name = named<wxTextCtrl>(*panel_, "name");
+        auto* email = named<wxTextCtrl>(*panel_, "email");
+        auto* send = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Send";
+        }), wxButton);
+        if (!require(name && email && send, "invalid focus controls are missing")) return false;
+        send->SetFocus();
+        const auto before = actions_;
+        command(*send, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        if (!require(actions_ == before && wxWindow::FindFocus() == name,
+                     "a blocked submission did not focus the first invalid field")) return false;
+        name->SetValue("Ada");
+        wxTheApp->Yield(true);
+        send->SetFocus();
+        command(*send, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        return require(actions_ == before && wxWindow::FindFocus() == email,
+                       "a blocked submission did not move focus to the next invalid field");
+    }
+
+    bool verify_date_range() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Form("trip", Buttons([Button("Book")]), [FormControl("Dates", when)])
+when = DatePicker("when", "range", {required: true})
+)OPENUI") == UpdateResult::applied && panel_->finish_stream(session) == UpdateResult::applied,
+                     "date range fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* range = named<wxWindow>(*panel_, "when");
+        auto picker = [range](const wxString& name) {
+            return range ? wxDynamicCast(find_child(*range, [&name](const wxWindow& child) {
+                return child.GetName() == name;
+            }), wxDatePickerCtrl) : nullptr;
+        };
+        auto* start = picker("Start date");
+        auto* end = picker("End date");
+        auto* book = wxDynamicCast(find_child(*panel_, [](wxWindow& child) {
+            auto* button = wxDynamicCast(&child, wxButton);
+            return button && button->GetLabelText() == "Book";
+        }), wxButton);
+        if (!require(start && end && book && !start->GetValue().IsValid() && !end->GetValue().IsValid(),
+                     "date range is not two empty native pickers")) return false;
+        const auto before = actions_;
+        command(*book, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        if (!require(actions_ == before && start->HasFocus(), "an empty required range did not block submission")) {
+            return false;
+        }
+        auto pick = [](wxDatePickerCtrl& control, const wxDateTime& date) {
+            control.SetValue(date);
+            wxDateEvent changed(&control, date, wxEVT_DATE_CHANGED);
+            control.GetEventHandler()->ProcessEvent(changed);
+        };
+        pick(*start, wxDateTime(24, wxDateTime::Dec, 2026));
+        pick(*end, wxDateTime(20, wxDateTime::Dec, 2026));
+        wxTheApp->Yield(true);
+        if (!require(start->GetValue() == wxDateTime(20, wxDateTime::Dec, 2026)
+                     && end->GetValue() == wxDateTime(24, wxDateTime::Dec, 2026),
+                     "the range did not order its dates")) return false;
+        command(*book, wxEVT_BUTTON);
+        return require(actions_ == before + 1 && action_ && action_->form_name == "trip"
+                       && action_->form_json.find(R"("value":{"from":"2026-12-20","to":"2026-12-24"})") != std::string::npos,
+                       "the range did not submit both dates");
     }
 
     bool verify_flex_layout() {

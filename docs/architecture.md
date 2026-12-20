@@ -101,7 +101,7 @@ Component families live in subdirectories:
 
 | Directory | Contents |
 | --- | --- |
-| `controls/` | Cards, lists, media, Markdown, modal dialogs, data tables and editable tables, and the drawn headers, callouts, tags and steps |
+| `controls/` | Cards, lists, media, Markdown, modal dialogs, data tables and editable tables, date ranges, and the drawn headers, callouts, tags and steps |
 | `charts/` | The chart control and the pure layout functions for bar, point (line, area, scatter) and polar (pie, radial, radar) charts |
 | `layout/` | The upstream flex layout used by `Stack` and `Card` |
 | `markdown/` | The bounded Markdown parser used by `MarkDownRenderer` and `TextContent` |

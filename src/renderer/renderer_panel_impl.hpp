@@ -15,6 +15,7 @@
 #include "controls/card_controls.hpp"
 #include "controls/modal_control.hpp"
 #include "layout/flex_layout.hpp"
+#include "controls/date_range_control.hpp"
 #include "controls/editable_table_control.hpp"
 #include "platform/gtk_accessibility.hpp"
 
@@ -236,6 +237,7 @@ private:
     void save_table(const std::string& key, const std::string& json);
     void select(const std::string& key, std::size_t selection);
     void click(std::string key);
+    void focus_first_invalid_field();
     void dispatch_events();
 
     RendererPanel& panel_;

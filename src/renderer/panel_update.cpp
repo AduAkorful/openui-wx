@@ -264,6 +264,9 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             (node.flags & detail::card_carousel) != 0, (node.flags & detail::card_fixed) == 0, node.aux,
             (node.flags & detail::carousel_paged) != 0);
         break;
+    case NodeKind::date_range:
+        changed = static_cast<detail::DateRangeControl*>(widget.window)->update(text);
+        break;
     case NodeKind::editable_table:
         changed = static_cast<detail::EditableTableControl*>(widget.window)->update(data, !replay_);
         break;

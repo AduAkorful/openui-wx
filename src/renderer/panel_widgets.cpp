@@ -228,6 +228,14 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.children = block->items();
         break;
     }
+    case NodeKind::date_range: {
+        auto* range = new detail::DateRangeControl(parent);
+        range->set_on_change([this, key, range, lifetime](const std::string& value) {
+            if (!lifetime.expired() && is_current(key, range)) edit(key, value);
+        });
+        widget.window = range;
+        break;
+    }
     case NodeKind::editable_table: {
         auto* table = new detail::EditableTableControl(parent);
         table->set_on_save([this, key, table, lifetime](const std::string& json) {
@@ -300,7 +308,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     }
     if (replay_ && (node.kind == NodeKind::button || node.kind == NodeKind::choice ||
                    node.kind == NodeKind::radio || node.kind == NodeKind::check ||
-                   node.kind == NodeKind::slider || node.kind == NodeKind::date)) {
+                   node.kind == NodeKind::slider || node.kind == NodeKind::date ||
+                   node.kind == NodeKind::date_range)) {
         widget.window->Disable();
     }
     const auto statement = display_text(node.statement);

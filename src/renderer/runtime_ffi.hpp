@@ -24,7 +24,7 @@ inline std::string copy(Text text) {
 
 enum class NodeKind : std::uint32_t {
     column = 1, row, label, input, button, choice, radio, check, separator,
-    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown, media, gallery, entity_list, list_item, metric, card_block, card_item, modal, editable_table
+    table, notebook, page, chart, slider, date, accordion_page, code, native, markdown, media, gallery, entity_list, list_item, metric, card_block, card_item, modal, editable_table, date_range
 };
 
 constexpr std::uint32_t multiline = 1;

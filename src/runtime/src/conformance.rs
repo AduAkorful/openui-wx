@@ -415,13 +415,13 @@ fn run_interaction(case: &Path, fixture: &Json, library: &Arc<Library>) -> Vec<S
             json!(host.events)
         ));
     }
-    if let Some(calls) = expected.get("toolCalls") {
-        if *calls != json!(host.calls) {
-            errors.push(format!(
-                "toolCalls: expected {calls}, got {}",
-                json!(host.calls)
-            ));
-        }
+    if let Some(calls) = expected.get("toolCalls")
+        && *calls != json!(host.calls)
+    {
+        errors.push(format!(
+            "toolCalls: expected {calls}, got {}",
+            json!(host.calls)
+        ));
     }
     if let Some(state) = expected["state"].as_object() {
         for (key, value) in state {

@@ -114,8 +114,25 @@ void RendererPanel::Impl::click(std::string key) {
             return;
         }
         refresh();
+        focus_first_invalid_field();
     }
     dispatch_events();
+}
+
+// A blocked submission reports its invalid fields in document order. Moving
+// focus to the first visible one lets keyboard users correct it directly, and
+// the scrolled viewport brings the focused child into view.
+void RendererPanel::Impl::focus_first_invalid_field() {
+    for (const auto& diagnostic : diagnostics_) {
+        if (diagnostic.code != "invalid-form-field") continue;
+        for (const auto& key : order_) {
+            const auto& widget = widgets_.at(key);
+            if (widget.statement != diagnostic.statement || !widget.window) continue;
+            if (!widget.window->IsShownOnScreen() || !widget.window->IsEnabled()) continue;
+            widget.window->SetFocus();
+            return;
+        }
+    }
 }
 
 void RendererPanel::Impl::dispatch_events() {

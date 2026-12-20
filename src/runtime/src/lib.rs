@@ -37,6 +37,7 @@ const CARD_BLOCK: u32 = 25;
 const CARD_ITEM: u32 = 26;
 const MODAL: u32 = 27;
 const EDITABLE_TABLE: u32 = 28;
+const DATE_RANGE: u32 = 29;
 
 #[repr(C)]
 #[derive(Default)]
@@ -106,7 +107,8 @@ pub struct EventView {
 enum Interaction {
     #[default]
     None,
-    Field(Field),
+    // Boxed so the other variants do not carry a field's size.
+    Field(Box<Field>),
     Toggle {
         name: String,
         list: bool,
@@ -282,7 +284,9 @@ impl Session {
             let events = self.tools.reduce(&mut self.runtime, effects, origin)?;
             return self.project(events);
         }
-        let value = if node.kind == DATE && !is_iso_date(value) {
+        let value = if node.kind == DATE_RANGE {
+            date_range_value(value)
+        } else if node.kind == DATE && !is_iso_date(value) {
             Value::Null
         } else {
             Value::Str(value.to_owned())
@@ -720,7 +724,7 @@ impl Snapshot {
                 }
             }
             "Slider" if self.slider(element, form, runtime, &mut node) => {}
-            "DatePicker" if self.date_picker(element, form, runtime, &mut node) => {}
+            "DatePicker" => self.date_picker(element, form, runtime, &mut node),
             "Table" => self.table(element, &mut node),
             "BarChart" | "HorizontalBarChart" | "LineChart" | "AreaChart" | "RadarChart" => {
                 self.chart(element, &mut node)
@@ -927,6 +931,13 @@ fn guarded<T: Default>(f: impl FnOnce() -> Result<T, ()>) -> T {
         .unwrap_or_default()
 }
 
+/// Creates a session whose library adds the host's native components. Returns null on failure.
+///
+/// # Safety
+///
+/// `components` must point to `count` initialized specs whose texts satisfy the same rule as other
+/// `Text` arguments, and stay readable for the duration of the call; it may be null only when
+/// `count` is 0.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_new(
     components: *const NativeComponentSpec,
@@ -940,6 +951,12 @@ pub unsafe extern "C" fn ouwx_runtime_new(
     })
 }
 
+/// Frees a session. Null is ignored.
+///
+/// # Safety
+///
+/// `session` must be null or a pointer from `ouwx_runtime_new` that has not already been dropped.
+/// It must not be used again afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_drop(session: *mut Session) {
     guarded(|| {
@@ -950,6 +967,16 @@ pub unsafe extern "C" fn ouwx_runtime_drop(session: *mut Session) {
     });
 }
 
+/// Feeds OpenUI Lang source to the session and reprojects it: mode 0 appends a streamed chunk, 1
+/// appends the final chunk and ends the stream, and 2 replaces the whole document. Returns false on
+/// failure, after which the caller drops the session.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// `text` must be empty or describe `size` bytes that stay readable for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_ingest(session: *mut Session, text: Text, mode: u32) -> bool {
     guarded(|| {
@@ -960,6 +987,15 @@ pub unsafe extern "C" fn ouwx_runtime_ingest(session: *mut Session, text: Text, 
     })
 }
 
+/// Applies an edit patch to the current source. Returns 1 when applied, 2 when the result exceeds
+/// `byte_limit`, 3 while a mutation awaits confirmation, and 0 on failure.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// `patch` must be empty or describe `size` bytes that stay readable for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_edit(
     session: *mut Session,
@@ -978,6 +1014,14 @@ pub unsafe extern "C" fn ouwx_runtime_edit(
     })
 }
 
+/// Writes a text value typed into the input at node `index`.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// `value` must be empty or describe `size` bytes that stay readable for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_input(
     session: *mut Session,
@@ -992,6 +1036,12 @@ pub unsafe extern "C" fn ouwx_runtime_input(
     })
 }
 
+/// Selects option `value` in the choice control at node `index`.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_select(
     session: *mut Session,
@@ -1021,6 +1071,12 @@ impl Default for CellView {
     }
 }
 
+/// Returns the number of cells in `row` of node `index`, or 0 if either is out of range.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_columns(
     session: *const Session,
@@ -1041,6 +1097,15 @@ pub unsafe extern "C" fn ouwx_runtime_columns(
     })
 }
 
+/// Returns one data cell of a node. Out-of-range positions return an empty cell.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// Strings in the returned view borrow from the session and stay valid until the next call that
+/// changes or drops it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_cell(
     session: *const Session,
@@ -1067,6 +1132,12 @@ pub unsafe extern "C" fn ouwx_runtime_cell(
     })
 }
 
+/// Runs the action of the button at node `index`.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_click(session: *mut Session, index: usize) -> bool {
     guarded(|| {
@@ -1083,6 +1154,12 @@ pub struct Counts {
     events: usize,
 }
 
+/// Returns the number of nodes, diagnostics and pending events in the current projection.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_counts(session: *const Session) -> Counts {
     guarded(|| {
@@ -1095,6 +1172,15 @@ pub unsafe extern "C" fn ouwx_runtime_counts(session: *const Session) -> Counts 
     })
 }
 
+/// Returns the projection of node `index`, or an empty view if it is out of range.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// Strings in the returned view borrow from the session and stay valid until the next call that
+/// changes or drops it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_node(session: *const Session, index: usize) -> NodeView {
     guarded(|| {
@@ -1108,6 +1194,15 @@ pub unsafe extern "C" fn ouwx_runtime_node(session: *const Session, index: usize
     })
 }
 
+/// Returns property `property` of the host native component at node `node`.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// Strings in the returned view borrow from the session and stay valid until the next call that
+/// changes or drops it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_native_value(
     session: *const Session,
@@ -1128,6 +1223,15 @@ pub unsafe extern "C" fn ouwx_runtime_native_value(
     })
 }
 
+/// Returns the reactive state as pretty-printed JSON.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// Strings in the returned view borrow from the session and stay valid until the next call that
+/// changes or drops it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_state(session: *mut Session) -> Text {
     guarded(|| {
@@ -1138,6 +1242,15 @@ pub unsafe extern "C" fn ouwx_runtime_state(session: *mut Session) -> Text {
     })
 }
 
+/// Returns diagnostic `index` of the current projection.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// Strings in the returned view borrow from the session and stay valid until the next call that
+/// changes or drops it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_diagnostic(
     session: *const Session,
@@ -1157,6 +1270,15 @@ pub unsafe extern "C" fn ouwx_runtime_diagnostic(
     })
 }
 
+/// Returns pending action event `index`.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// Strings in the returned view borrow from the session and stay valid until the next call that
+/// changes or drops it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_event(session: *const Session, index: usize) -> EventView {
     guarded(|| {
@@ -1189,6 +1311,14 @@ pub struct ToolView {
     confirmed: bool,
 }
 
+/// Allows the host tool `name`, as a mutation when `mutation` is true.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// `name` must be empty or describe `size` bytes that stay readable for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_allow_tool(
     session: *mut Session,
@@ -1202,6 +1332,14 @@ pub unsafe extern "C" fn ouwx_runtime_allow_tool(
     })
 }
 
+/// Allows the custom action `name`.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// `name` must be empty or describe `size` bytes that stay readable for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_allow_action(session: *mut Session, name: Text) -> bool {
     guarded(|| {
@@ -1213,6 +1351,13 @@ pub unsafe extern "C" fn ouwx_runtime_allow_action(session: *mut Session, name: 
     })
 }
 
+/// Moves the tool clock to `millis`, failing overdue tool requests and running due timers. Returns
+/// 1 when the projection changed, 2 when nothing changed, and 0 on failure.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_tool_tick(session: *mut Session, millis: u64) -> u32 {
     guarded(|| {
@@ -1225,6 +1370,12 @@ pub unsafe extern "C" fn ouwx_runtime_tool_tick(session: *mut Session, millis: u
     })
 }
 
+/// Moves the tool clock forward to `millis` without running timers. The clock never moves back.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_set_clock(session: *mut Session, millis: u64) {
     guarded(|| {
@@ -1236,11 +1387,26 @@ pub unsafe extern "C" fn ouwx_runtime_set_clock(session: *mut Session, millis: u
     });
 }
 
+/// Returns the number of pending tool requests.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_tool_count(session: *const Session) -> usize {
     guarded(|| Ok(unsafe { session.as_ref() }.ok_or(())?.tools.pending.len()))
 }
 
+/// Returns pending tool request `index`.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// Strings in the returned view borrow from the session and stay valid until the next call that
+/// changes or drops it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_tool(session: *const Session, index: usize) -> ToolView {
     guarded(|| {
@@ -1257,6 +1423,13 @@ pub unsafe extern "C" fn ouwx_runtime_tool(session: *const Session, index: usize
     })
 }
 
+/// Records the user's answer to a mutation's confirmation. Returns 1 when it was recorded, 2 for an
+/// unknown request, a query or a mutation already confirmed, and 0 on failure.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_confirm_tool(
     session: *mut Session,
@@ -1272,6 +1445,17 @@ pub unsafe extern "C" fn ouwx_runtime_confirm_tool(
     })
 }
 
+/// Delivers a tool's result, a JSON payload when `success` is true. Returns 1 when it was
+/// delivered, 2 for an unknown or unconfirmed request or an oversized or invalid payload, and 0 on
+/// failure.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer from `ouwx_runtime_new` that has not been passed to
+/// `ouwx_runtime_drop`, and no other call may use it at the same time.
+///
+/// `payload` must be empty or describe `size` bytes that stay readable for the duration of the
+/// call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ouwx_runtime_complete_tool(
     session: *mut Session,
@@ -1406,7 +1590,7 @@ mod tests {
             .ingest(
                 concat!(
                     "root = Stack([field, actions])\n",
-                    "field = DatePicker(\"when\", \"range\", {required: true})\n",
+                    "field = Slider(\"level\", \"discrete\", 0, 1, 0.00001, null, null, {required: true})\n",
                     "actions = Buttons([Button(\"Send\")])\n",
                 ),
                 2,
@@ -1628,6 +1812,50 @@ mod tests {
             session.events[0].form_json,
             r#"{"ticket":{"detail":{"componentType":"input","value":"form value"}}}"#
         );
+    }
+
+    #[test]
+    fn a_date_range_orders_its_dates_and_submits_both() {
+        let mut session = Session::new().unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Form(\"trip\", Buttons([Button(\"Book\")]), [FormControl(\"Dates\", when)])\n",
+                    "when = DatePicker(\"when\", \"range\", {required: true})\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let index = |session: &Session, kind| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.kind == kind)
+                .unwrap()
+        };
+        let range = index(&session, DATE_RANGE);
+        assert!(session.snapshot.nodes[range].key.ends_with(":range"));
+        session.click(index(&session, BUTTON)).unwrap();
+        assert!(session.events.is_empty());
+        assert!(
+            session
+                .snapshot
+                .diagnostics
+                .contains(&("invalid-form-field", "when".to_owned()))
+        );
+        session.input(range, "2026-12-24/2026-12-20").unwrap();
+        assert_eq!(session.snapshot.nodes[range].text, "2026-12-20/2026-12-24");
+        session.click(index(&session, BUTTON)).unwrap();
+        assert_eq!(session.events.len(), 1);
+        assert_eq!(
+            session.events[0].form_json,
+            r#"{"trip":{"when":{"componentType":"date-picker","value":{"from":"2026-12-20","to":"2026-12-24"}}}}"#
+        );
+        session.input(range, "2026-12-20/").unwrap();
+        assert_eq!(session.snapshot.nodes[range].text, "2026-12-20/");
+        session.input(range, "/not-a-date").unwrap();
+        assert_eq!(session.snapshot.nodes[range].text, "");
     }
 
     #[test]
