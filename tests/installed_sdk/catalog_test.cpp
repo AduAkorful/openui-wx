@@ -2909,8 +2909,8 @@ wrapped = Stack([)OPENUI";
         });
     }
 
-    // Upstream's modal covers the page with a backdrop and closes on its X, on Escape and on a
-    // click outside its card, writing the binding back each time.
+    // Upstream's modal covers the page with a backdrop, rises into place, and closes on its X, on
+    // Escape and on a click outside its card, writing the binding back each time.
     bool verify_modal() {
         const auto session = panel_->begin_stream();
         if (!require(session && panel_->append_chunk(session, R"OPENUI(root = Stack([field, edit, dialog])
@@ -2951,6 +2951,13 @@ nick = Input("nick", "Nickname")
                      && close->GetToolTipText() == "Close" && dialog->GetSize() == panel_->GetClientSize()
                      && card(*dialog)->GetSize().x == width(400) && !field->IsEnabled() && !edit->IsEnabled()
                      && nick->IsEnabled(), "binding did not open a sized dialog that blocks the page")) return false;
+        // The card rises into place from 2% of its height below it, as upstream's arrival, unless
+        // the desktop turns animation off, and settles centred.
+        const auto arriving = card(*dialog)->GetRect();
+        const auto centred = (dialog->GetSize().y - arriving.height) / 2;
+        if (!require(arriving.y >= centred && arriving.y - centred <= arriving.height * 2 / 100 + 1
+                         && wait_for([&] { return card(*dialog)->GetRect().y == centred; }),
+                     "the modal card did not rise into its centred place")) return false;
         const auto inside = card(*dialog)->GetRect();
         if (!require(inside.GetLeft() > 0 && inside.GetTop() > 0 && inside.GetBottom() < dialog->GetSize().y
                      && inside.GetHeight() <= dialog->GetSize().y * 85 / 100,

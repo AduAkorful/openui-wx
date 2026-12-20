@@ -482,9 +482,9 @@
     ],
     "Modal": [
       "Native",
-      "Upstream's dialog drawn over the whole panel: a dimmed backdrop (black at 40%, 60% in dark themes), and a rounded card with a hairline border and soft shadow holding a header with the title and a close X, a rule, and the scrolling body. The card takes the upstream sm, md or lg width capped at 90% of the panel and grows with its content to 85% of its height. It shows while the open value (a $binding, the form's open field or the literal) is true, and content is projected only while open, as upstream unmounts it. The X, Escape and a click on the backdrop write false back; the page behind is disabled while it is shown; focus moves in and returns to the control that opened it. Editing an open modal keeps its card and content. The card has the dialog role, named by its title.",
-      "No open and close animation.",
-      "modal_follows_its_binding_and_closing_writes_false, installed_sdk.native_catalog"
+      "Upstream's dialog drawn over the whole panel: a dimmed backdrop (black at 40%, 60% in dark themes), and a rounded card with a hairline border and soft shadow holding a header with the title and a close X, a rule, and the scrolling body. The card takes the upstream sm, md or lg width capped at 90% of the panel and grows with its content to 85% of its height. It shows while the open value (a $binding, the form's open field or the literal) is true, and content is projected only while open, as upstream unmounts it. The X, Escape and a click on the backdrop write false back; the page behind is disabled while it is shown; focus moves in and returns to the control that opened it. Editing an open modal keeps its card and content. It opens as upstream's does, over 150 ms of ease-out: the backdrop and the card's shadow fade in while the card rises 2% of its height into place, unless the desktop turns animation off. It closes at once, as upstream does. The card has the dialog role, named by its title.",
+      "The card itself does not fade in with its backdrop, since native controls cannot be made translucent; it only rises.",
+      "modal_follows_its_binding_and_closing_writes_false, installed_sdk.native_catalog, core.easing"
     ],
     "EditableTable": [
       "Native",

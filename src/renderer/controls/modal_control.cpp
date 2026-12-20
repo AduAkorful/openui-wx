@@ -2,6 +2,7 @@
 
 #include "platform/gtk_accessibility.hpp"
 #include "theme/calm_theme.hpp"
+#include "theme/easing.hpp"
 #include "theme/vector_icons.hpp"
 
 #include <wx/bmpbuttn.h>
@@ -12,6 +13,7 @@
 #include <wx/stattext.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace openui::wx::detail {
@@ -29,13 +31,20 @@ constexpr int height_percent = 85;
 // Upstream's overlay token: black at 40% in the light theme and 60% in the dark one.
 constexpr double backdrop_light = 0.4;
 constexpr double backdrop_dark = 0.6;
+// Upstream's arrival: 150 ms of ease-out, the card rising from 2% of its height below its place.
+constexpr auto opening_duration = std::chrono::milliseconds(150);
+constexpr int opening_frame_ms = 16;
+constexpr double opening_rise = 0.02;
 
 wxColour backdrop_colour() {
     return with_alpha(*wxBLACK, calm_palette().dark ? backdrop_dark : backdrop_light);
 }
 
+} // namespace
+
 // The dimmed backdrop over the panel. It composes over the page, so the page shows through,
-// and a click on it, outside the card, dismisses the dialog.
+// and a click on it, outside the card, dismisses the dialog. While the dialog arrives the
+// backdrop and the card's shadow fade in together.
 class ModalBackdrop final : public wxPanel {
 public:
     explicit ModalBackdrop(wxWindow* host) {
@@ -47,6 +56,11 @@ public:
     }
 
     void set_card(wxWindow* card) { card_ = card; }
+    void set_opacity(double opacity) {
+        if (opacity_ == opacity) return;
+        opacity_ = opacity;
+        Refresh();
+    }
 
 private:
     void paint() {
@@ -54,21 +68,24 @@ private:
         std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
         if (!gc) return;
         const auto size = GetClientSize();
+        const bool fading = opacity_ < 1;
+        if (fading) gc->BeginLayer(opacity_);
         gc->SetPen(*wxTRANSPARENT_PEN);
         gc->SetBrush(wxBrush(backdrop_colour()));
         gc->DrawRectangle(0, 0, size.x, size.y);
-        if (!card_) return;
-        // Upstream's card casts a wide, soft shadow; the card paints its own surface over it.
-        const auto rect = card_->GetRect();
-        const auto& palette = calm_palette();
-        paint_raised(*gc, wxRect2DDouble(rect.x, rect.y, rect.width, rect.height), FromDIP(card_radius),
-                     palette.surface, palette, GetDPIScaleFactor());
+        if (card_) {
+            // Upstream's card casts a wide, soft shadow; the card paints its own surface over it.
+            const auto rect = card_->GetRect();
+            const auto& palette = calm_palette();
+            paint_raised(*gc, wxRect2DDouble(rect.x, rect.y, rect.width, rect.height), FromDIP(card_radius),
+                         palette.surface, palette, GetDPIScaleFactor());
+        }
+        if (fading) gc->EndLayer();
     }
 
     wxWindow* card_ = nullptr;
+    double opacity_ = 1;
 };
-
-} // namespace
 
 // The dialog's surface: a rounded card with a hairline border and a rule under its header.
 class ModalCard final : public wxPanel {
@@ -167,9 +184,11 @@ ModalControl::ModalControl(wxWindow* parent, wxWindow& host) : DisplayPanel(pare
         event.Skip();
     });
     host.Bind(wxEVT_SIZE, &ModalControl::on_host_size, this);
+    opening_.Bind(wxEVT_TIMER, &ModalControl::on_opening, this);
 }
 
 ModalControl::~ModalControl() {
+    opening_.Stop();
     if (host_) host_->Unbind(wxEVT_SIZE, &ModalControl::on_host_size, this);
     if (overlay_ && !overlay_->IsBeingDeleted()) overlay_->Destroy();
 }
@@ -212,9 +231,16 @@ bool ModalControl::update(const wxString& title, int width, bool open) {
     if (show && !overlay_->IsShown()) {
         auto* focus = wxWindow::FindFocus();
         if (!focus || !overlay_->IsDescendant(focus)) return_focus_ = focus;
+        // The card is placed before the backdrop shows, so neither appears where it ends up.
+        arrived_ = motion_enabled() ? 0 : 1;
+        backdrop()->set_opacity(arrived_);
+        fit();
         overlay_->Show();
         overlay_->Raise();
-        fit();
+        if (arrived_ < 1) {
+            opened_at_ = std::chrono::steady_clock::now();
+            opening_.Start(opening_frame_ms);
+        }
         // Children are created after this node in the same refresh, so focus them afterwards.
         const wxWeakRef<wxWindow> overlay(overlay_.get());
         CallAfter([this, overlay] {
@@ -245,11 +271,36 @@ void ModalControl::fit() {
     const int chrome = std::max(header, close_->GetSize().y) + 2 * FromDIP(padding) + FromDIP(padding);
     const int body = children_->CalcMin().y;
     const int height = std::max(0, std::min(chrome + body, tallest));
-    card_->SetSize((area.x - width) / 2, (area.y - height) / 2, width, height);
+    card_rect_ = wxRect((area.x - width) / 2, (area.y - height) / 2, width, height);
+    place_card();
     card_->Layout();
     card_->set_rule(card_->GetSizer()->GetItem(std::size_t{0})->GetRect().GetBottom() + FromDIP(padding));
     content_->FitInside();
     overlay_->Refresh();
+}
+
+ModalBackdrop* ModalControl::backdrop() const {
+    return static_cast<ModalBackdrop*>(overlay_.get());
+}
+
+void ModalControl::place_card() {
+    const auto rise = static_cast<int>(std::lround((1 - arrived_) * opening_rise * card_rect_.height));
+    card_->SetSize(card_rect_.x, card_rect_.y + rise, card_rect_.width, card_rect_.height);
+}
+
+void ModalControl::on_opening(wxTimerEvent&) {
+    if (!overlay_) {
+        opening_.Stop();
+        return;
+    }
+    const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - opened_at_);
+    arrived_ = css_ease_out(elapsed / std::chrono::duration<double>(opening_duration));
+    if (elapsed >= opening_duration) {
+        arrived_ = 1;
+        opening_.Stop();
+    }
+    place_card();
+    backdrop()->set_opacity(arrived_);
 }
 
 void ModalControl::request_close() {
@@ -261,6 +312,10 @@ void ModalControl::request_close() {
 
 void ModalControl::hide_overlay() {
     if (!overlay_ || !overlay_->IsShown()) return;
+    // Upstream closes at once.
+    opening_.Stop();
+    arrived_ = 1;
+    backdrop()->set_opacity(1);
     overlay_->Hide();
     // Runs after the renderer re-enables the content behind the dialog.
     const wxWeakRef<wxWindow> focus(return_focus_.get());
