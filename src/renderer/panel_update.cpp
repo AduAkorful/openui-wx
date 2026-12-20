@@ -275,7 +275,7 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         break;
     case NodeKind::chart:
         changed = static_cast<detail::Chart*>(widget.window)->update(std::move(data), text, hint, node.aux,
-                                                                     node.flags);
+                                                                     node.flags, node.extent);
         break;
     case NodeKind::slider: {
         auto* slider = static_cast<wxSlider*>(widget.window);

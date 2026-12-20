@@ -57,7 +57,7 @@
     "TextCallout": [
       "Native",
       "Title and description on a rounded panel tinted for the variant, with a drawn status icon; danger shares error's tone.",
-      "None",
+      "",
       "installed_sdk.native_catalog"
     ],
     "Callout": [
@@ -231,7 +231,7 @@
     "Steps": [
       "Native",
       "Native vertical flow of step titles and details, with numbered markers joined by a connector line.",
-      "None",
+      "",
       "installed_sdk.native_catalog"
     ],
     "StepsItem": [
@@ -249,20 +249,20 @@
     "Col": [
       "Data mapping",
       "Table consumes the label, scalar data and component cells. The type hint does not change rendering, as upstream.",
-      "None.",
+      "",
       "a_table_with_component_cells_becomes_a_grid_of_controls, installed_sdk.native_catalog"
     ],
     "BarChart": [
       "Native",
-      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values.",
-      "No hover tooltips or chart interaction.",
-      "bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog"
+      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values. Hovering a category tints its band and shows upstream's tooltip with every series' value. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "bar_slots_preserve_grouping_and_signs, core.bar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "LineChart": [
       "Native",
-      "Native-drawn linear and step series with gaps, axes, legend and tabular values.",
-      "Natural curves are drawn as straight segments. No chart interaction.",
-      "installed_sdk.native_catalog"
+      "Native-drawn natural (monotone), linear and step series, matching d3's curves, with gaps, axes, legend and tabular values. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "line_and_area_chart_projection_carries_curves_and_gaps, core.chart_hover, installed_sdk.native_catalog"
     ],
     "Series": [
       "Data mapping",
@@ -272,33 +272,33 @@
     ],
     "AreaChart": [
       "Native",
-      "Native-drawn linear and step areas with a zero baseline, signed values, gaps, legend and tabular values.",
-      "Natural curves are drawn as straight segments. No chart interaction.",
-      "area_and_step_chart_projection_preserves_gaps, installed_sdk.native_catalog"
+      "Native-drawn natural (monotone), linear and step areas with upstream's fading gradient, a zero baseline, signed values, gaps, legend and tabular values. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "line_and_area_chart_projection_carries_curves_and_gaps, core.chart_hover, installed_sdk.native_catalog"
     ],
     "HorizontalBarChart": [
       "Native",
-      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values.",
-      "Very wide category lists are not abbreviated. No chart interaction.",
-      "bar_slots_preserve_grouping_and_signs, core.bar_layout, installed_sdk.native_catalog"
+      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Hovering a category tints its band, dims the others and shows upstream's tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
+      "Very wide category lists are not abbreviated. The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "bar_slots_preserve_grouping_and_signs, core.bar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "PieChart": [
       "Native",
-      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream.",
-      "Negative samples stay in the grid with a diagnostic. No chart interaction.",
-      "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
+      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering a slice brightens it, dims the rest and shows its value. The plot is one focusable chart part: arrow keys, Home and End move through slices and each one is read aloud.",
+      "Negative samples stay in the grid with a diagnostic. The tooltip is drawn within the plot rather than floating over the page.",
+      "polar_charts_preserve_values_and_bound_projection, core.polar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "RadialChart": [
       "Native",
-      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Legacy Slice labels fail pinned validation, as upstream.",
-      "Negative samples stay in the grid with a diagnostic. No chart interaction.",
-      "polar_charts_preserve_values_and_bound_projection, core.polar_layout, installed_sdk.native_catalog"
+      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering anywhere on a ring's track brightens it, dims the rest and shows its value. The plot is one focusable chart part: arrow keys, Home and End move through rings and each one is read aloud.",
+      "Negative samples stay in the grid with a diagnostic. The tooltip is drawn within the plot rather than floating over the page.",
+      "polar_charts_preserve_values_and_bound_projection, core.polar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "ScatterChart": [
       "Native",
-      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing and raw coordinate grid.",
-      "No chart interaction.",
-      "scatter_radar_and_single_stack_projection, core.point_layout, installed_sdk.native_catalog"
+      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing and raw coordinate grid. Hovering near a point enlarges it, dims other datasets and shows its coordinates under the axis names. The plot is one focusable chart part: arrow keys, Home and End move through points and each one is read aloud.",
+      "The tooltip is drawn within the plot rather than floating over the page.",
+      "scatter_radar_and_single_stack_projection, core.point_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "ScatterSeries": [
       "Data mapping",
@@ -314,15 +314,15 @@
     ],
     "RadarChart": [
       "Native",
-      "Native radar outlines and dots with a shared signed scale, labelled axes, missing-value gaps and raw values grid.",
-      "Areas are outlined rather than filled. No chart interaction.",
-      "scatter_radar_and_single_stack_projection, core.point_layout, installed_sdk.native_catalog"
+      "Native radar outlines and dots, unfilled as upstream's default line variant, with a shared signed scale, labelled axes, missing-value gaps and raw values grid. Hovering near an axis draws its spoke, active dots and every series' value. The plot is one focusable chart part: arrow keys, Home and End move through axes and each one is read aloud.",
+      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "scatter_radar_and_single_stack_projection, core.point_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "SingleStackedBarChart": [
       "Native",
-      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream.",
-      "Negative values are diagnosed and kept in the grid. No chart interaction.",
-      "scatter_radar_and_single_stack_projection, core.polar_layout, installed_sdk.native_catalog"
+      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering a segment dims the rest and shows upstream's value and percentage tooltip above it. The plot is one focusable chart part: arrow keys, Home and End move through segments and each one is read aloud.",
+      "Negative values are diagnosed and kept in the grid. The tooltip is drawn within the plot rather than floating over the page.",
+      "scatter_radar_and_single_stack_projection, core.polar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "MarkDownRenderer": [
       "Native",

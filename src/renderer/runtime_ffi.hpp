@@ -33,7 +33,6 @@ constexpr std::uint32_t vertical_line = 2;
 constexpr std::uint32_t line_chart = 4;
 constexpr std::uint32_t disabled = 8;
 constexpr std::uint32_t area_chart = 16;
-constexpr std::uint32_t step_chart = 32;
 constexpr std::uint32_t horizontal_chart = 64;
 constexpr std::uint32_t polar_chart = 128;
 constexpr std::uint32_t donut_chart = 256;
@@ -60,6 +59,10 @@ constexpr std::uint32_t carousel_paged = 268435456;
 constexpr std::uint32_t carousel_slide = 536870912;
 constexpr std::uint32_t modal_open = 1073741824;
 constexpr std::uint32_t password = 2147483648u;
+// A line or area chart carries its curve in `extent`.
+constexpr int chart_curve_natural = 0;
+constexpr int chart_curve_linear = 1;
+constexpr int chart_curve_step = 2;
 enum class IngestMode : std::uint32_t { append, finish, batch };
 
 struct NodeView {

@@ -23,7 +23,6 @@ pub(super) const VERTICAL_LINE: u32 = 2;
 pub(super) const LINE_CHART: u32 = 4;
 pub(super) const DISABLED: u32 = 8;
 pub(super) const AREA_CHART: u32 = 16;
-pub(super) const STEP_CHART: u32 = 32;
 pub(super) const HORIZONTAL_CHART: u32 = 64;
 pub(super) const POLAR_CHART: u32 = 128;
 pub(super) const DONUT_CHART: u32 = 256;
@@ -50,6 +49,11 @@ pub(super) const CAROUSEL_PAGED: u32 = 268435456;
 pub(super) const CAROUSEL_SLIDE: u32 = 536870912;
 pub(super) const MODAL_OPEN: u32 = 1073741824;
 pub(super) const PASSWORD: u32 = 2147483648;
+// A line or area chart carries its curve in `extent`: upstream's default monotone curve,
+// straight segments, or steps halfway between points.
+pub(super) const CURVE_NATURAL: i32 = 0;
+pub(super) const CURVE_LINEAR: i32 = 1;
+pub(super) const CURVE_STEP: i32 = 2;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
@@ -1864,9 +1868,11 @@ impl Snapshot {
             if element.name == "AreaChart" {
                 node.flags |= AREA_CHART;
             }
-            if variant == "step" {
-                node.flags |= STEP_CHART;
-            }
+            node.extent = match variant {
+                "linear" => CURVE_LINEAR,
+                "step" => CURVE_STEP,
+                _ => CURVE_NATURAL,
+            };
         }
         if element.name == "HorizontalBarChart" {
             node.flags |= HORIZONTAL_CHART;
@@ -1874,7 +1880,7 @@ impl Snapshot {
         let supported = if radar {
             variant.is_empty()
         } else if line {
-            matches!(variant, "" | "linear" | "step")
+            matches!(variant, "" | "natural" | "linear" | "step")
         } else {
             matches!(variant, "" | "grouped" | "stacked")
         };
@@ -3039,45 +3045,53 @@ stacked = BarChart(["A"], [Series("One", [2]), Series("Two", [-4])], "stacked", 
     }
 
     #[test]
-    fn area_and_step_chart_projection_preserves_gaps() {
+    fn line_and_area_chart_projection_carries_curves_and_gaps() {
         let mut page = Session::new().unwrap();
         page.ingest(concat!(
-            "root = Stack([area, line, unsupported])\n",
+            "root = Stack([area, line, natural, plain, straight, unsupported])\n",
             "area = AreaChart([\"A\", \"B\", \"C\"], [Series(\"Revenue\", [5, null, -3])], \"step\", \"Quarter\", \"Value\", 200)\n",
             "line = LineChart([\"A\", \"B\"], [Series(\"Data\", [1, 2])], \"step\")\n",
-            "unsupported = AreaChart([\"A\"], [Series(\"Data\", [1])], \"natural\")\n",
+            "natural = AreaChart([\"A\"], [Series(\"Data\", [1])], \"natural\")\n",
+            "plain = LineChart([\"A\"], [Series(\"Data\", [1])])\n",
+            "straight = LineChart([\"A\"], [Series(\"Data\", [1])], \"linear\")\n",
+            "unsupported = AreaChart([\"A\"], [Series(\"Data\", [1])], \"cardinal\")\n",
         ), 2).unwrap();
-        let area = page
-            .snapshot
-            .nodes
-            .iter()
-            .find(|node| node.statement == "area")
-            .unwrap();
+        let chart = |statement: &str| {
+            page.snapshot
+                .nodes
+                .iter()
+                .find(|node| node.statement == statement)
+                .unwrap()
+        };
+        let area = chart("area");
         assert_eq!(area.kind, CHART);
-        assert_eq!(area.flags, LINE_CHART | AREA_CHART | STEP_CHART);
+        assert_eq!(area.flags, LINE_CHART | AREA_CHART);
+        assert_eq!(area.extent, CURVE_STEP);
         assert_eq!(area.aux, 200);
         assert_eq!(area.data[1][1].number, Some(5.0));
         assert_eq!(area.data[1][2].number, None);
         assert_eq!(area.data[1][3].number, Some(-3.0));
-        let line = page
-            .snapshot
-            .nodes
-            .iter()
-            .find(|node| node.statement == "line")
-            .unwrap();
-        assert_eq!(line.flags, LINE_CHART | STEP_CHART);
-        let unsupported = page
-            .snapshot
-            .nodes
-            .iter()
-            .find(|node| node.statement == "unsupported")
-            .unwrap();
-        assert!(unsupported.data.is_empty());
-        assert!(
+        assert_eq!(
+            (chart("line").flags, chart("line").extent),
+            (LINE_CHART, CURVE_STEP)
+        );
+        // Upstream draws its monotone curve unless a chart asks for another.
+        assert_eq!(chart("natural").extent, CURVE_NATURAL);
+        assert_eq!(chart("plain").extent, CURVE_NATURAL);
+        assert_eq!(chart("straight").extent, CURVE_LINEAR);
+        assert!(!chart("natural").data.is_empty());
+        // The schema turns away a curve upstream lacks, and the chart keeps upstream's default.
+        let unsupported = chart("unsupported");
+        assert_eq!(unsupported.extent, CURVE_NATURAL);
+        assert!(!unsupported.data.is_empty());
+        let diagnosed = |code: &str, statement: &str| {
             page.snapshot
                 .diagnostics
-                .contains(&("unsupported-chart-variant", "unsupported".to_owned()))
-        );
+                .contains(&(code, statement.to_owned()))
+        };
+        assert!(diagnosed("type-mismatch", "unsupported"));
+        assert!(!diagnosed("type-mismatch", "natural"));
+        assert!(!diagnosed("unsupported-chart-variant", "natural"));
     }
 
     #[test]

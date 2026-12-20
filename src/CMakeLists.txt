@@ -26,6 +26,7 @@ add_library(openuiwx_renderer SHARED
     renderer/panel_update.cpp
     renderer/panel_refresh.cpp
     renderer/panel_events.cpp
+    renderer/charts/chart_canvas.cpp
     renderer/charts/chart_control.cpp
     renderer/controls/calm_controls.cpp
     renderer/controls/card_controls.cpp

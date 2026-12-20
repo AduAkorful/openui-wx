@@ -370,7 +370,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_table_grid()
@@ -647,6 +647,72 @@ stack = SingleStackedBarChart(["North", "South", "West"], [6, 0, null])
         return require(stack_values && stack_values->GetItemCount() == 3
                        && stack_values->GetTextValue(0, 1) == "6" && stack_values->GetTextValue(1, 1) == "0"
                        && stack_values->GetTextValue(2, 1).empty(), "single stacked bar lost original data");
+    }
+
+    // A chart plot is one focusable part. The arrow keys walk its categories, slices or points,
+    // and assistive technology hears each one as the tooltip would show it.
+    bool verify_chart_keyboard() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"(root = Stack([bars, pie, scatter, blank])
+bars = BarChart(["Q1", "Q2", "Q3"], [Series("Score", [2, -3, null]), Series("Goal", [12500, 4, 5])], "grouped", "Quarter", "Score", 170)
+pie = PieChart(["North", "South"], [4, 6])
+scatter = ScatterChart([ScatterSeries("A", [Point(1, 2)])], "Time", "Score")
+blank = BarChart(["A"], [Series("Nothing", [null])])
+)";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied, "chart keyboard fixture failed")) return false;
+        wxTheApp->Yield(true);
+        const auto plot_of = [this](const char* name) -> wxWindow* {
+            auto* chart = named<wxPanel>(*panel_, name);
+            return chart ? find_child(*chart, [](wxWindow& window) { return window.GetName() == "Chart plot"; }) : nullptr;
+        };
+        auto* bars = plot_of("bars");
+        auto* pie = plot_of("pie");
+        auto* scatter = plot_of("scatter");
+        auto* blank = plot_of("blank");
+        if (!require(bars && pie && scatter && blank, "chart plots are missing")) return false;
+        for (auto* plot : {bars, pie, scatter}) {
+            plot->Refresh();
+            plot->Update();
+        }
+        const auto reads = [](wxWindow& plot, std::string_view name) {
+            return wait_for([&] {
+#if defined(__WXGTK3__)
+                const auto exposed = accessible(plot);
+                return exposed.role == "chart" && exposed.name == name;
+#else
+                return plot.GetLabel() == wxString::FromUTF8(name.data(), name.size());
+#endif
+            });
+        };
+        if (!require(bars->AcceptsFocusFromKeyboard() && !blank->AcceptsFocusFromKeyboard()
+                     && reads(*bars, "Bar chart"), "a chart plot with values was not a focusable chart")) return false;
+        if (!require(focus_for_keys(*bars) && simulator_.Char(WXK_RIGHT)
+                     && reads(*bars, "Bar chart, Q1, Score: 2, Goal: 12,500"),
+                     "Right did not read the first category with grouped thousands")) return false;
+        if (!require(simulator_.Char(WXK_RIGHT) && reads(*bars, "Bar chart, Q2, Score: -3, Goal: 4"),
+                     "Right did not move to the next category")) return false;
+        if (!require(simulator_.Char(WXK_END) && reads(*bars, "Bar chart, Q3, Score: No data, Goal: 5"),
+                     "End did not read the last category and its missing value")) return false;
+        if (!require(simulator_.Char(WXK_HOME) && reads(*bars, "Bar chart, Q1, Score: 2, Goal: 12,500"),
+                     "Home did not return to the first category")) return false;
+        constexpr std::string_view edit = R"(bars = BarChart(["Q1", "Q2", "Q3"], [Series("Score", [7, -3, null]), Series("Goal", [12500, 4, 5])], "grouped", "Quarter", "Score", 170))";
+        if (!require(panel_->apply_edit(session, edit) == UpdateResult::applied && plot_of("bars") == bars
+                     && wxWindow::FindFocus() == bars && reads(*bars, "Bar chart, Q1, Score: 7, Goal: 12,500"),
+                     "a value streamed under the keyboard was not read again")) return false;
+        if (!require(simulator_.Char(WXK_ESCAPE) && reads(*bars, "Bar chart") && wxWindow::FindFocus() == bars,
+                     "Escape did not clear the chosen category")) return false;
+        auto* values = find_child(*named<wxPanel>(*panel_, "bars"), [](wxWindow& window) {
+            const auto* button = wxDynamicCast(&window, wxButton);
+            return button && button->GetLabelText() == "Show chart values";
+        });
+        if (!require(values && simulator_.Char(WXK_TAB) && wait_for([values] { return wxWindow::FindFocus() == values; }),
+                     "Tab did not leave the chart plot for its values button")) return false;
+        if (!require(focus_for_keys(*pie) && simulator_.Char(WXK_LEFT) && reads(*pie, "Pie chart, South: 6"),
+                     "Left did not start a pie chart from its last slice")) return false;
+        return require(focus_for_keys(*scatter) && simulator_.Char(WXK_DOWN)
+                           && reads(*scatter, "Scatter chart, A, Time: 1, Score: 2"),
+                       "Down did not read a scatter point with its axis names");
     }
 
     bool verify_markdown() {

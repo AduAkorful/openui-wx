@@ -31,6 +31,9 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - SnippetCardItem shows a side's full heading and content as a tooltip while the side is cut short.
 - Carousel slides take upstream's rounded slide frame.
 - The Workbench confirms before opening an address in the browser.
+- Charts answer the pointer as upstream does. Hovering shows upstream's tooltip, with its layout and number format. Bars tint the hovered category's band. Lines and areas draw a dashed crosshair and active dots. Slices and rings brighten while the rest dim. Scatter points grow while other datasets dim. Radar charts mark the hovered axis.
+- Charts are keyboard accessible. A plot with values is one focusable part with the chart role. The arrow keys, Home and End move through its categories, slices, rings, segments or points, and the accessible name reads the chosen one as its tooltip shows it, such as "Bar chart, Q1, Score: 2". Escape clears the choice, and a value that streams in under it is read again.
+- LineChart and AreaChart draw upstream's default natural curve, d3's monotone curve, and its step curve as d3 does. Charts are anti-aliased, and areas fade with upstream's gradient.
 - The screenshot tool registers generated sample pictures as `asset:sample-1` to `asset:sample-8`.
 
 ### Changed
@@ -38,6 +41,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
 - TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
 - MarkDownRenderer has inner padding.
+- A LineChart or AreaChart without a variant draws upstream's natural curve rather than straight segments.
 - Single-choice Chips and OptionCards are toggle buttons rather than a radio box. As before, a choice moves between items and is never cleared.
 - The C++ API reference and embedding guide said an `open_url` action's address was in `message`; it is in the new `url` field.
 - Neutral tag pills are a wash of the text colour over what is behind them, so they keep their contrast on light pages.
@@ -48,6 +52,9 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Text, pictures and layout panels were invisible Tab stops. They no longer take keyboard focus; the controls inside them still do.
 - A row or card that loses its action lets go of keyboard focus instead of keeping it.
 - A card's tags take the picture's look when the picture streams in after them.
+- Chart axes wrote values from 1,000 up in exponent notation, such as 1e+03. They now shorten them with K, M, B and T, as upstream's axes do.
+- Pie and radial chart legends wrote values from 1,000 up in exponent notation. They now group thousands, as the tooltip does.
+- Radar chart legend names could run past the chart's edge. The legend now makes room for its widest name and shortens longer names.
 
 ## 0.1.0 - 2026-12-19
 

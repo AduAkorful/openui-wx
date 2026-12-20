@@ -15,12 +15,13 @@ Components with their own keyboard behavior:
 - **SwitchItem**: on GTK, the platform's switch, named for the item's label. Space flips it, and so does clicking its label.
 - **Chips** and **OptionCards**: each item is a focusable toggle button that Space presses. In single mode, pressing the chosen item again leaves it chosen.
 - **IconButton**: shows only its icon. Its name is its tooltip and its accessible name.
+- **Charts**: a plot with values is one focusable part. The arrow keys, Home and End move through its categories, slices, rings, segments or points, and show the tooltip at the chosen one. Left or Up starts from the last. Escape clears the choice, and with nothing chosen it goes on to close a dialog around the chart. Tab moves on to the chart's **Show chart values** button, which opens every value in a grid.
 - **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. Escape closes it.
 - **Tabs** and **Accordion**: the selected page survives reordering when its item still exists.
 
 ## Accessible names
 
-On Linux, the renderer names a text field after the visible label of the `FormControl` that wraps it, falling back to the field's placeholder. Clickable list rows are exposed as buttons named for their action label and title, such as "Read: First report". Clickable cards are buttons named by their title, or, on a background picture, by the picture's alt text, as upstream's aria-label. Custom controls should be named by the host: the Python binding provides `set_accessible_name(widget, name)`, which uses the widget's GTK accessible object.
+On Linux, the renderer names a text field after the visible label of the `FormControl` that wraps it, falling back to the field's placeholder. Clickable list rows are exposed as buttons named for their action label and title, such as "Read: First report". Clickable cards are buttons named by their title, or, on a background picture, by the picture's alt text, as upstream's aria-label. A chart plot has the chart role and is named for its kind, as upstream's aria-label, such as "Bar chart". Its name grows to read the part the keyboard has chosen, as its tooltip shows it, such as "Bar chart, Q1, Score: 2"; its description says to use the arrow keys. Custom controls should be named by the host: the Python binding provides `set_accessible_name(widget, name)`, which uses the widget's GTK accessible object.
 
 ## Verified on Linux
 
