@@ -107,6 +107,10 @@ void RendererPanel::Impl::refresh(StreamProfile* profile) {
                 // Upstream's modal body spaces its children by space-m, half on each side.
                 border = panel_.FromDIP(6);
             }
+            if (node.parent != no_parent && (views[node.parent].flags & detail::list_block)) {
+                // List rows space themselves as upstream's ListBlock does.
+                flags = wxEXPAND | wxLEFT | wxRIGHT;
+            }
             if (node.parent != no_parent && views[node.parent].kind == NodeKind::table_grid) {
                 // Cells keep their natural size, so buttons and tags do not stretch to the column.
                 flags = wxALIGN_CENTER_VERTICAL | wxALL;

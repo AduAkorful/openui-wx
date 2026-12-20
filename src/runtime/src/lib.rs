@@ -755,6 +755,28 @@ fn requires_value(form_control: &Element) -> bool {
     matches!(input.props.get("rules"), Some(Value::Map(rules)) if rules.get("required") == Some(&Value::Bool(true)))
 }
 
+/// Upstream's CompositeCardBlock sizes what its cards hold alike: body text at xs, condensed
+/// charts 180 tall, and small lists, tags and buttons, with entity lists losing their header
+/// and footer. It applies to the card's own body and footer parts, not to what they nest.
+fn compact_part(element: &Element, body: bool) -> Option<Element> {
+    let (key, value) = match element.name.as_str() {
+        "Text" | "BoldText" if body => ("size", Value::Str("xs".to_owned())),
+        "AreaChartCondensed" | "BarChartCondensed" | "LineChartCondensed" => {
+            ("height", Value::Num(180.0))
+        }
+        "ListBlock" | "EntityList" | "Button" => ("size", Value::Str("small".to_owned())),
+        "TagBlock" => ("size", Value::Str("sm".to_owned())),
+        _ => return None,
+    };
+    let mut compact = element.clone();
+    compact.props.insert(key.to_owned(), value);
+    if element.name == "EntityList" {
+        compact.props.shift_remove("header");
+        compact.props.shift_remove("footer");
+    }
+    Some(compact)
+}
+
 fn prop<'a>(element: &'a Element, key: &str) -> &'a str {
     element.props.get(key).and_then(Value::as_str).unwrap_or("")
 }
@@ -772,6 +794,21 @@ impl Snapshot {
         if self.nodes.len() == MAX_NODES {
             return Err(());
         }
+        let composite = |node: Option<&Node>| {
+            node.is_some_and(|node| node.kind == CARD_ITEM && node.component == "CompositeCardItem")
+        };
+        let owner = self.nodes.get(parent);
+        let location = if composite(owner) && slot == "body" {
+            Some(true)
+        } else if owner.is_some_and(|node| node.component == "Footer")
+            && composite(owner.and_then(|node| self.nodes.get(node.parent)))
+        {
+            Some(false)
+        } else {
+            None
+        };
+        let compacted = location.and_then(|body| compact_part(element, body));
+        let element = compacted.as_ref().unwrap_or(element);
         let index = self.nodes.len();
         let parent_key = self.nodes.get(parent).map_or("", |node| node.key.as_str());
         let mut node = Node {

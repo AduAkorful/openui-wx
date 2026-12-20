@@ -386,8 +386,8 @@
     ],
     "ListBlock": [
       "Native",
-      "Native numbered or approved-thumbnail rows with compact size and keyed item reconciliation.",
-      "Responsive list styling is not applied.",
+      "Native numbered or approved-thumbnail rows with keyed item reconciliation, spaced as upstream: 18 pixels apart, or 12 in a small list, with a row that has an action padded 12 over its hairline. Small lists take upstream's smaller indicators, type and indicator gap.",
+      "",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "ListItem": [
@@ -452,8 +452,8 @@
     ],
     "CompositeCardItem": [
       "Native",
-      "A bordered card with optional header, stacked body components and a footer row with price and its own action button, stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, it casts upstream's shadow-m, which pointing at it drops, and focus draws upstream's 2-pixel accent outline 2 pixels out. The footer button keeps its own clicks and follows the card in Tab order.",
-      "Body sizing is not compacted.",
+      "A bordered card with optional header, stacked body components and a footer with the price over its own full-width action button, held at the card's foot, every part 12 pixels apart as upstream. As upstream, body Text and BoldText are extra small, condensed charts 180 pixels tall, and lists, entity lists, tag blocks and buttons small, with entity lists losing their header and footer. Stable explicit ID and shared-action context. With an action the whole card is one focusable button: a click, Enter or Space runs it, it casts upstream's shadow-m, which pointing at it drops, and focus draws upstream's 2-pixel accent outline 2 pixels out. The footer button keeps its own clicks and follows the card in Tab order.",
+      "",
       "context_composite_and_visual_cards_project_parts_and_upstream_context, installed_sdk.native_catalog"
     ],
     "VisualCardBlock": [

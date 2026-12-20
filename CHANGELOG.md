@@ -61,6 +61,8 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
 - EditableTable date cells are no longer typed: they are picked from the calendar, as upstream offers no typed dates.
 - Image and ImageBlock no longer print their alt text under the picture, as upstream does not; it stays their tooltip and accessible name.
+- ListBlock rows are spaced as upstream: 18 pixels apart, or 12 in a small list, with a row that has an action padded 12 over its hairline. A row with a subtitle sets its text at the top beside an indicator 4 pixels down, and small lists put 10 pixels between indicator and text.
+- CompositeCardItem compacts its parts as upstream: body Text and BoldText are extra small, condensed charts 180 pixels tall, and lists, entity lists, tag blocks and buttons small, with entity lists losing their header and footer. Its parts are 12 pixels apart inside a 12-pixel inset, and its footer stacks the price over a full-width button at the card's foot.
 - The Table coverage no longer lists column sorting or virtualization as gaps, since upstream's Table has neither.
 - TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
 - MarkDownRenderer draws its card and sunk variants as upstream's rounded panels, and is no longer a rich text control.

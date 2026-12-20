@@ -1,5 +1,6 @@
 #include "surface.hpp"
 
+#include "controls/display_panel.hpp"
 #include "controls/markdown_control.hpp"
 #include "theme/calm_theme.hpp"
 #include "theme/elevation.hpp"
@@ -53,7 +54,7 @@ ClickSurface::ClickSurface(wxWindow* parent) : wxPanel(parent) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
         wxPaintDC dc(this);
-        const auto outside = GetParent() ? GetParent()->GetBackgroundColour() : calm_palette().surface;
+        const auto outside = shown_background(*this);
         dc.SetPen(*wxTRANSPARENT_PEN);
         dc.SetBrush(wxBrush(outside));
         dc.DrawRectangle(wxRect(GetClientSize()));

@@ -518,8 +518,13 @@ void CardBlockControl::style_paging() {
 
 namespace {
 
-// Upstream's padding and corner radius for each card kind, in pixels.
+// Half the gap between a composite card's parts; its padding makes up the rest of 12.
+constexpr int composite_half_gap = 6;
+
+// Upstream's padding and corner radius for each card kind, in pixels. A composite card's
+// parts carry half of upstream's 12-pixel gap on every side, so its own padding is the rest.
 int card_padding(CardLook look) {
+    if (look == CardLook::composite) return 12 - composite_half_gap;
     return look == CardLook::snippet || look == CardLook::overview ? 10 : 12;
 }
 
@@ -746,9 +751,14 @@ void CardItemControl::arrange(wxWindow& part, std::string_view slot, int& propor
             border = FromDIP(18);
         }
         break;
+    case CardLook::composite:
+        // Header, body parts and footer are 12 apart, and the footer sits at the card's foot.
+        flags = wxEXPAND | wxALL;
+        border = FromDIP(composite_half_gap);
+        if (slot == "footer") foot_ = &part;
+        break;
     case CardLook::snippet:
     case CardLook::overview:
-    case CardLook::composite:
     case CardLook::slide:
         break;
     }
@@ -759,7 +769,8 @@ bool CardItemControl::Layout() {
     const bool laid = ClickSurface::Layout();
     // Upstream pushes the body to the card's foot when the card is taller than its content.
     if (foot_ && foot_->IsShown() && foot_->GetParent() == this) {
-        const int inset = spec_.look == CardLook::visual ? FromDIP(panel_padding) : 0;
+        const int inset = spec_.look == CardLook::visual      ? FromDIP(panel_padding)
+                        : spec_.look == CardLook::composite ? FromDIP(composite_half_gap) : 0;
         const int bottom = GetClientSize().y - FromDIP(card_padding(spec_.look)) - inset;
         const auto rect = foot_->GetRect();
         if (bottom - rect.height > rect.y) foot_->Move(rect.x, bottom - rect.height);

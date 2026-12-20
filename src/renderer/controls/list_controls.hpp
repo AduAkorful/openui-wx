@@ -81,6 +81,8 @@ private:
     wxSizerItem* indicator_;
     wxSizerItem* action_;
     wxSizerItem* divider_;
+    wxSizerItem* gap_;
+    wxSizerItem* text_;
     wxStaticText* title_;
     wxStaticText* subtitle_;
     wxBitmap picture_;

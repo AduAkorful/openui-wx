@@ -115,11 +115,13 @@ ListItemControl::ListItemControl(wxWindow* parent)
     auto* text = new wxBoxSizer(wxVERTICAL);
     text->Add(title_, 0, wxEXPAND);
     text->Add(subtitle_, 0, wxEXPAND);
-    row_->Add(text, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(12));
+    text_ = row_->Add(text, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(12));
     action_ = row_->Add(0, 0, 0, wxALIGN_TOP | wxLEFT, FromDIP(8));
     auto* outer = new wxBoxSizer(wxVERTICAL);
     outer->Add(row_, 1, wxEXPAND | wxALL, pad);
+    // Below the row: the padding over a divided row's hairline, then the gap to the next row.
     divider_ = outer->Add(0, 0);
+    gap_ = outer->Add(0, 0);
     SetSizer(outer);
 }
 
@@ -142,8 +144,14 @@ bool ListItemControl::update(const ListItemSpec& spec, ImageRegistry& images) {
     // Upstream sizes every indicator in a list alike: smaller when no item has a subtitle.
     const int box = spec.list_subtitles ? (spec.small ? 36 : 40) : (spec.small ? 20 : 24);
     indicator_->SetMinSize(FromDIP(wxSize(box, box)));
-    indicator_->SetBorder(spec.list_subtitles ? FromDIP(2) : 0);
-    indicator_->SetFlag(spec.list_subtitles ? wxALIGN_TOP | wxTOP : wxALIGN_CENTER_VERTICAL);
+    // Beside a subtitle the indicator sits 4 pixels down and the text at the top; a row with
+    // only a title centres both.
+    const bool top = !spec.subtitle.empty();
+    indicator_->SetBorder(spec.list_subtitles ? FromDIP(4) : 0);
+    indicator_->SetFlag(top ? wxALIGN_TOP | wxTOP : wxALIGN_CENTER_VERTICAL);
+    text_->SetFlag((top ? wxALIGN_TOP : wxALIGN_CENTER_VERTICAL) | wxLEFT);
+    text_->SetBorder(FromDIP(spec.small ? 10 : 12));
+    action_->SetFlag((top ? wxALIGN_TOP : wxALIGN_CENTER_VERTICAL) | wxLEFT);
     picture_ = spec.image && !spec.source.empty() ? images.cover(spec.source, *this, box, box) : wxBitmap();
     // The action label and chevron are drawn; the spacer keeps their place beside the text.
     int action_width = 0;
@@ -159,8 +167,12 @@ bool ListItemControl::update(const ListItemSpec& spec, ImageRegistry& images) {
     action_->Show(spec.action);
     const auto name = spec.action_label.empty() ? spec.title : spec.action_label + ": " + spec.title;
     spec_ = spec;
-    // A divided row keeps room below for its hairline, as upstream's padding-bottom.
-    divider_->SetMinSize(0, separated() ? FromDIP(8) : 0);
+    // Upstream pads a divided row by 12 over its hairline, and spaces rows by 18, or 12 in a
+    // small list; the row's own 4-pixel inset counts toward both.
+    const int pad = FromDIP(4);
+    const int gap = FromDIP(spec.small ? 12 : 18);
+    divider_->SetMinSize(0, separated() ? FromDIP(12) - pad + FromDIP(1) : 0);
+    gap_->SetMinSize(0, spec.ordinal < spec.count ? gap - (separated() ? pad : 2 * pad) : 0);
     set_action(spec.action, spec.enabled, name);
     InvalidateBestSize();
     Layout();
@@ -173,16 +185,19 @@ void ListItemControl::paint(wxGraphicsContext& gc, const CalmPalette& palette) {
     const double scale = GetDPIScaleFactor();
     const auto size = GetClientSize();
     const bool hover = hovered() || focused();
+    // The ring and hairline end where the row's padding does, above the gap to the next row.
+    const int bottom = divider_->GetRect().GetBottom() + 1;
     if (focused()) {
+        const double height = (separated() ? divider_->GetRect().y : bottom) - 2 * scale;
         auto ring = gc.CreatePath();
-        ring.AddRoundedRectangle(scale, scale, size.x - 2 * scale, size.y - 2 * scale, 8 * scale);
+        ring.AddRoundedRectangle(scale, scale, size.x - 2 * scale, height, 8 * scale);
         gc.SetBrush(*wxTRANSPARENT_BRUSH);
         gc.SetPen(wxPen(palette.accent, std::max(1, static_cast<int>(std::lround(2 * scale)))));
         gc.StrokePath(ring);
     }
     if (separated()) {
         gc.SetPen(wxPen(palette.line, 1));
-        gc.StrokeLine(0, size.y - 0.5, size.x, size.y - 0.5);
+        gc.StrokeLine(0, bottom - 0.5, size.x, bottom - 0.5);
     }
     // The indicator grows a little under the pointer, as upstream's scale(1.1).
     auto box = wxRect2DDouble(indicator_->GetRect().x, indicator_->GetRect().y, indicator_->GetRect().width,
@@ -198,9 +213,9 @@ void ListItemControl::paint(wxGraphicsContext& gc, const CalmPalette& palette) {
         // Round the picture's corners by painting the background back over them.
         auto corners = gc.CreatePath();
         corners.AddRectangle(box.m_x, box.m_y, box.m_width, box.m_height);
-        corners.AddRoundedRectangle(box.m_x, box.m_y, box.m_width, box.m_height, 6 * scale);
+        corners.AddRoundedRectangle(box.m_x, box.m_y, box.m_width, box.m_height, radius);
         gc.SetPen(*wxTRANSPARENT_PEN);
-        gc.SetBrush(wxBrush(GetParent() ? GetParent()->GetBackgroundColour() : palette.surface));
+        gc.SetBrush(wxBrush(shown_background(*this)));
         gc.FillPath(corners, wxODDEVEN_RULE);
     } else {
         paint_rounded(gc, box, radius, fill);

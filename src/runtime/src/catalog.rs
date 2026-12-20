@@ -1301,8 +1301,9 @@ impl Snapshot {
             self.push_card_part(
                 index,
                 "footer",
+                // Upstream stacks the price over a full-width button.
                 Node {
-                    kind: ROW,
+                    kind: STACK,
                     component: "Footer".to_owned(),
                     ..Node::default()
                 },
@@ -2179,12 +2180,20 @@ visuals = VisualCardBlock([VisualCardItem(BoldText("number", "Lisbon", "Portugal
 
         let lamp = find(&page, "card:4:lamp");
         assert_eq!(nodes!()[lamp].text, "Lamp");
+        // Body text, tags and the footer button are compacted as upstream's composite cards.
+        let warm = &nodes!()[find(&page, "card:4:lamp/body:Text:inline:0")];
+        assert_eq!(warm.data[0][0].text, "xs");
+        assert_eq!(
+            nodes!()[find(&page, "card:4:lamp/body:TagBlock:inline:1")].extent,
+            0
+        );
         let footer = find(&page, "card:4:lamp/footer:Footer:inline");
-        assert_eq!(nodes!()[footer].kind, ROW);
+        assert_eq!(nodes!()[footer].kind, STACK);
         let buy = nodes!()
             .iter()
             .position(|node| node.parent == footer && node.kind == BUTTON)
             .unwrap();
+        assert_eq!(nodes!()[buy].aux >> 3 & 3, 1);
         assert!(
             nodes!()
                 .iter()
