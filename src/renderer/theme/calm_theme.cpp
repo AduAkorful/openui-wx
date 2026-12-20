@@ -88,7 +88,19 @@ button.openui-button.openui-circle { border-radius: 999px; }
 button.openui-button.openui-danger-text { color: %s; }
 button.openui-button.openui-accent-text { color: %s; }
 entry.openui-input { border-radius: 8px; }
-)CSS", css_colour(palette.tone("danger").ink), css_colour(palette.accent_ink));
+button.openui-tile { background-image: none; background-color: %s; border: 1px solid %s; box-shadow: none; }
+button.openui-tile:hover { background-color: %s; }
+button.openui-tile:checked { background-color: %s; border-color: %s; }
+button.openui-tile:checked label { color: %s; }
+button.openui-tile:disabled { opacity: 0.55; }
+button.openui-chip { border-radius: 999px; padding: 3px 12px; min-height: 22px; }
+button.openui-option-card { border-radius: 12px; padding: 14px 18px; }
+button.openui-option-card image { margin-bottom: 6px; }
+button.openui-option-card:checked { box-shadow: inset 0 0 0 1px %s; }
+)CSS", css_colour(palette.tone("danger").ink), css_colour(palette.accent_ink), css_colour(palette.surface),
+                            css_colour(palette.line), css_colour(mix(palette.surface, palette.ink, 0.05)),
+                            css_colour(mix(palette.surface, palette.accent, palette.dark ? 0.2 : 0.12)),
+                            css_colour(palette.accent), css_colour(palette.accent_ink), css_colour(palette.accent));
 }
 
 // Installs the rules once per process, and reloads them when the theme's colours change.
@@ -341,6 +353,15 @@ void style_button(wxButton& button, int style, bool icon_only) {
     (void)button;
     (void)style;
     (void)icon_only;
+#endif
+}
+
+void style_tile(wxWindow& tile, bool card) {
+#if defined(__linux__) && defined(__WXGTK3__)
+    set_classes(tile.GetHandle(), {}, {"openui-tile", card ? "openui-option-card" : "openui-chip"});
+#else
+    (void)tile;
+    (void)card;
 #endif
 }
 

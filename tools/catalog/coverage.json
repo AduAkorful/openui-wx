@@ -158,39 +158,39 @@
     ],
     "SwitchGroup": [
       "Native",
-      "Native checkboxes exposing switch state as a boolean map.",
-      "Drawn as checkboxes rather than toggle switches; layout variants are not applied.",
-      "installed_sdk.native_catalog"
+      "A column of SwitchItem rows holding switch state as a boolean map, on a card or sunk surface or none for clear.",
+      "",
+      "chips_switches_and_option_cards_are_native_toggles, installed_sdk.native_catalog"
     ],
     "SwitchItem": [
-      "Data mapping",
-      "SwitchGroup consumes name, label, description and defaultChecked.",
-      "Drawn with checkbox visuals.",
-      "installed_sdk.native_catalog"
+      "Native",
+      "Label and description beside the platform's switch: a GtkSwitch on GTK, named for the label, flipped by clicking it or its label, or with Space. Elsewhere a check box.",
+      "",
+      "chips_switches_and_option_cards_are_native_toggles, installed_sdk.native_catalog"
     ],
     "Chips": [
       "Native",
-      "Single selection uses a native radio group, multiple selection native checkboxes, with value, defaults, rules and disabled items.",
-      "Not drawn as chips; chip icons are not shown.",
-      "installed_sdk.native_catalog"
+      "A wrapping row of chips with single or multiple selection, value, defaults, rules and disabled items. A single choice moves between chips but is never cleared, as in a radio group.",
+      "",
+      "chips_switches_and_option_cards_are_native_toggles, installed_sdk.native_catalog"
     ],
     "ChipItem": [
-      "Data mapping",
-      "Chips consumes value, label and disabled.",
-      "The icon is not shown.",
-      "installed_sdk.native_catalog"
+      "Native",
+      "A native toggle button drawn as a pill, tinted in the accent while chosen, with an optional leading icon.",
+      "Pill styling applies on GTK only.",
+      "chips_switches_and_option_cards_are_native_toggles, installed_sdk.native_catalog"
     ],
     "OptionCards": [
       "Native",
-      "Native radio or checkbox controls with single or multiple selection, defaults, rules and disabled items.",
-      "Not drawn as cards; leading media is not shown.",
-      "installed_sdk.native_catalog"
+      "A wrapping row of selectable cards, stretched to each row's height, with single or multiple selection, defaults, rules and disabled items.",
+      "",
+      "chips_switches_and_option_cards_are_native_toggles, installed_sdk.native_catalog"
     ],
     "OptionCard": [
-      "Data mapping",
-      "OptionCards consumes value, title, subtitle and disabled.",
-      "The leading image or icon is not shown.",
-      "installed_sdk.native_catalog"
+      "Native",
+      "A native toggle button drawn as a card: its icon or approved image above a bold title and a softer subtitle, outlined in the accent while chosen.",
+      "Card styling and the title's weight apply on GTK only. An image that is not approved is left out and reported as `image-unavailable`.",
+      "chips_switches_and_option_cards_are_native_toggles, installed_sdk.native_catalog"
     ],
     "DatePicker": [
       "Native",

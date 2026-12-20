@@ -5,6 +5,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub(super) const CHOICE: u32 = 6;
 pub(super) const RADIO: u32 = 7;
 pub(super) const CHECK: u32 = 8;
+pub(super) const SWITCH: u32 = 32;
+pub(super) const CHIP: u32 = 33;
+pub(super) const OPTION_CARD: u32 = 34;
 pub(super) const SEPARATOR: u32 = 9;
 pub(super) const TABLE: u32 = 10;
 pub(super) const NOTEBOOK: u32 = 11;
@@ -441,13 +444,8 @@ impl Snapshot {
         runtime: &Runtime,
         node: &mut Node,
     ) {
-        let radio = element.name != "Select";
-        let component = match element.name.as_str() {
-            "RadioGroup" => "radio-group",
-            "Chips" => "chips",
-            "OptionCards" => "option-cards",
-            _ => "select",
-        };
+        let radio = element.name == "RadioGroup";
+        let component = if radio { "radio-group" } else { "select" };
         let mut field = Field::new(element, form, runtime, component);
         let mut seen = HashSet::new();
         let mut fingerprint = DefaultHasher::new();
@@ -458,11 +456,7 @@ impl Snapshot {
                     .push(("duplicate-option", node.statement.clone()));
                 continue;
             }
-            let label = if item.name == "OptionCard" {
-                text_pair(prop(item, "title"), prop(item, "subtitle"))
-            } else {
-                text_pair(prop(item, "label"), prop(item, "description"))
-            };
+            let label = text_pair(prop(item, "label"), prop(item, "description"));
             let disabled = matches!(item.props.get("disabled"), Some(Value::Bool(true)));
             value.hash(&mut fingerprint);
             label.hash(&mut fingerprint);
@@ -506,6 +500,9 @@ impl Snapshot {
         node.interaction = Interaction::Field(Box::new(field));
     }
 
+    /// Projects CheckBoxGroup, SwitchGroup, Chips and OptionCards as a group node that owns the
+    /// field, with one native toggle per item. Chips and OptionCards hold a list of values, or
+    /// one value when their type is single; the other groups hold a map of item names to bools.
     pub(super) fn toggles(
         &mut self,
         element: &Element,
@@ -513,21 +510,30 @@ impl Snapshot {
         runtime: &Runtime,
         mut node: Node,
     ) -> Result<(), ()> {
-        let component = match element.name.as_str() {
-            "SwitchGroup" => "switch-group",
-            "Chips" => "chips",
-            "OptionCards" => "option-cards",
-            _ => "checkbox-group",
+        let (component, kind) = match element.name.as_str() {
+            "SwitchGroup" => ("switch-group", SWITCH),
+            "Chips" => ("chips", CHIP),
+            "OptionCards" => ("option-cards", OPTION_CARD),
+            _ => ("checkbox-group", CHECK),
         };
-        let list = matches!(element.name.as_str(), "Chips" | "OptionCards");
+        let mode = match element.name.as_str() {
+            "Chips" | "OptionCards" if prop(element, "type") == "multiple" => ToggleMode::Many,
+            "Chips" | "OptionCards" => ToggleMode::One,
+            _ => ToggleMode::Checks,
+        };
         let mut field = Field::new(element, form, runtime, component);
-        let list_defaults: HashSet<&str> = match element.props.get("defaultValue") {
-            Some(Value::Str(value)) if list => HashSet::from([value.as_str()]),
-            Some(Value::List(values)) if list => values.iter().filter_map(Value::as_str).collect(),
+        let value_defaults: HashSet<&str> = match element.props.get("defaultValue") {
+            Some(Value::Str(value)) => HashSet::from([value.as_str()]),
+            Some(Value::List(values)) if mode == ToggleMode::Many => {
+                values.iter().filter_map(Value::as_str).collect()
+            }
             _ => HashSet::new(),
         };
-        let selected: Option<HashSet<&str>> = match &field.value {
-            Value::List(values) if list => Some(values.iter().filter_map(Value::as_str).collect()),
+        let selected: Option<HashSet<&str>> = match (&field.value, mode) {
+            (Value::List(values), ToggleMode::Many) => {
+                Some(values.iter().filter_map(Value::as_str).collect())
+            }
+            (Value::Str(value), ToggleMode::One) => Some(HashSet::from([value.as_str()])),
             _ => None,
         };
         let mut checks = match &field.value {
@@ -538,41 +544,53 @@ impl Snapshot {
         let mut children = Vec::new();
         let parent = self.nodes.len();
         for item in option_elements(element) {
-            let key = if list { "value" } else { "name" };
-            let name = prop(item, key);
+            let name = prop(
+                item,
+                if mode == ToggleMode::Checks {
+                    "name"
+                } else {
+                    "value"
+                },
+            );
             if defaults.contains_key(name) {
                 self.diagnostics
                     .push(("duplicate-option", node.statement.clone()));
                 continue;
             }
-            let default = if list {
-                list_defaults.contains(name)
-            } else {
+            let default = if mode == ToggleMode::Checks {
                 matches!(item.props.get("defaultChecked"), Some(Value::Bool(true)))
+            } else {
+                value_defaults.contains(name)
             };
             defaults.insert(name.to_owned(), Value::Bool(default));
-            let checked = if list {
-                selected
-                    .as_ref()
-                    .map_or(default, |selected| selected.contains(name))
-            } else {
+            let checked = if mode == ToggleMode::Checks {
                 matches!(
                     checks
                         .entry(name.to_owned())
                         .or_insert(Value::Bool(default)),
                     Value::Bool(true)
                 )
+            } else {
+                selected
+                    .as_ref()
+                    .map_or(default, |selected| selected.contains(name))
             };
             let (label, hint) = if item.name == "OptionCard" {
                 (prop(item, "title"), prop(item, "subtitle"))
             } else {
                 (prop(item, "label"), prop(item, "description"))
             };
+            let statement = item.statement.clone().unwrap_or_default();
+            let data = match kind {
+                CHIP => self.toggle_icon(item, "icon", &statement),
+                OPTION_CARD => self.toggle_icon(item, "topContent", &statement),
+                _ => Vec::new(),
+            };
             children.push(Node {
                 parent,
-                kind: CHECK,
+                kind,
                 key: format!("{}/toggle:{}:{name}", node.key, name.len()),
-                statement: item.statement.clone().unwrap_or_default(),
+                statement,
                 component: item.name.clone(),
                 text: if label.is_empty() {
                     name.to_owned()
@@ -586,9 +604,10 @@ impl Snapshot {
                     0
                 },
                 aux: i32::from(checked),
+                data,
                 interaction: Interaction::Toggle {
                     name: name.to_owned(),
-                    list,
+                    mode,
                 },
                 ..Node::default()
             });
@@ -600,41 +619,95 @@ impl Snapshot {
         if self.nodes.len() + 1 + children.len() > MAX_NODES {
             return Err(());
         }
+        if mode == ToggleMode::One {
+            // One item at most stays chosen, as in a radio group.
+            if let Some(first) = children.iter().position(|child| child.aux != 0) {
+                for child in &mut children[first + 1..] {
+                    child.aux = 0;
+                }
+            }
+        }
+        let chosen: Vec<Value> = children
+            .iter()
+            .filter(|child| child.aux != 0)
+            .filter_map(|child| match &child.interaction {
+                Interaction::Toggle { name, .. } => Some(Value::Str(name.clone())),
+                _ => None,
+            })
+            .collect();
+        let mut default_names = defaults
+            .iter()
+            .filter(|(_, value)| matches!(value, Value::Bool(true)))
+            .map(|(name, _)| Value::Str(name.clone()));
         // Validate only the options that are currently displayed, retaining
         // other map entries in the runtime when a known option is toggled.
-        if list {
-            field.default = Value::List(
-                defaults
-                    .iter()
-                    .filter(|(_, value)| matches!(value, Value::Bool(true)))
-                    .map(|(name, _)| Value::Str(name.clone()))
-                    .collect(),
-            );
-            field.value = Value::List(
-                children
-                    .iter()
-                    .filter_map(|child| {
-                        let Interaction::Toggle { name, .. } = &child.interaction else {
-                            return None;
-                        };
-                        (child.aux != 0).then(|| Value::Str(name.clone()))
-                    })
-                    .collect(),
-            );
-        } else {
-            field.value = Value::Map(
-                defaults
-                    .iter()
-                    .map(|(name, _)| (name.clone(), checks[name].clone()))
-                    .collect(),
-            );
-            field.default = Value::Map(defaults);
+        match mode {
+            ToggleMode::Many => {
+                field.default = Value::List(default_names.collect());
+                field.value = Value::List(chosen);
+            }
+            ToggleMode::One => {
+                field.default = default_names.next().unwrap_or(Value::Null);
+                field.value = chosen.into_iter().next().unwrap_or(Value::Null);
+            }
+            ToggleMode::Checks => {
+                field.value = Value::Map(
+                    defaults
+                        .keys()
+                        .map(|name| (name.clone(), checks[name].clone()))
+                        .collect(),
+                );
+                field.default = Value::Map(defaults);
+            }
         }
-        node.kind = STACK;
+        if kind == SWITCH {
+            // Upstream's SwitchGroup surfaces: card and sunk, or none when clear.
+            let variant = match prop(element, "variant") {
+                "card" => 1,
+                "sunk" => 2,
+                _ => 0,
+            };
+            node.kind = STACK;
+            node.aux = 8;
+            node.extent = FLEX_LAYOUT | variant << 7;
+        } else if kind == CHIP || kind == OPTION_CARD {
+            // A wrapping row: chips centred on a line, cards stretched to a row's height.
+            let align = if kind == CHIP { 2 } else { 0 };
+            node.kind = ROW;
+            node.aux = if kind == CHIP { 8 } else { 12 };
+            node.extent = FLEX_LAYOUT | align << 1 | 1 << 9;
+            node.key.push_str(":wrap");
+        } else {
+            node.kind = STACK;
+        }
         node.interaction = Interaction::Field(Box::new(field));
         self.nodes.push(node);
         self.nodes.extend(children);
         Ok(())
+    }
+
+    /// The one row a chip or option card carries for its art: an Icon as
+    /// ["icon", name, category], or an Image as ["image", src, alt].
+    fn toggle_icon(&mut self, item: &Element, key: &str, statement: &str) -> Vec<Vec<Cell>> {
+        let Some(Value::Element(art)) = item.props.get(key) else {
+            return Vec::new();
+        };
+        let (tag, first, second) = match art.name.as_str() {
+            "Icon" => ("icon", prop(art, "name"), prop(art, "category")),
+            "Image" => ("image", prop(art, "src"), prop(art, "alt")),
+            _ => return Vec::new(),
+        };
+        let first = self.media_source(first, statement);
+        let second = if tag == "icon" {
+            self.media_source(second, statement)
+        } else {
+            second.to_owned()
+        };
+        vec![vec![
+            Cell::label(tag),
+            Cell::label(first),
+            Cell::label(second),
+        ]]
     }
 
     pub(super) fn slider(

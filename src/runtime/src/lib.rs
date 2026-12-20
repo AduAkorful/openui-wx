@@ -107,6 +107,15 @@ pub struct EventView {
     url: Text,
 }
 
+/// How a toggle group stores its items: CheckBoxGroup and SwitchGroup as a map of names to
+/// bools, multiple Chips and OptionCards as a list of values, and single ones as one value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ToggleMode {
+    Checks,
+    Many,
+    One,
+}
+
 #[derive(Default)]
 enum Interaction {
     #[default]
@@ -115,7 +124,7 @@ enum Interaction {
     Field(Box<Field>),
     Toggle {
         name: String,
-        list: bool,
+        mode: ToggleMode,
     },
     Button {
         form: Option<String>,
@@ -353,7 +362,7 @@ impl Session {
                 };
                 field.write(&mut self.runtime, value)
             }
-            Interaction::Toggle { name, list } => {
+            Interaction::Toggle { name, mode } => {
                 if node.flags & DISABLED != 0 {
                     return Ok(());
                 }
@@ -362,7 +371,13 @@ impl Session {
                     return Err(());
                 };
                 let current = field.read(&self.runtime);
-                let value = if *list {
+                let value = if *mode == ToggleMode::One {
+                    // As in a radio group, choosing again or clearing leaves the choice alone.
+                    if selection == 0 {
+                        return Ok(());
+                    }
+                    Value::Str(name.clone())
+                } else if *mode == ToggleMode::Many {
                     let Value::List(mut values) = (if current.is_null() {
                         field.default.clone()
                     } else {
@@ -801,9 +816,6 @@ impl Snapshot {
             }
             "TextArea" => self.text_field(element, form, runtime, &mut node),
             "Select" | "RadioGroup" => self.choice(element, form, runtime, &mut node),
-            "Chips" | "OptionCards" if prop(element, "type") != "multiple" => {
-                self.choice(element, form, runtime, &mut node)
-            }
             "CheckBoxGroup" | "SwitchGroup" | "Chips" | "OptionCards" => {
                 return self.toggles(element, form, runtime, node);
             }
@@ -2005,6 +2017,90 @@ mod tests {
             session
                 .follow_link(plain, "https://example.com/plan")
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn chips_switches_and_option_cards_are_native_toggles() {
+        let mut session = Session::new().unwrap();
+        session
+            .ingest(
+                concat!(
+                    "root = Form(\"prefs\", Buttons([Button(\"Save\")]), [FormControl(\"Size\", size), FormControl(\"Plan\", plan), FormControl(\"Alerts\", alerts)])\n",
+                    "size = Chips(\"size\", \"single\", [ChipItem(\"s\", \"Small\", Icon(\"minus\")), ChipItem(\"m\", \"Medium\"), ChipItem(\"l\", \"Large\", null, true)], null, \"m\")\n",
+                    "plan = OptionCards(\"plan\", \"multiple\", [OptionCard(\"a\", \"Standard\", \"Monthly\", Icon(\"star\")), OptionCard(\"b\", \"Team\", null, Image(\"Team photo\", \"asset:team\"))])\n",
+                    "alerts = SwitchGroup(\"alerts\", [SwitchItem(\"Email\", \"Daily digest\", \"email\", true)], \"card\")\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let index = |session: &Session, statement: &str| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.text == statement || node.statement == statement)
+                .unwrap()
+        };
+        fn node<'a>(session: &'a Session, text: &str) -> &'a Node {
+            let found = session
+                .snapshot
+                .nodes
+                .iter()
+                .find(|node| node.text == text || node.statement == text);
+            found.unwrap()
+        }
+        let (size, plan, alerts) = (
+            node(&session, "size"),
+            node(&session, "plan"),
+            node(&session, "alerts"),
+        );
+        assert_eq!((size.kind, plan.kind, alerts.kind), (ROW, ROW, STACK));
+        assert!(size.key.ends_with(":wrap") && plan.key.ends_with(":wrap"));
+        assert_eq!(alerts.extent, FLEX_LAYOUT | 1 << 7, "a card SwitchGroup");
+        let small = node(&session, "Small");
+        assert_eq!((small.kind, small.aux), (CHIP, 0));
+        assert_eq!(small.data[0][0].text, "icon");
+        assert_eq!(small.data[0][1].text, "minus");
+        assert_eq!(
+            node(&session, "Medium").aux,
+            1,
+            "defaultValue chooses a chip"
+        );
+        let team = node(&session, "Team");
+        assert_eq!(team.kind, OPTION_CARD);
+        assert_eq!(team.data[0][0].text, "image");
+        assert_eq!(team.data[0][1].text, "asset:team");
+        let email = node(&session, "Email");
+        assert_eq!(
+            (email.kind, email.aux, email.hint.as_str()),
+            (SWITCH, 1, "Daily digest")
+        );
+
+        // A single choice moves, never clears, and skips a disabled chip.
+        session.select(index(&session, "Small"), 1).unwrap();
+        assert_eq!(
+            (node(&session, "Small").aux, node(&session, "Medium").aux),
+            (1, 0)
+        );
+        session.select(index(&session, "Small"), 0).unwrap();
+        assert_eq!(
+            node(&session, "Small").aux,
+            1,
+            "clearing a single choice is ignored"
+        );
+        session.select(index(&session, "Large"), 1).unwrap();
+        assert_eq!(node(&session, "Large").aux, 0);
+        session.select(index(&session, "Team"), 1).unwrap();
+        session.select(index(&session, "Email"), 0).unwrap();
+        session.click(index(&session, "Save")).unwrap();
+        assert_eq!(
+            session.events[0].form_json,
+            concat!(
+                r#"{"prefs":{"alerts":{"componentType":"switch-group","value":{"email":false}},"#,
+                r#""plan":{"componentType":"option-cards","value":["b"]},"#,
+                r#""size":{"componentType":"chips","value":"s"}}}"#
+            )
         );
     }
 

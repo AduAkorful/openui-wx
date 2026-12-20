@@ -24,6 +24,8 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - TextContent links are clickable on GTK: the label's own native links, delivered as an `open_url` action when the host allows it.
 - IconButton is icon-only, with its name as tooltip and accessible name, and upstream's circle shape.
 - Tag shows its icon and applies upstream's sm, md and lg sizes, as TagBlock does.
+- SwitchItem uses the platform's switch, a GtkSwitch on GTK, beside its label and description. SwitchGroup applies its card and sunk variants.
+- Chips are drawn as pills and OptionCards as selectable cards with their icon or image, both native toggle buttons tinted in the accent while chosen, laid out in wrapping rows.
 - The Workbench confirms before opening an address in the browser.
 - The screenshot tool registers generated sample pictures as `asset:sample-1` to `asset:sample-8`.
 
@@ -32,6 +34,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
 - TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
 - MarkDownRenderer has inner padding.
+- Single-choice Chips and OptionCards are toggle buttons rather than a radio box. As before, a choice moves between items and is never cleared.
 - The C++ API reference and embedding guide said an `open_url` action's address was in `message`; it is in the new `url` field.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
 

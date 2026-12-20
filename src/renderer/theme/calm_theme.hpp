@@ -94,5 +94,8 @@ protected:
 // button is padded evenly around its icon, and round when bit 5 asks for upstream's circle.
 void style_button(wxButton& button, int style, bool icon_only = false);
 void style_input(wxTextCtrl& input);
+// Styles a toggle button as upstream's ChipItem pill or OptionCard card, tinted in the accent
+// while it is pressed.
+void style_tile(wxWindow& tile, bool card);
 
 } // namespace openui::wx::detail

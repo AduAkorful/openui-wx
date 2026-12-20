@@ -22,6 +22,7 @@
 #include <wx/statbmp.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
+#include <wx/tglbtn.h>
 #include <wx/timer.h>
 #include <wx/uiaction.h>
 #include <wx/weakref.h>
@@ -65,6 +66,36 @@ Control* named(RendererPanel& panel, const wxString& statement) {
     return wxDynamicCast(find_child(panel, [&name](const wxWindow& window) {
         return window.GetName() == name && window.IsShown();
     }), Control);
+}
+
+#if defined(__WXGTK3__)
+template <typename Function>
+Function gtk(const char* name) {
+    return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
+}
+
+// The GtkSwitch inside a SwitchItem's row, if there is one.
+wxWindow* native_switch(wxWindow& row) {
+    static const auto type = gtk<unsigned long (*)()>("gtk_switch_get_type");
+    static const auto is_a = gtk<int (*)(void*, unsigned long)>("g_type_check_instance_is_a");
+    if (!type || !is_a) return nullptr;
+    for (auto* child : row.GetChildren()) {
+        if (child->GetHandle() && is_a(child->GetHandle(), type())) return child;
+    }
+    return nullptr;
+}
+#endif
+
+// 1 or 0 for a SwitchItem's native switch, or -1 when the row has none.
+int switch_on(wxWindow& row) {
+#if defined(__WXGTK3__)
+    static const auto get_active = gtk<int (*)(void*)>("gtk_switch_get_active");
+    auto* control = native_switch(row);
+    return control && get_active ? get_active(control->GetHandle()) != 0 : -1;
+#else
+    (void)row;
+    return -1;
+#endif
 }
 
 void command(wxWindow& window, wxEventType type, int value = 0) {
@@ -151,9 +182,9 @@ public:
                      && radio_ && radio_->GetStringSelection() == "Weekly"
                      && notice_ && !notice_->IsChecked() && tabs_ && tabs_->GetPageCount() == 2,
                      "form defaults or native widget types are incorrect")) return;
-        auto* disabled_tag = named<wxCheckBox>(*panel_, "disabledTag");
-        auto* default_tag = named<wxCheckBox>(*panel_, "enabledTag");
-        if (!require(disabled_tag && !disabled_tag->IsEnabled() && default_tag && default_tag->IsChecked(),
+        auto* disabled_tag = named<wxToggleButton>(*panel_, "disabledTag");
+        auto* default_tag = named<wxToggleButton>(*panel_, "enabledTag");
+        if (!require(disabled_tag && !disabled_tag->IsEnabled() && default_tag && default_tag->GetValue(),
                      "chip default or disabled state is incorrect")) return;
 
         auto* slider = named<wxSlider>(*panel_, "level");
@@ -277,7 +308,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_table_grid()
@@ -316,16 +347,23 @@ cards = OptionCards("plan", "single", [OptionCard("a", "Standard"), OptionCard("
             if (const auto* text = wxDynamicCast(widget, wxStaticText)) return text->GetLabelText();
             return widget ? widget->GetLabel() : wxString{};
         };
-        const auto* check = named<wxCheckBox>(*panel_, "notify");
-        const auto* cards = named<wxRadioBox>(*panel_, "cards");
+        auto* toggle = named<wxWindow>(*panel_, "notify");
+        const auto card = [this](const wxString& label) {
+            return wxDynamicCast(find_child(*panel_, [&label](wxWindow& window) {
+                const auto* tile = wxDynamicCast(&window, wxToggleButton);
+                return tile && tile->GetLabelText() == label;
+            }), wxToggleButton);
+        };
+        const auto* standard = card("Standard");
+        const auto* premium = card("Premium\nUnavailable");
         if (!require(named<wxPanel>(*panel_, "card") && label("heading") == "Card\nSubtitle"
                      && label("body") == "Body" && label("label") == "Name"
                      && label("header") == "Heading\nDescription" && label("detail") == "Main\nSubtext"
                      && label("bold") == "Bold" && label("callout") == "Notice\nDetails"
                      && label("quiet") == "Plain\nMessage" && label("marks") == wxString::FromUTF8("First · Second")
                      && label("tag") == "Local" && label("step") == "First step\nDescription"
-                     && named<wxStaticLine>(*panel_, "divider") && check && check->IsChecked()
-                     && cards && cards->GetStringSelection() == "Standard" && !cards->IsItemEnabled(2),
+                     && named<wxStaticLine>(*panel_, "divider") && toggle && switch_on(*toggle) == 1
+                     && standard && standard->GetValue() && premium && !premium->GetValue() && !premium->IsEnabled(),
                      "a basic layout component, switch, or option card did not project")) return false;
         return require(panel_->apply_edit(session, "$visible = false") == UpdateResult::applied
                        && !named<wxWindow>(*panel_, "callout"), "callout did not respond to its visibility binding");
@@ -655,6 +693,69 @@ body = TextContent("Read [the plan](https://example.invalid/plan) first.")
         panel->Destroy();
         return require(passed, "an allowed link did not reach the host as open_url")
             && require(label_passed, "a TextContent link was not a native link that opens through the host");
+    }
+
+    // Chips and OptionCards are native toggle buttons and SwitchItems are the platform's own
+    // switch; a single choice moves between items but never clears.
+    bool verify_toggle_controls() {
+        constexpr auto source = R"OPENUI(root = Form("prefs", Buttons([save]), [FormControl("Size", size), FormControl("Plan", plan), FormControl("Alerts", alerts)])
+size = Chips("size", "single", [small, medium], null, "m")
+small = ChipItem("s", "Small", Icon("minus"))
+medium = ChipItem("m", "Medium")
+plan = OptionCards("plan", "multiple", [starter, team])
+starter = OptionCard("starter", "Starter", "Free", Icon("sparkles"))
+team = OptionCard("team", "Team", "Unavailable", Icon("users"), true)
+alerts = SwitchGroup("alerts", [email], "card")
+email = SwitchItem("Email", "A daily digest", "email")
+save = Button("Save")
+)OPENUI";
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->replace_document(session, source) == UpdateResult::applied,
+                     "toggle control fixture failed")) return false;
+        auto* small = named<wxToggleButton>(*panel_, "small");
+        auto* medium = named<wxToggleButton>(*panel_, "medium");
+        auto* starter = named<wxToggleButton>(*panel_, "starter");
+        auto* team = named<wxToggleButton>(*panel_, "team");
+        auto* email = named<wxWindow>(*panel_, "email");
+        if (!require(small && medium && starter && team && email && !small->GetValue() && medium->GetValue()
+                     && small->GetBitmap().IsOk() && small->GetLabelText() == "Small"
+                     && starter->GetLabelText() == "Starter\nFree" && starter->GetBitmap().IsOk()
+                     && !team->IsEnabled() && switch_on(*email) == 0,
+                     "chips, option cards or a switch did not project as native toggles")) return false;
+        const auto press = [](wxToggleButton& tile, bool on) {
+            tile.SetValue(on);
+            command(tile, wxEVT_TOGGLEBUTTON, on ? 1 : 0);
+        };
+        press(*small, true);
+        if (!require(small->GetValue() && !medium->GetValue(), "a single chip choice did not move")) return false;
+        press(*small, false);
+        if (!require(small->GetValue(), "a single chip choice was cleared")) return false;
+        press(*starter, true);
+#if defined(__WXGTK3__)
+        static const auto emit = gtk<void (*)(void*, const char*, ...)>("g_signal_emit_by_name");
+        static const auto accessible = gtk<void* (*)(void*)>("gtk_widget_get_accessible");
+        static const auto accessible_name = gtk<const char* (*)(void*)>("atk_object_get_name");
+        auto* control = native_switch(*email);
+        const auto* name = control && accessible && accessible_name ? accessible_name(accessible(control->GetHandle())) : nullptr;
+        if (!require(control && control->AcceptsFocusFromKeyboard() && name && std::string_view(name) == "Email",
+                     "the switch is not a named, focusable native control")) return false;
+        // GTK binds Space and Enter on a switch to its activate signal.
+        if (emit) emit(control->GetHandle(), "activate");
+        // The switch flips at the end of its slide animation.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (switch_on(*email) != 1 && std::chrono::steady_clock::now() < until) {
+            wxTheApp->Yield(true);
+            wxMilliSleep(10);
+        }
+        if (!require(switch_on(*email) == 1, "activating the switch from the keyboard did not flip it")) return false;
+#endif
+        const auto before = actions_;
+        command(*named<wxButton>(*panel_, "save"), wxEVT_BUTTON);
+        return require(actions_ == before + 1 && action_
+                           && action_->form_json == R"({"prefs":{"alerts":{"componentType":"switch-group","value":{"email":true}},)"
+                                                    R"("plan":{"componentType":"option-cards","value":["starter"]},)"
+                                                    R"("size":{"componentType":"chips","value":"s"}}})",
+                       "toggle choices did not reach the form");
     }
 
     // Common Lucide names and aliases draw the same outline icon on every desktop.

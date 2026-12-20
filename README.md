@@ -8,7 +8,7 @@ OpenUI WX is a C++20 SDK that renders streamed [OpenUI Lang](https://github.com/
 
 - **Streams for real.** Each chunk renders right away, even when it splits a UTF-8 character. Controls keep their identity while source is still arriving, so a user can type into a field as the model writes the rest of the page.
 - **Native, not a web view.** Every component is a wxWidgets control with platform keyboard handling and accessibility.
-- **Faithful to the spec.** It is built on the pinned OpenUI runtime and passes 59/59 conformance cases and 12/12 interaction cases. Its streaming matches the TypeScript reference on 704 of 704 states. It handles all 82 standard components: 60 fully native, 8 with documented gaps and 14 data elements.
+- **Faithful to the spec.** It is built on the pinned OpenUI runtime and passes 59/59 conformance cases and 12/12 interaction cases. Its streaming matches the TypeScript reference on 704 of 704 states. It handles all 82 standard components: 71 render as native controls and 11 are data elements that their parent draws, with any remaining gaps listed per component.
 - **Safe with untrusted output.** Size limits are fixed and tools need an allow-list. Mutations need confirmation and images need host approval. The renderer opens no file and makes no network request.
 - **C++ and Python.** It is one shared library with a CMake package and a wxPython binding.
 

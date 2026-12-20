@@ -18,6 +18,7 @@
 #include "controls/date_range_control.hpp"
 #include "controls/range_slider.hpp"
 #include "controls/table_grid.hpp"
+#include "controls/toggle_controls.hpp"
 #include "controls/editable_table_control.hpp"
 #include "platform/gtk_accessibility.hpp"
 #include "theme/vector_icons.hpp"

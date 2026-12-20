@@ -184,6 +184,23 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         widget.window = checkbox;
         break;
     }
+    case NodeKind::switch_item: {
+        auto* row = new detail::SwitchRow(parent);
+        row->set_on_toggle([this, key, row, lifetime](bool on) {
+            if (!lifetime.expired() && is_current(key, row)) select(key, on ? 1 : 0);
+        });
+        widget.window = row;
+        break;
+    }
+    case NodeKind::chip:
+    case NodeKind::option_card: {
+        auto* tile = new detail::ToggleTile(parent, node.kind == NodeKind::option_card);
+        tile->Bind(wxEVT_TOGGLEBUTTON, [this, key, tile, lifetime](wxCommandEvent&) {
+            if (!lifetime.expired() && is_current(key, tile)) select(key, tile->GetValue() ? 1 : 0);
+        });
+        widget.window = tile;
+        break;
+    }
     case NodeKind::separator:
         widget.window = new wxStaticLine(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                          node.flags & detail::vertical_line ? wxLI_VERTICAL : wxLI_HORIZONTAL);
@@ -343,6 +360,8 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     }
     if (replay_ && (node.kind == NodeKind::button || node.kind == NodeKind::choice ||
                    node.kind == NodeKind::radio || node.kind == NodeKind::check ||
+                   node.kind == NodeKind::switch_item || node.kind == NodeKind::chip ||
+                   node.kind == NodeKind::option_card ||
                    node.kind == NodeKind::slider || node.kind == NodeKind::slider_range || node.kind == NodeKind::date ||
                    node.kind == NodeKind::date_range)) {
         widget.window->Disable();

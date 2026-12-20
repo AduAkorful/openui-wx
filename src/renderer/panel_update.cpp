@@ -245,6 +245,30 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         }
         break;
     }
+    case NodeKind::switch_item:
+        changed = static_cast<detail::SwitchRow*>(widget.window)
+                      ->update(text, hint, node.aux != 0, !replay_ && !(node.flags & detail::disabled));
+        break;
+    case NodeKind::chip:
+    case NodeKind::option_card: {
+        detail::TileSpec spec;
+        spec.card = node.kind == NodeKind::option_card;
+        spec.title = text;
+        spec.subtitle = hint;
+        spec.on = node.aux != 0;
+        spec.enabled = !replay_ && !(node.flags & detail::disabled);
+        // The runtime sends one row for a tile's art: its kind, then a source and a detail.
+        if (!data.empty() && data.front().size() >= 3) {
+            spec.art = data.front()[0].text;
+            spec.art_source = data.front()[1].text;
+            spec.art_detail = data.front()[2].text;
+        }
+        auto* tile = static_cast<detail::ToggleTile*>(widget.window);
+        changed = tile->update(spec, images_);
+        widget.media_error = tile->unavailable()
+            ? (spec.art == "icon" ? "icon-unavailable" : "image-unavailable") : nullptr;
+        break;
+    }
     case NodeKind::table:
         changed = detail::update_table(*static_cast<wxDataViewListCtrl*>(widget.window), widget.data, data);
         if (changed) widget.data = std::move(data);
