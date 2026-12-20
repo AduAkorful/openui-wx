@@ -2668,13 +2668,19 @@ five = TextContent("Five")
         auto* save = sheet ? button("Save Changes") : nullptr;
         auto* reset = sheet ? button("Reset") : nullptr;
         if (!require(grid && save && reset && grid->GetColumnCount() == 5 && grid->GetItemCount() == 2
-                         && grid->GetColumn(0)->GetTitle() == "Name"
-                         && grid->GetColumn(0)->GetWidth() == grid->FromDIP(160)
-                         && wxDynamicCast(grid->GetColumn(2)->GetRenderer(), wxDataViewChoiceRenderer)
+                         && grid->GetColumn(0)->GetTitle() == "Name",
+                     "editable table columns or rows are missing"))
+            return false;
+        // Older wxGTK reads a column's width from its allocation, which a slow display makes
+        // only after a few passes of the event loop.
+        if (!require(wait_for([&] { return grid->GetColumn(0)->GetWidth() == grid->FromDIP(160); }),
+                     "the editable table's Name column is not 160 pixels wide"))
+            return false;
+        if (!require(wxDynamicCast(grid->GetColumn(2)->GetRenderer(), wxDataViewChoiceRenderer)
                          && grid->GetColumn(1)->GetRenderer()->GetMode() == wxDATAVIEW_CELL_EDITABLE
                          && grid->GetTextValue(0, 2) == "Developer" && grid->GetTextValue(1, 1) == "41.5"
                          && !save->IsShownOnScreen(),
-                     "editable table columns, editors or values are wrong"))
+                     "editable table editors or values are wrong"))
             return false;
         const auto edit_cell = [&grid](int row, int column, const wxString& text) {
             // A cell editor stores its text, then the control reports the change.
