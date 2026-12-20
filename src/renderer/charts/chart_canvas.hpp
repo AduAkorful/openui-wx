@@ -11,6 +11,7 @@
 #include <optional>
 #include <vector>
 
+class wxBitmapButton;
 class wxDC;
 class wxGraphicsContext;
 class wxKeyEvent;
@@ -70,6 +71,11 @@ private:
     void sync_tooltip();
     void schedule_sync();
     void scrolled(wxScrollWinEvent& event);
+    // Scrolls a horizontal chart's rows to the next row boundary up or down, as upstream's
+    // scroll buttons snap to rows.
+    void scroll_rows(int direction);
+    // Places upstream's scroll buttons beside overflowing rows, each shown while it can scroll.
+    void place_scroll_buttons(wxRect column);
     void toggle_expanded(std::size_t index);
     ChartTooltip* tooltip();
     // The part the pointer is on, or else the part the keyboard is on while the plot has focus.
@@ -93,6 +99,10 @@ private:
     double scroll_ = 0;
     double scroll_max_ = 0;
     double scroll_step_ = 0;
+    wxBitmapButton* scroll_up_ = nullptr;
+    wxBitmapButton* scroll_down_ = nullptr;
+    // Where the paint last put the scroll buttons' column, empty while the rows fit.
+    wxRect scroll_column_;
     // The keyboard moved, so the paint scrolls its row into view.
     bool reveal_focus_ = false;
     bool sync_pending_ = false;

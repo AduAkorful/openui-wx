@@ -10,11 +10,13 @@
 #include "controls/page_host.hpp"
 #include "runtime_ffi.hpp"
 #include "theme/calm_theme.hpp"
+#include "theme/vector_icons.hpp"
 
 #if defined(__linux__) && defined(__WXGTK3__)
 #include "platform/gtk_accessibility.hpp"
 #endif
 
+#include <wx/bmpbuttn.h>
 #include <wx/dcbuffer.h>
 #include <wx/dcgraph.h>
 #include <wx/graphics.h>
@@ -255,6 +257,18 @@ ChartCanvas::ChartCanvas(wxWindow* parent)
         event.Skip();
     });
     Bind(wxEVT_KEY_DOWN, &ChartCanvas::key, this);
+    // Upstream's extra-small secondary icon buttons beside rows that overflow, Scroll up and
+    // Scroll down, each hidden while it cannot scroll further.
+    const auto scroll_button = [this](const char* name, int direction) {
+        auto* button = new wxBitmapButton(this, wxID_ANY, wxBitmapBundle{}, wxDefaultPosition, FromDIP(wxSize(28, 28)));
+        button->SetName(name);
+        button->SetToolTip(name);
+        button->Hide();
+        button->Bind(wxEVT_BUTTON, [this, direction](wxCommandEvent&) { scroll_rows(direction); });
+        return button;
+    };
+    scroll_up_ = scroll_button("Scroll up", -1);
+    scroll_down_ = scroll_button("Scroll down", 1);
     Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent& event) {
         Refresh();
         event.Skip();
@@ -286,6 +300,42 @@ void ChartCanvas::scrolled(wxScrollWinEvent& event) {
     // The page moved the plot, and with it the tooltip's anchor.
     schedule_sync();
     event.Skip();
+}
+
+void ChartCanvas::scroll_rows(int direction) {
+    if (scroll_max_ <= 0 || scroll_step_ <= 0) return;
+    // The next row boundary past the current one, so a part-scrolled row snaps into place.
+    const double rows = scroll_ / scroll_step_;
+    const double next = direction < 0 ? std::ceil(rows - 1e-6) - 1 : std::floor(rows + 1e-6) + 1;
+    scroll_ = std::clamp(next * scroll_step_, 0.0, scroll_max_);
+    hovered_.reset();
+    Refresh();
+    sync_tooltip();
+}
+
+void ChartCanvas::place_scroll_buttons(wxRect column) {
+    if (column == scroll_column_
+        && (column.IsEmpty()
+            || (scroll_up_->IsShown() == (scroll_ > 0) && scroll_down_->IsShown() == (scroll_ < scroll_max_)))) {
+        return;
+    }
+    scroll_column_ = column;
+    // Moving windows from inside a paint would paint again, so they move just after it.
+    CallAfter([this] {
+        const auto column = scroll_column_;
+        const auto ink = calm_palette().ink;
+        for (auto* button : {scroll_up_, scroll_down_}) {
+            const bool up = button == scroll_up_;
+            const bool can = !column.IsEmpty() && (up ? scroll_ > 0 : scroll_ < scroll_max_);
+            if (can && !button->GetBitmap().IsOk())
+                button->SetBitmap(vector_icon(up ? "chevron-up" : "chevron-down", 14, ink));
+            if (can) {
+                const auto size = button->GetSize();
+                button->Move(column.x + (column.width - size.x) / 2, up ? column.y : column.GetBottom() - size.y + 1);
+            }
+            button->Show(can);
+        }
+    });
 }
 
 void ChartCanvas::schedule_sync() {
@@ -743,7 +793,11 @@ void ChartCanvas::paint_horizontal(wxDC& dc, wxGraphicsContext& gc, const Ink& i
     reveal_focus_ = false;
     scroll_ = std::clamp(scroll_, 0.0, scroll_max_);
     const double first = overflow ? top + inset - scroll_ : top + (body - geometry.content) / 2;
-    const auto right = size.x - margin - (overflow ? FromDIP(6) : 0);
+    // Rows that overflow keep upstream's 36-pixel column of scroll buttons beside them.
+    const auto column = overflow ? FromDIP(36) : 0;
+    const auto right = size.x - margin - column;
+    place_scroll_buttons(overflow ? wxRect(size.x - column, static_cast<int>(top), column, static_cast<int>(body))
+                                  : wxRect{});
     if (right <= left) return;
     const auto x_at = [&](double value) {
         return left + (value - scale.low) / (scale.high - scale.low) * (right - left);
@@ -837,14 +891,6 @@ void ChartCanvas::paint_horizontal(wxDC& dc, wxGraphicsContext& gc, const Ink& i
     }
     dc.DestroyClippingRegion();
 
-    if (overflow) {
-        // Where the rows in view lie among them all.
-        const double track = body - 2 * inset;
-        const double thumb = std::max<double>(FromDIP(16), track * body / (geometry.content + 2 * inset));
-        const double y = top + inset + (track - thumb) * (scroll_max_ > 0 ? scroll_ / scroll_max_ : 0);
-        paint_rounded(gc, {static_cast<double>(size.x - FromDIP(6)), y, static_cast<double>(FromDIP(3)), thumb},
-                      1.5 * GetDPIScaleFactor(), ink.palette.line);
-    }
     dc.SetTextForeground(ink.foreground);
     targets_.insert(targets_.end(), std::make_move_iterator(targets.begin()), std::make_move_iterator(targets.end()));
 }

@@ -1170,6 +1170,16 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
         if (!require(before.StartsWith("Region ") && before.Mid(7).ToLong(&first) && first > 0 && first < 20,
                      "the chart did not keep its rows at their own height"))
             return false;
+        const auto scroll_button = [&](const char* name) {
+            return wxDynamicCast(find_child(*plot, [name](wxWindow& window) { return window.GetName() == name; }),
+                                 wxButton);
+        };
+        auto* scroll_up = scroll_button("Scroll up");
+        auto* scroll_down = scroll_button("Scroll down");
+        if (!require(scroll_up && scroll_down
+                         && wait_for([&] { return scroll_down->IsShown() && !scroll_up->IsShown(); }),
+                     "the rows did not offer only Scroll down at the top"))
+            return false;
         for (int notch = 0; notch < 60; ++notch) {
             wxMouseEvent wheel(wxEVT_MOUSEWHEEL);
             wheel.m_wheelAxis = wxMOUSE_WHEEL_VERTICAL;
@@ -1183,6 +1193,16 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
                      "the wheel did not scroll to the last row")) {
             return false;
         }
+        if (!require(wait_for([&] { return scroll_up->IsShown() && !scroll_down->IsShown(); }),
+                     "the rows did not offer only Scroll up at the end"))
+            return false;
+        // Scroll up snaps to the row boundary above, as upstream's button does: first the one
+        // the part-scrolled end passed, then a whole row.
+        command(*scroll_up, wxEVT_BUTTON);
+        command(*scroll_up, wxEVT_BUTTON);
+        if (!require(row_under_pointer(low) == "Region 38" && wait_for([&] { return scroll_down->IsShown(); }),
+                     "Scroll up did not move the rows back a row"))
+            return false;
         // The keyboard's row is read once its key arrives.
         if (!require(focus_for_keys(*plot) && simulator_.Char(WXK_HOME) && wait_for([&] {
                          return plot->GetLabel().StartsWith("Horizontal bar chart, Region 0, ");
