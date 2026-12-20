@@ -1221,7 +1221,9 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
         // the part-scrolled end passed, then a whole row.
         command(*scroll_up, wxEVT_BUTTON);
         command(*scroll_up, wxEVT_BUTTON);
-        if (!require(row_under_pointer(low) == "Region 38" && wait_for([&] { return scroll_down->IsShown(); }),
+        // A point of its own, so the pointer moves there and on to the next check's point.
+        if (!require(row_under_pointer(low + wxPoint(2, 0)) == "Region 38"
+                         && wait_for([&] { return scroll_down->IsShown(); }),
                      "Scroll up did not move the rows back a row"))
             return false;
         // The keyboard's row is read once its key arrives.
