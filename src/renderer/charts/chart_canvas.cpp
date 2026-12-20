@@ -683,7 +683,9 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
         // Upstream's crosshair: a dashed line through the category, and a dot on every series.
         const double x = std::floor(centre(*active)) + 0.5;
         gc.SetPen(dashed_pen<4>(ink.palette.line, FromDIP(1)));
-        gc.StrokeLine(x, top, x, bottom);
+        // A thin line sits on a pixel's centre; the context may already shift it there.
+        const double guide = gc.ShouldOffset() ? x - 0.5 : x;
+        gc.StrokeLine(guide, top, guide, bottom);
         for (std::size_t series = 1; series < rows.size(); ++series) {
             if (const auto number = sample(series, *active)) {
                 paint_active_dot(gc, {centre(*active), y_at(*number / magnitude)}, ink.colour(series - 1), ink);

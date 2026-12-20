@@ -89,6 +89,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Pie and radial chart legends wrote values from 1,000 up in exponent notation. They now group thousands, as the tooltip does.
 - Radar chart legend names could run past the chart's edge. The legend now makes room for its widest name and shortens longer names.
 - Hairline outlines on cards, sunk cards, callouts, the modal and chart tooltips were drawn half a pixel off, blurring across two pixels on their top and left edges. They are now one crisp pixel.
+- The dashed guide through a hovered line or area chart category blurred across two pixels. It is one crisp pixel now.
 
 ## 0.1.0 - 2026-12-19
 
