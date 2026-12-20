@@ -2624,6 +2624,25 @@ plan = Select("plan", [SelectItem("free", "Free"), SelectItem("pro", "Pro")], "P
         return require(shown_errors().size() == 1, "choosing a value does not clear a field's error");
     }
 
+    // A grid table lays its rows out in bands of row panels that share column widths.
+    static std::vector<wxFlexGridSizer*> grid_bands(wxWindow& grid) {
+        std::vector<wxFlexGridSizer*> bands;
+        for (auto* child : grid.GetChildren()) {
+            if (auto* cells = wxDynamicCast(child->GetSizer(), wxFlexGridSizer)) bands.push_back(cells);
+        }
+        return bands;
+    }
+
+    static std::vector<wxWindow*> grid_cells(wxWindow& grid) {
+        std::vector<wxWindow*> cells;
+        for (auto* band : grid_bands(grid)) {
+            for (auto* item : band->GetChildren()) {
+                if (item->GetWindow()) cells.push_back(item->GetWindow());
+            }
+        }
+        return cells;
+    }
+
     bool verify_table_grid() {
         const auto session = panel_->begin_stream();
         if (!require(session && panel_->append_chunk(session, R"OPENUI($people = [{name: "Ada", state: "Active"}, {name: "Lin", state: "Away"}]
@@ -2634,20 +2653,79 @@ people = Table([Col("Name", $people.name), Col("Status", @Each($people, "p", Tag
         wxTheApp->Yield(true);
         auto* grid = named<wxWindow>(*panel_, "people");
         std::vector<wxButton*> buttons;
-        if (grid) {
-            for (auto* child : grid->GetChildren()) {
-                if (auto* button = wxDynamicCast(child, wxButton); button && button->GetLabelText() == "Edit") {
-                    buttons.push_back(button);
-                }
+        const auto cells = grid ? grid_cells(*grid) : std::vector<wxWindow*>{};
+        for (auto* cell : cells) {
+            if (auto* button = wxDynamicCast(cell, wxButton); button && button->GetLabelText() == "Edit") {
+                buttons.push_back(button);
             }
         }
-        auto* sizer = grid ? wxDynamicCast(grid->GetSizer(), wxFlexGridSizer) : nullptr;
-        if (!require(sizer && sizer->GetCols() == 3 && sizer->GetItemCount() == 9 && buttons.size() == 2,
+        const auto bands = grid ? grid_bands(*grid) : std::vector<wxFlexGridSizer*>{};
+        if (!require(bands.size() == 1 && bands[0]->GetCols() == 3 && cells.size() == 9 && buttons.size() == 2,
                      "a table with component cells is not a grid of native controls")) return false;
         const auto before = actions_;
         command(*buttons[1], wxEVT_BUTTON);
-        return require(actions_ == before + 1 && action_ && action_->message == "Edit Lin",
-                       "an action column button did not dispatch its row's action");
+        if (!require(actions_ == before + 1 && action_ && action_->message == "Edit Lin",
+                     "an action column button did not dispatch its row's action")) return false;
+        return verify_long_table_grid(false) && verify_long_table_grid(true);
+    }
+
+    // A long grid creates its first rows, keeps room for the rest, and creates them as the
+    // view scrolls to them or keyboard focus reaches the last created row.
+    bool verify_long_table_grid(bool by_focus) {
+        constexpr int rows = 400;
+        std::string source = "$rows = [";
+        for (int row = 1; row <= rows; ++row) source += (row > 1 ? ", " : "") + std::to_string(row);
+        source += "]\nroot = Stack([long])\nlong = Table([Col(\"Item\", $rows), Col(\"Open\", @Each($rows, \"r\", "
+                  "Button(\"Open\", @ToAssistant(\"Open \" + r))))])\n";
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->replace_document(session, source) == UpdateResult::applied,
+                     "long table grid fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* grid = named<wxWindow>(*panel_, "long");
+        if (!require(grid && !grid_bands(*grid).empty(), "long table grid missing")) return false;
+        const auto created = [grid] { return int(grid_cells(*grid).size()) / 2 - 1; };
+        const int first = created();
+        const auto row_height = grid_bands(*grid).back()->GetRowHeights().front();
+        if (!require(first > 0 && first < rows, "a long grid created every row at once")) return false;
+        if (!require(grid->GetSize().y >= (rows + 1) * row_height - row_height,
+                     "a long grid does not keep room for the rows still to come")) return false;
+        for (const auto& item : panel_->diagnostics()) {
+            if (!require(item.code != "table-size-limit", "a long grid reported a size limit")) return false;
+        }
+
+        const auto buttons = [grid] {
+            std::vector<wxButton*> found;
+            for (auto* cell : grid_cells(*grid)) {
+                if (auto* button = wxDynamicCast(cell, wxButton)) found.push_back(button);
+            }
+            return found;
+        };
+        auto* viewport = find_child(*panel_, [](wxWindow& window) { return wxDynamicCast(&window, wxScrolledWindow) != nullptr; });
+        auto* scrolled = wxDynamicCast(viewport, wxScrolledWindow);
+        if (!require(scrolled, "viewport missing")) return false;
+        for (int step = 0; step < 400 && created() < rows; ++step) {
+            if (by_focus) {
+                const auto shown = buttons();
+                if (!shown.empty() && wxWindow::FindFocus() != shown.back()) shown.back()->SetFocus();
+            } else {
+                scrolled->Scroll(0, scrolled->GetVirtualSize().y);
+                grid->Refresh();
+            }
+            wxTheApp->Yield(true);
+            wxMilliSleep(5);
+        }
+        if (!require(created() == rows, by_focus ? "focus on the last rows did not create the rest"
+                                                 : "scrolling to the end did not create the remaining rows")) return false;
+        const auto last = buttons();
+        if (!require(grid_bands(*grid).size() > 1, "a long grid holds its rows in one band")) return false;
+        for (auto* button : last) {
+            if (!require(button->GetScreenPosition().x == last.front()->GetScreenPosition().x,
+                         "the bands of a grid do not share column widths")) return false;
+        }
+        const auto before = actions_;
+        command(*last.back(), wxEVT_BUTTON);
+        return require(actions_ == before + 1 && action_ && action_->message == "Open 400",
+                       "a row created on scroll does not dispatch its action");
     }
 
     bool verify_flex_layout() {

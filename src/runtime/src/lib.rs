@@ -20,6 +20,9 @@ use tools::{Origin, Tools};
 const SCHEMA: &str = include_str!("../../../schemas/standard.json");
 const NO_PARENT: usize = usize::MAX;
 const MAX_NODES: usize = 1024;
+/// Nodes inside table grid cells. The renderer creates a grid's rows as they scroll into view,
+/// so these have a larger budget of their own that does not draw on `MAX_NODES`.
+const MAX_GRID_NODES: usize = 4096;
 
 const STACK: u32 = 1;
 const ROW: u32 = 2;
@@ -155,6 +158,8 @@ struct Node {
     data: Vec<Vec<Cell>>,
     native_values: Vec<Value>,
     interaction: Interaction,
+    /// The node is a table grid's cell or lies inside one.
+    in_grid: bool,
 }
 
 impl Node {
@@ -180,6 +185,8 @@ impl Node {
 #[derive(Default)]
 struct Snapshot {
     nodes: Vec<Node>,
+    /// How many of `nodes` lie in table grid cells, which draw on `MAX_GRID_NODES`.
+    grid_nodes: usize,
     diagnostics: Vec<(&'static str, String)>,
     blocked_forms: HashSet<Option<String>>,
     native_names: Arc<HashSet<String>>,
@@ -782,6 +789,29 @@ fn prop<'a>(element: &'a Element, key: &str) -> &'a str {
 }
 
 impl Snapshot {
+    /// Whether a node under `parent` lies in a table grid's cells.
+    fn in_grid(&self, parent: usize) -> bool {
+        self.nodes
+            .get(parent)
+            .is_some_and(|node| node.kind == TABLE_GRID || node.in_grid)
+    }
+
+    /// How many more nodes fit under `parent`, from the grid budget or the general one.
+    fn room(&self, parent: usize) -> usize {
+        if self.in_grid(parent) {
+            MAX_GRID_NODES.saturating_sub(self.grid_nodes)
+        } else {
+            MAX_NODES.saturating_sub(self.nodes.len() - self.grid_nodes)
+        }
+    }
+
+    /// Appends a node, counting it against the budget its parent draws on.
+    fn add(&mut self, mut node: Node) {
+        node.in_grid = self.in_grid(node.parent);
+        self.grid_nodes += usize::from(node.in_grid);
+        self.nodes.push(node);
+    }
+
     fn push(
         &mut self,
         element: &Element,
@@ -791,7 +821,7 @@ impl Snapshot {
         form: Option<&str>,
         runtime: &Runtime,
     ) -> Result<(), ()> {
-        if self.nodes.len() == MAX_NODES {
+        if self.room(parent) == 0 {
             return Err(());
         }
         let composite = |node: Option<&Node>| {
@@ -1135,7 +1165,7 @@ impl Snapshot {
                 }
             }
         }
-        self.nodes.push(node);
+        self.add(node);
         if card_item {
             self.card_item_prefix(element, index)?;
         }

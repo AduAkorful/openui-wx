@@ -10,7 +10,7 @@ Only the source byte limit is configurable. The other bounds are fixed in this r
 | --- | --- | --- |
 | Source bytes per session | 1 MiB by default, set with `RendererOptions::source_byte_limit` | The stream ends with `byte_limit`. The last snapshot stays on screen, disabled. |
 | Edit patch result | Same as the source limit | The edit is rejected before the active program changes. |
-| Materialized components | 1,024 per projection | Further components are not created and a diagnostic is recorded. |
+| Materialized components | 1,024 per projection, besides the controls in grid table cells | Further components are not created and a diagnostic is recorded. |
 | Single-line text input | 16,384 characters | The native control refuses further input. |
 
 ## Components
@@ -20,6 +20,7 @@ Only the source byte limit is configurable. The other bounds are fixed in this r
 | Pie, donut, radial and single stacked bar charts | 128 categories. The values grid lists categories that do not fit the legend. |
 | Scatter charts | 12 datasets, 128 points per dataset, 1,024 points in total |
 | Radar charts | At least 3 axes |
+| `Table` with component cells | 1,024 rows, and 4,096 controls in grid cells per projection. The grid ends at the last whole row that fits and records `table-size-limit`. Controls are created for the first rows and then as more rows near the view. |
 | `EntityList` and `ListBlock` | 128 entries |
 | Card blocks | 32 items. Gaps are clamped to 0–32 DIP. |
 | `ImageGallery` | 16 entries |

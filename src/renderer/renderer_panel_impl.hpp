@@ -252,7 +252,9 @@ private:
     bool update_native(Widget& widget);
     bool update(Widget& widget, NodeView node, detail::NativeRows data);
     bool show_footer(Widget& widget, const wxString& error, const wxString& hint);
-    void refresh(StreamProfile* profile = nullptr);
+    // `revealing` marks a refresh that only creates grid rows coming into view.
+    void refresh(StreamProfile* profile = nullptr, bool revealing = false);
+    void reveal_rows(const std::string& key);
     UpdateResult edit(const std::string& key, std::string_view value);
     void save_table(const std::string& key, const std::string& json);
     void blur(const std::string& key);
@@ -279,6 +281,8 @@ private:
         nullptr, detail::ouwx_runtime_drop};
     std::unordered_map<std::string, Widget> widgets_;
     std::vector<std::string> order_;
+    // How many body rows each table grid has created, by the grid's key.
+    std::unordered_map<std::string, std::size_t> grid_rows_;
     std::vector<Diagnostic> diagnostics_;
     std::optional<InspectionSnapshot> inspection_;
     std::optional<StreamProfile> profile_;

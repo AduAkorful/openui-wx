@@ -242,9 +242,9 @@
     ],
     "Table": [
       "Native",
-      "Native data view with bounded rows and columns for text and number cells. When any cell is a component, such as an action column's Button or a Tag made with @Each, the table becomes a grid of native controls with a header band and row rules, and each cell's actions dispatch as they would outside the table.",
-      "A grid table of component cells holds at most 256 cells, where upstream renders every row.",
-      "duplicate_tabs_and_wide_tables_have_bounded_projection, a_table_with_component_cells_becomes_a_grid_of_controls, installed_sdk.native_catalog"
+      "Native data view with bounded rows and columns for text and number cells. When any cell is a component, such as an action column's Button or a Tag made with @Each, the table becomes a grid of native controls with a header band and row rules, and each cell's actions dispatch as they would outside the table. A long grid creates the controls for its first rows and keeps room for the rest, then creates more as they scroll into view or keyboard focus reaches the last created row, so a table of a thousand rows opens as fast as a short one.",
+      "A grid table shows up to 1,024 rows and 4,096 controls in its cells, where upstream renders every row; past that it ends at the last whole row and records a table-size-limit diagnostic.",
+      "duplicate_tabs_and_wide_tables_have_bounded_projection, a_table_with_component_cells_becomes_a_grid_of_controls, grid_rows_draw_on_their_own_budget_and_stop_at_a_whole_row, installed_sdk.native_catalog"
     ],
     "Col": [
       "Data mapping",

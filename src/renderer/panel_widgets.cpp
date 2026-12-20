@@ -26,6 +26,7 @@ void RendererPanel::Impl::clear_widgets() {
     }
     order_.clear();
     widgets_.clear();
+    grid_rows_.clear();
     started_ = false;
     viewport_->Scroll(0, 0);
     viewport_->FitInside();
@@ -237,8 +238,12 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     case NodeKind::table_grid: {
         // Component cells are real controls, laid out row by row like upstream's table.
         auto* grid = new detail::TableGrid(parent);
+        grid->set_on_reveal([this, key, grid, lifetime] {
+            if (!lifetime.expired() && is_current(key, grid)) reveal_rows(key);
+        });
         widget.window = grid;
-        widget.children = grid->cells();
+        // Cells go to the band that holds their row; see `refresh`.
+        widget.children = grid->GetSizer();
         break;
     }
     case NodeKind::notebook:

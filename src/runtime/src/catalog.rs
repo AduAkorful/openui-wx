@@ -59,8 +59,6 @@ pub(super) const CURVE_STEP: i32 = 2;
 
 const MAX_OPTIONS: usize = 128;
 const MAX_COLUMNS: usize = 24;
-// Component cells are native controls, so a grid table has a smaller budget than a data view.
-const MAX_GRID_CELLS: usize = 256;
 pub(super) const MAX_TABLE_ROWS: usize = 1024;
 const MAX_CATEGORIES: usize = 128;
 const MAX_SERIES: usize = 12;
@@ -644,7 +642,7 @@ impl Snapshot {
             self.diagnostics
                 .push(("option-limit", node.statement.clone()));
         }
-        if self.nodes.len() + 1 + children.len() > MAX_NODES {
+        if self.room(node.parent) < 1 + children.len() {
             return Err(());
         }
         if mode == ToggleMode::One {
@@ -709,8 +707,10 @@ impl Snapshot {
             node.kind = STACK;
         }
         node.interaction = Interaction::Field(Box::new(field));
-        self.nodes.push(node);
-        self.nodes.extend(children);
+        self.add(node);
+        for child in children {
+            self.add(child);
+        }
         Ok(())
     }
 
@@ -911,6 +911,7 @@ impl Snapshot {
     /// Pushes a grid table's cells in row order: a bold header label per column, then each
     /// row's cells. A component cell is projected as itself; any other value, or a component
     /// that projects nothing, becomes a label, so every cell holds exactly one grid position.
+    /// Rows stop at `MAX_TABLE_ROWS`, or at the last whole row the grid budget holds.
     pub(super) fn table_cells(
         &mut self,
         element: &Element,
@@ -931,30 +932,53 @@ impl Snapshot {
             .map(|(_, data)| data.len())
             .max()
             .unwrap_or(0);
-        let fit = (MAX_GRID_CELLS / columns.len().max(1)).saturating_sub(1);
-        if rows > fit {
+        let mut complete = rows <= MAX_TABLE_ROWS;
+        if self.room(index) < columns.len() * 2 {
+            complete = columns.is_empty();
+        } else {
+            for (column, (label, _)) in columns.iter().enumerate() {
+                self.cell_label(index, &format!("header:{column}"), label.to_string(), true)?;
+            }
+            for row in 0..rows.min(MAX_TABLE_ROWS) {
+                let mark = (self.nodes.len(), self.grid_nodes);
+                if self.table_row(&columns, row, index, form, runtime).is_err() {
+                    // A row is whole or absent, so the grid keeps its shape.
+                    self.nodes.truncate(mark.0);
+                    self.grid_nodes = mark.1;
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if !complete {
             self.diagnostics
                 .push(("table-size-limit", self.nodes[index].statement.clone()));
         }
-        for (column, (label, _)) in columns.iter().enumerate() {
-            self.cell_label(index, &format!("header:{column}"), label.to_string(), true)?;
-        }
-        for row in 0..rows.min(fit) {
-            for (column, (_, data)) in columns.iter().enumerate() {
-                let occurrence = format!("{row}:{column}");
-                let before = self.nodes.len();
-                match data.get(row) {
-                    Some(Value::Element(cell)) => {
-                        self.push(cell, index, "cell", &occurrence, form, runtime)?
-                    }
-                    other => {
-                        let text = other.map_or_else(String::new, label_value);
-                        self.cell_label(index, &occurrence, text, false)?;
-                    }
+        Ok(())
+    }
+
+    fn table_row(
+        &mut self,
+        columns: &[(&str, &[Value])],
+        row: usize,
+        index: usize,
+        form: Option<&str>,
+        runtime: &Runtime,
+    ) -> Result<(), ()> {
+        for (column, (_, data)) in columns.iter().enumerate() {
+            let occurrence = format!("{row}:{column}");
+            let before = self.nodes.len();
+            match data.get(row) {
+                Some(Value::Element(cell)) => {
+                    self.push(cell, index, "cell", &occurrence, form, runtime)?
                 }
-                if self.nodes.len() == before {
-                    self.cell_label(index, &occurrence, String::new(), false)?;
+                other => {
+                    let text = other.map_or_else(String::new, label_value);
+                    self.cell_label(index, &occurrence, text, false)?;
                 }
+            }
+            if self.nodes.len() == before {
+                self.cell_label(index, &occurrence, String::new(), false)?;
             }
         }
         Ok(())
@@ -967,11 +991,11 @@ impl Snapshot {
         text: String,
         bold: bool,
     ) -> Result<(), ()> {
-        if self.nodes.len() == MAX_NODES {
+        if self.room(parent) == 0 {
             return Err(());
         }
         let key = format!("{}/cell:Label:{place}", self.nodes[parent].key);
-        self.nodes.push(Node {
+        self.add(Node {
             parent,
             kind: LABEL,
             key,
@@ -1217,7 +1241,7 @@ impl Snapshot {
     }
 
     fn push_card_part(&mut self, parent: usize, slot: &str, mut node: Node) -> Result<(), ()> {
-        if self.nodes.len() == MAX_NODES {
+        if self.room(parent) == 0 {
             return Err(());
         }
         // Parts carry no statement of their own, so host lookups by name still find the card.
@@ -1228,7 +1252,7 @@ impl Snapshot {
             node.statement = owner.statement.clone();
         }
         node.parent = parent;
-        self.nodes.push(node);
+        self.add(node);
         Ok(())
     }
 
@@ -1500,7 +1524,7 @@ impl Snapshot {
             let Value::List(children) = slide else {
                 continue;
             };
-            if self.nodes.len() == MAX_NODES {
+            if self.room(index) == 0 {
                 return Err(());
             }
             let slide_index = self.nodes.len();
@@ -1508,7 +1532,7 @@ impl Snapshot {
                 "{}/children:CarouselItem:inline:{position}",
                 self.nodes[index].key
             );
-            self.nodes.push(Node {
+            self.add(Node {
                 parent: index,
                 kind: CARD_ITEM,
                 key,
@@ -3263,6 +3287,73 @@ people = Table([Col("Name", $people.name), Col("Status", @Each($people, "p", Tag
         page.click(lin).unwrap();
         assert_eq!(page.events.len(), 1);
         assert_eq!(page.events[0].message, "Edit Lin");
+    }
+
+    #[test]
+    fn grid_rows_draw_on_their_own_budget_and_stop_at_a_whole_row() {
+        let grid_of = |page: &Session| {
+            let grid = page
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.kind == TABLE_GRID)
+                .unwrap();
+            let cells = page
+                .snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.parent == grid)
+                .count();
+            (grid, cells)
+        };
+        let limited = |page: &Session| {
+            page.snapshot
+                .diagnostics
+                .contains(&("table-size-limit", "t".to_owned()))
+        };
+
+        let ingest = |rows: usize, cell: &str| {
+            let list: Vec<_> = (1..=rows).map(|row| row.to_string()).collect();
+            let mut page = Session::new().unwrap();
+            page.ingest(
+                &format!(
+                    "$rows = [{}]\nroot = Stack([t, TextContent(\"After\")])\nt = Table([Col(\"Item\", $rows), Col(\"Open\", @Each($rows, \"r\", {cell}))])\n",
+                    list.join(", ")
+                ),
+                2,
+            )
+            .unwrap();
+            page
+        };
+
+        // 900 button rows outgrow the general budget, which the rest of the page keeps.
+        let page = ingest(900, r#"Button("Open", @ToAssistant("Open"))"#);
+        assert_eq!(grid_of(&page).1, 2 * 901);
+        assert!(!limited(&page));
+        assert!(page.snapshot.nodes.iter().any(|node| node.text == "After"));
+
+        // Rows of five controls fill the grid budget partway; the last row is whole.
+        let page = ingest(
+            900,
+            r#"Stack([Button("Open", @ToAssistant("Open")), Button("Copy", @ToAssistant("Copy")), Button("Share", @ToAssistant("Share"))])"#,
+        );
+        let (grid, cells) = grid_of(&page);
+        assert_eq!(cells % 2, 0);
+        assert!(cells / 2 - 1 < 900);
+        assert!(page.snapshot.grid_nodes <= crate::MAX_GRID_NODES);
+        let last = page
+            .snapshot
+            .nodes
+            .iter()
+            .rposition(|node| node.parent == grid)
+            .unwrap();
+        assert_eq!(page.snapshot.nodes[last].component, "Stack");
+        assert!(limited(&page));
+        assert!(page.snapshot.nodes.iter().any(|node| node.text == "After"));
+
+        let page = ingest(MAX_TABLE_ROWS + 1, r#"Tag("x")"#);
+        assert_eq!(grid_of(&page).1, 2 * (MAX_TABLE_ROWS + 1));
+        assert!(limited(&page));
     }
 
     #[test]

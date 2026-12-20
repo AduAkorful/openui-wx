@@ -441,16 +441,16 @@ void MarkdownView::fill(Slot& slot, const MarkdownBlock& block, const std::strin
         const auto& rows = block.table.rows;
         const std::size_t count = rows.size() * slot.columns;
         if (slot.cells.size() != count) {
-            slot.table->cells()->Clear(false);
-            for (auto* cell : slot.cells) cell->Destroy();
+            slot.table->clear();
             slot.cells.clear();
             for (std::size_t i = 0; i < count; ++i) {
-                auto* cell = make_label(slot.table, cell_readable_width);
+                const auto row = i / slot.columns;
+                auto* cell = make_label(slot.table->place(row).parent, cell_readable_width);
                 const auto align = block.table.align[i % slot.columns];
                 const int horizontal = align == MarkdownAlign::center ? wxALIGN_CENTER_HORIZONTAL
                     : align == MarkdownAlign::right                   ? wxALIGN_RIGHT
                                                                       : wxALIGN_LEFT;
-                slot.table->cells()->Add(cell, 0, horizontal | wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(cell_padding));
+                slot.table->add_cell(row, cell, horizontal | wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(cell_padding));
                 slot.cells.push_back(cell);
             }
         }
