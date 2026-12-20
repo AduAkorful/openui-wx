@@ -83,12 +83,15 @@ Workbench::Workbench(int chunk_interval, [[maybe_unused]] unsigned test_port)
     make_trace_differences_page(*tabs_);
     make_renderer_profile_page(*tabs_);
     refresh_trace();
-    splitter->SplitVertically(preview, tabs_, FromDIP(530));
     layout->Add(splitter, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
     surface->SetSizer(layout);
     auto* frame_layout = new wxBoxSizer(wxVERTICAL);
     frame_layout->Add(surface, 1, wxEXPAND);
     SetSizer(frame_layout);
+    // Split once the splitter has its real width: split while it is still tiny, the sash is
+    // clamped and gravity then hands the growth to the preview, crushing the inspectors.
+    Layout();
+    splitter->SplitVertically(preview, tabs_, FromDIP(530));
 
     play_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { toggle_playback(); });
     step_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { advance(); });

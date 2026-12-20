@@ -216,6 +216,13 @@ void RendererPanel::Impl::relayout() {
     viewport_->Layout();
     for (const auto& key : order_) {
         auto& widget = widgets_.at(key);
+        if (widget.book_owner) {
+            // GTK sizes a new tab page only on its next allocation; laid out before then, the page
+            // squeezes its controls into its creation size and GTK reports negative allocations.
+            const auto overhead = widget.book_owner->CalcSizeFromPage({0, 0});
+            const wxSize area = widget.book_owner->GetSize() - overhead;
+            if (area.x > 0 && area.y > 0 && widget.window->GetSize() != area) widget.window->SetSize(area);
+        }
         if (widget.children) {
             if (widget.child_parent) widget.child_parent->Layout();
             widget.window->Layout();

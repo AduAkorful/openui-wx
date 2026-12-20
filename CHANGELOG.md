@@ -90,6 +90,8 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Radar chart legend names could run past the chart's edge. The legend now makes room for its widest name and shortens longer names.
 - Hairline outlines on cards, sunk cards, callouts, the modal and chart tooltips were drawn half a pixel off, blurring across two pixels on their top and left edges. They are now one crisp pixel.
 - The dashed guide through a hovered line or area chart category blurred across two pixels. It is one crisp pixel now.
+- Tab pages were laid out before GTK gave them their size, squeezing their tables, charts and buttons into a 12-pixel box for a moment and filling the log with GTK allocation warnings. A new page now takes its notebook's page area first.
+- The workbench split its window before it was sized, so the inspector pane was held at its 250-pixel minimum. It now opens at the intended split.
 
 ## 0.1.0 - 2026-12-19
 
