@@ -503,7 +503,7 @@ more = AccordionItem("details", "Renamed section", [code])
         }
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
-        if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
+        if (!verify_basic_widgets() || !verify_text_lines() || !verify_area_chart() || !verify_bar_charts()
             || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
@@ -563,6 +563,57 @@ cards = OptionCards("plan", "single", [OptionCard("a", "Standard"), OptionCard("
                      "a basic layout component, switch, or option card did not project")) return false;
         return require(panel_->apply_edit(session, "$visible = false") == UpdateResult::applied
                        && !named<wxWindow>(*panel_, "callout"), "callout did not respond to its visibility binding");
+    }
+
+    // Text and BoldText set upstream's type scale, weight, number figures and metric colours in
+    // the label's markup, and render inline Markdown.
+    bool verify_text_lines() {
+        const auto session = panel_->begin_stream();
+        constexpr std::string_view source = R"OPENUI(root = Stack([small, large, gain, loss, quiet, rich])
+small = Text("text", "Small", null, null, "xs")
+large = BoldText("number", "$1,240", "+8%", "metric", "lg")
+gain = Text("text", "Revenue", "+3%", "metric")
+loss = Text("text", "Costs", "-2%", "metric")
+quiet = Text("text", "Plain", "+3%")
+rich = Text("text", "Read **this** [guide](https://example.com/guide)")
+)OPENUI";
+        if (!require(session && panel_->replace_document(session, source) == UpdateResult::applied,
+                     "text line fixture failed")) return false;
+        const auto line = [this](const wxString& statement, const wxString& text) {
+            auto* parent = named<wxPanel>(*panel_, statement);
+            return parent ? wxDynamicCast(find_child(*parent, [&text](wxWindow& child) {
+                auto* item = wxDynamicCast(&child, wxStaticText);
+                return item && item->IsShown() && item->GetLabelText() == text;
+            }), wxStaticText) : nullptr;
+        };
+        const auto size_of = [](wxStaticText* text) {
+            long size = 0;
+            if (text) markup_of(*text).AfterFirst('"').BeforeFirst('"').ToLong(&size);
+            return size;
+        };
+        auto* small = line("small", "Small");
+        auto* large = line("large", "$1,240");
+        auto* large_subtext = line("large", "+8%");
+        auto* gain = line("gain", "+3%");
+        auto* loss = line("loss", "-2%");
+        auto* quiet = line("quiet", "+3%");
+        auto* plain = line("gain", "Revenue");
+        auto* rich = line("rich", "Read this guide");
+        // Upstream's primary lines are 14 pixels at xs, 16 by default and 18 at lg, to a 16
+        // pixel body; a metric subtext is green when it starts with + and red with -.
+        return require(small && large && large_subtext && gain && loss && quiet && plain && rich
+                           && size_of(small) * 16 == size_of(plain) * 14 && size_of(large) * 16 == size_of(plain) * 18
+                           && markup_of(*large).Contains("weight=\"560\"") && !markup_of(*plain).Contains("weight")
+                           && markup_of(*large).Contains("tnum") && markup_of(*large_subtext).Contains("tnum")
+                           && !markup_of(*plain).Contains("tnum")
+                           && gain->GetForegroundColour() != loss->GetForegroundColour()
+                           && gain->GetForegroundColour() != quiet->GetForegroundColour()
+                           && loss->GetForegroundColour() != quiet->GetForegroundColour()
+                           && markup_of(*rich).Contains("this") && markup_of(*rich).Contains("https://example.com/guide")
+                           && panel_->apply_edit(session, R"(small = Text("text", "Small", null, null, "lg"))")
+                                  == UpdateResult::applied
+                           && line("small", "Small") == small && size_of(small) == size_of(large),
+                       "Text or BoldText lost upstream's size, weight, figures, metric colour or inline Markdown");
     }
 
     bool verify_area_chart() {
@@ -1254,11 +1305,16 @@ badge = Tag("Ready", Icon("check"), "lg", "success")
         auto* thumb = named<wxPanel>(*panel_, "thumb");
         auto* icon_text = named<wxPanel>(*panel_, "iconText");
         auto* large = named<wxPanel>(*panel_, "large");
+        // ImageText crops its picture to fill a square, and IconText draws its icon at 16 pixels
+        // on a 36 pixel badge, as upstream's avatar and large IconTag.
+        const auto* badge_tile = icon_text && bitmap(*icon_text) ? bitmap(*icon_text)->GetParent() : nullptr;
         if (!require(thumb && icon_text && large && bitmap(*thumb)->GetBitmap().GetWidth() == 48
-                     && bitmap(*thumb)->GetBitmap().GetHeight() == 24
+                     && bitmap(*thumb)->GetBitmap().GetHeight() == 48
                      && bitmap(*icon_text)->GetBitmap().IsOk() && bitmap(*large)->GetBitmap().IsOk()
+                     && bitmap(*icon_text)->GetBitmap().GetLogicalWidth() == 16 && badge_tile
+                     && badge_tile->GetSize() == badge_tile->FromDIP(wxSize(36, 36))
                      && fallback(*gallery, "Image unavailable: Second"),
-                     "thumbnail aspect ratio or composite media projection failed")) return false;
+                     "thumbnail crop, icon badge or composite media projection failed")) return false;
         command(*button, wxEVT_BUTTON);
         if (!require(actions_ == actions_before + 1 && action_ && action_->message == "Send image",
                      "enabled icon button did not dispatch its typed action")) return false;
@@ -1289,7 +1345,7 @@ button = IconButton("Send", Icon("check"), @ToAssistant("Blocked"))
         const auto session = panel_->begin_stream();
         constexpr std::string_view source = R"OPENUI(root = Stack([field, facts, list, metric, price])
 field = Input("name", "Name")
-facts = EntityList([{left: "Revenue", right: "$12", rightVariant: "number"}, {left: "Status", right: "Ready"}], "default", {left: "Key", right: "Value"}, {left: "Total", right: "$12"})
+facts = EntityList([{left: "Revenue", right: "$12", rightVariant: "number"}, {left: "Status", right: "Ready"}], "default", {left: "Key", right: "Value"}, {left: "Total", right: "$14"})
 list = ListBlock([first, late, second], "number")
 first = ListItem("First report", "Summary", {src: "asset:wide", alt: "Preview"}, "Read", @ToAssistant("Open first"))
 second = ListItem("Second report", "No action")
@@ -1314,15 +1370,37 @@ price = MetricIndicatorWithStrikethrough("$10", "Offer", "$12", {direction: "dow
         if (!require(field && facts && list && first && second && metric && price,
                      "native list, row or metric was not projected")) return false;
         auto* amount = label(*facts, "$12");
+        auto* total = label(*facts, "$14");
         auto* previous_value = label(*price, "$12");
-        if (!require(label(*facts, "Key") && label(*facts, "Total") && amount
-                     && amount->GetFont().GetFamily() == wxFONTFAMILY_TELETYPE
+        auto* key = label(*facts, "Key");
+        auto* revenue = label(*facts, "Revenue");
+        auto* value = label(*price, "$10");
+        auto* rise = label(*metric, "+5.5%");
+        auto* fall = label(*price, "-2%");
+        // A Pango size in the markup, in 1024ths of a point.
+        const auto size_of = [](wxStaticText& text) {
+            const auto markup = markup_of(text);
+            long size = 0;
+            markup.AfterFirst('"').BeforeFirst('"').ToLong(&size);
+            return size;
+        };
+        // Upstream sets a default list's values heavy with tabular figures for numbers, its
+        // footer total at 18 pixels to the body's 16, its header in the secondary colour, and its
+        // metric value heavy, with the
+        // previous value struck through and a coloured trend without an arrow.
+        if (!require(key && revenue && label(*facts, "Total") && amount && total
                      && (amount->GetWindowStyleFlag() & wxALIGN_RIGHT)
+                     && markup_of(*amount).Contains("weight=\"560\"") && !markup_of(*revenue).Contains("weight")
+                     && markup_of(*amount).Contains("tnum") && !markup_of(*total).Contains("tnum")
+                     && size_of(*amount) == size_of(*revenue) && size_of(*total) * 16 == size_of(*revenue) * 18
+                     && key->GetForegroundColour() != revenue->GetForegroundColour()
                      && label(*first, "First report") && label(*first, "Summary")
                      && push_button(*first, "Read: First report") && plain(*second)
-                     && label(*metric, "$12") && label(*metric, wxString::FromUTF8("↑ +5.5%"))
-                     && previous_value && previous_value->GetFont().GetStrikethrough()
-                     && label(*price, wxString::FromUTF8("↓ -2%")),
+                     && label(*metric, "$12") && rise && fall && value
+                     && markup_of(*value).Contains("weight=\"560\"")
+                     && previous_value && markup_of(*previous_value).Contains("<s>")
+                     && rise->GetForegroundColour() != fall->GetForegroundColour()
+                     && previous_value->GetForegroundColour() != value->GetForegroundColour(),
                      "entity alignment, row actions or metric styling is incorrect")) return false;
         field->SetValue("Edited list");
         field->SetFocus();
@@ -1353,10 +1431,10 @@ price = MetricIndicatorWithStrikethrough("$8", "Sale", "$10", {direction: "down"
                      && wxWindow::FindFocus() == first
                      && named<wxPanel>(*panel_, "facts") == facts && label(*facts, "$20")
                      && !label(*facts, "Key") && !label(*facts, "Total")
-                     && named<wxPanel>(*panel_, "metric") == metric && label(*metric, wxString::FromUTF8("↑ +0%"))
+                     && named<wxPanel>(*panel_, "metric") == metric && label(*metric, "+0%")
                      && named<wxPanel>(*panel_, "price") == price && label(*price, "$8")
-                     && label(*price, "$10") && label(*price, "$10")->GetFont().GetStrikethrough()
-                     && label(*price, wxString::FromUTF8("↓ -20%")),
+                     && label(*price, "$10") && markup_of(*label(*price, "$10")).Contains("<s>")
+                     && label(*price, "-20%"),
                      "list reorder, image variant, compact entity rows or metric edit lost state")) return false;
         if (!require(panel_->apply_edit(session, R"(first = ListItem("First report", "Summary", {src: "asset:wide", alt: "Preview"}))") == UpdateResult::applied
                      && named<wxPanel>(*panel_, "first") == first && plain(*first) && wxWindow::FindFocus() != first,
@@ -1422,7 +1500,7 @@ margin = Text("text", "Margin")
         auto* overview = named<wxPanel>(*panel_, "overview");
         auto* north = named<wxPanel>(*panel_, "north");
         auto* south = named<wxPanel>(*panel_, "south");
-        auto* revenue = named<wxStaticText>(*panel_, "revenue");
+        auto* revenue = named<wxPanel>(*panel_, "revenue");
         auto* metric = named<wxPanel>(*panel_, "revenueMetric");
         if (!require(field && snippets && overview && north && south && revenue && metric,
                      "native card blocks or child components did not project")) return false;
@@ -1511,7 +1589,7 @@ revenueMetric = MetricIndicatorInline("$44", "Total", {direction: "up", value: 8
         if (!require(replay && panel_->replace_document(replay, R"(root = OverviewCardBlock([OverviewCardItem("a", a), OverviewCardItem("b", Text("text", "B"))], "grid", true, @ToAssistant("Blocked"))
 a = Text("text", "A")
 )") == UpdateResult::applied, "card replay fixture failed")) return false;
-        auto* replay_title = named<wxStaticText>(*panel_, "a");
+        auto* replay_title = named<wxPanel>(*panel_, "a");
         if (!require(replay_title && !replay_title->GetParent()->AcceptsFocus(), "card actions enabled in replay")) {
             return false;
         }

@@ -22,7 +22,13 @@ struct InlineMarkup;
 // widening its container; once laid out it takes the height its lines need at that width.
 class WrapLabel : public wxStaticText {
 public:
-    explicit WrapLabel(wxWindow* parent, int readable_width = 280);
+    // `style` takes wxStaticText's alignment flags.
+    explicit WrapLabel(wxWindow* parent, int readable_width = 280, long style = 0);
+    // Keeps the text on one line, cut short with an ellipsis where it does not fit, as
+    // upstream's snippet cards clip their text.
+    void set_single_line(bool single_line);
+    // Sets the text against the label's end, as upstream's snippet values are.
+    void set_end_aligned();
 
 protected:
     wxSize DoGetBestSize() const override;
@@ -32,6 +38,7 @@ protected:
 private:
     int height_for(int width) const;
     int readable_width_;
+    bool single_line_ = false;
 };
 
 class GtkLabelLinks;
@@ -41,7 +48,7 @@ class GtkLabelLinks;
 // address follows the link text.
 class MarkdownLabel final : public WrapLabel {
 public:
-    explicit MarkdownLabel(wxWindow* parent, int readable_width = 280);
+    explicit MarkdownLabel(wxWindow* parent, int readable_width = 280, long style = 0);
     ~MarkdownLabel() override;
     // Whether this platform shows links as the label's own links.
     bool native_links() const;

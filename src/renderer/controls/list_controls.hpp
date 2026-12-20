@@ -5,6 +5,10 @@
 #include "controls/media_controls.hpp"
 #include "controls/surface.hpp"
 
+#include <functional>
+#include <string>
+#include <vector>
+
 class wxBoxSizer;
 class wxButton;
 class wxFlexGridSizer;
@@ -13,20 +17,32 @@ class wxStaticText;
 
 namespace openui::wx::detail {
 
+class MarkdownLabel;
+
+// Upstream's EntityList: rows of a left and a right cell, each half the width and wrapping,
+// divided by hairlines.
 class EntityListControl final : public DisplayPanel {
 public:
     explicit EntityListControl(wxWindow* parent);
+    // Each row holds its left and right inline Markdown, its kind (header, body or footer)
+    // and its right cell's variant.
     bool update(const NativeRows& rows, bool small);
+    void set_on_link(std::function<void(const std::string&)> on_link) { on_link_ = std::move(on_link); }
 
 private:
     struct Row {
-        wxStaticText* left;
-        wxStaticText* right;
+        wxBoxSizer* cells;
+        MarkdownLabel* left;
+        MarkdownLabel* right;
     };
-    wxFlexGridSizer* layout_;
+    void paint();
+
+    wxFont body_;
+    wxBoxSizer* layout_;
     std::vector<Row> cells_;
     NativeRows rows_;
     bool small_ = false;
+    std::function<void(const std::string&)> on_link_;
 };
 
 struct ListItemSpec {
@@ -71,16 +87,20 @@ private:
     std::optional<ListItemSpec> spec_;
 };
 
+// Upstream's MetricIndicatorWithStrikethrough and MetricIndicatorInline.
 class MetricControl final : public DisplayPanel {
 public:
     MetricControl(wxWindow* parent, bool inline_metric);
     bool update(const wxString& value, const wxString& subtext, const NativeRows& data);
 
 private:
-    wxStaticText* value_;
-    wxStaticText* previous_;
-    wxStaticText* trend_;
-    wxStaticText* subtext_;
+    wxFont body_;
+    MarkdownLabel* value_;
+    MarkdownLabel* previous_;
+    MarkdownLabel* trend_;
+    MarkdownLabel* subtext_;
+    // The row's gaps before the previous value, the trend and an inline subtext.
+    std::vector<wxSizerItem*> gaps_;
     wxString value_text_;
     wxString subtext_text_;
     NativeRows data_;

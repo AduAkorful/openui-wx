@@ -134,6 +134,22 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             changed = block->update(text, hint, node.aux, node.extent);
             break;
         }
+        if (auto* lines = dynamic_cast<detail::TextLines*>(widget.window)) {
+            // The row holds upstream's size, variant, metric subtext tone and subtext variant.
+            const auto cell = [&data](std::size_t index) {
+                return !data.empty() && data[0].size() > index ? data[0][index].text : wxString{};
+            };
+            const auto tone = cell(2);
+            // BoldText's highlight variants set the primary line heavy.
+            auto style = detail::text_block_style(detail::text_block_size(cell(0)), node.bold);
+            style.primary.numeric = cell(1) == "number";
+            style.secondary.numeric = cell(3) == "number" || cell(3) == "metric";
+            changed = lines->update({.primary = detail::copy(node.text),
+                                     .secondary = detail::copy(node.hint),
+                                     .style = style,
+                                     .secondary_tone = tone == "positive" ? 1 : tone == "negative" ? -1 : 0});
+            break;
+        }
         if (auto* tags = dynamic_cast<detail::TagStrip*>(widget.window)) {
             std::vector<wxString> labels;
             wxString icon;
@@ -418,12 +434,23 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
         spec.alt = hint;
         spec.icon = node.flags & detail::media_icon;
         spec.horizontal = node.flags & detail::media_horizontal;
-        spec.bold = node.bold;
         spec.width = node.aux;
         spec.height = node.extent;
+        const auto component = detail::copy(node.component);
         if (!data.empty()) {
-            spec.title = data[0][0].text;
-            spec.subtitle = data[0][1].text;
+            spec.title = data[0][0].text.utf8_string();
+            spec.subtitle = data[0][1].text.utf8_string();
+        }
+        using detail::TypeSize;
+        if (component == "IconText" || component == "ImageText") {
+            if (component == "IconText") spec.badge = data.empty() ? wxString("neutral") : data[0][2].text;
+            spec.avatar = component == "ImageText";
+            // Upstream sets the title beside the picture at 14 pixels, heavy whether bold or
+            // not; below it, at the body size, heavy when bold.
+            spec.text = spec.horizontal ? detail::TextLinesStyle{{TypeSize::sm, true}, {TypeSize::sm, false}}
+                                        : detail::text_block_style(TypeSize::sm, node.bold);
+        } else {
+            spec.text = detail::text_block_style(TypeSize::sm, true);
         }
         auto* media = static_cast<detail::MediaControl*>(widget.window);
         changed = media->update(spec, images_);

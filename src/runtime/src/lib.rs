@@ -567,15 +567,25 @@ impl Session {
     /// otherwise the request is reported as `unsupported-action`. A link carries no form data.
     fn follow_link(&mut self, index: usize, url: &str) -> Result<(), ()> {
         let node = self.snapshot.nodes.get(index).ok_or(())?;
-        // MarkDownRenderer and TextContent both render Markdown links.
-        if node.kind != MARKDOWN && node.flags & MARKDOWN_LABEL == 0 {
+        // MarkDownRenderer and TextContent render Markdown links, and so does the inline
+        // Markdown of upstream's card text.
+        if node.kind != MARKDOWN
+            && node.flags & MARKDOWN_LABEL == 0
+            && !INLINE_MARKDOWN.contains(&node.component.as_str())
+        {
             return Err(());
         }
         let origin = Origin {
             component: node.key.clone(),
             statement: node.statement.clone(),
         };
-        let linked = mentions_link(&node.text, url);
+        let linked = mentions_link(&node.text, url)
+            || mentions_link(&node.hint, url)
+            || node
+                .data
+                .iter()
+                .flatten()
+                .any(|cell| mentions_link(&cell.text, url));
         self.refresh(Vec::new())?;
         if !linked || !self.allowed_actions.contains("open_url") || !web_url(url) {
             self.snapshot
@@ -668,6 +678,29 @@ impl Session {
 /// Whether `url` appears in Markdown `text` as a whole link destination: inside `[text](url)`,
 /// as an `<url>` autolink, or as a bare address, which GitHub Flavored Markdown links when it
 /// ends at a space or trailing punctuation. A bare `www.` address opens as `http://www.`.
+/// Components whose text upstream renders through its InlineMarkdownRenderer.
+const INLINE_MARKDOWN: [&str; 6] = [
+    "Text",
+    "BoldText",
+    "IconText",
+    "ImageText",
+    "ImageTextLarge",
+    "EntityList",
+];
+
+/// Upstream's getMetricSubtextTone: a metric subtext's leading sign colours it.
+fn metric_subtext_tone(variant: &str, subtext: &str) -> &'static str {
+    if variant != "metric" {
+        ""
+    } else if subtext.starts_with('+') {
+        "positive"
+    } else if subtext.starts_with('-') {
+        "negative"
+    } else {
+        ""
+    }
+}
+
 fn mentions_link(text: &str, url: &str) -> bool {
     let ends_link = |rest: &str| {
         rest.chars().next().is_none_or(|next| {
@@ -933,8 +966,18 @@ impl Snapshot {
                 } else {
                     "text"
                 };
-                node.text = text_pair(prop(element, primary), prop(element, "subtext"));
+                node.text = prop(element, primary).to_owned();
+                node.hint = prop(element, "subtext").to_owned();
                 node.bold = element.name == "BoldText";
+                node.data.push(vec![
+                    Cell::label(prop(element, "size")),
+                    Cell::label(prop(element, "variant")),
+                    Cell::label(metric_subtext_tone(
+                        prop(element, "subtextVariant"),
+                        prop(element, "subtext"),
+                    )),
+                    Cell::label(prop(element, "subtextVariant")),
+                ]);
             }
             "Input"
                 if matches!(
@@ -2264,6 +2307,64 @@ mod tests {
                 .follow_link(plain, "https://example.com/plan")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn card_text_carries_its_metric_tone_and_opens_its_links() {
+        let mut session = Session::new().unwrap();
+        session.allowed_actions.insert("open_url".into());
+        session
+            .ingest(
+                concat!(
+                    "root = Stack([up, down, plain, entities, badge])\n",
+                    "up = BoldText(\"number\", \"$12\", \"+8% [why](https://example.com/up)\", \"metric\", \"lg\")\n",
+                    "down = Text(\"text\", \"Costs\", \"-3%\", \"metric\")\n",
+                    "plain = Text(\"text\", \"Costs\", \"+3%\")\n",
+                    "entities = EntityList([{left: \"Docs\", right: \"[open](https://example.com/docs)\"}])\n",
+                    "badge = IconText(Icon(\"check\"), \"filled\", \"xl\", \"Done\")\n",
+                ),
+                2,
+            )
+            .unwrap();
+        let index = |statement: &str| {
+            session
+                .snapshot
+                .nodes
+                .iter()
+                .position(|node| node.statement == statement)
+                .unwrap()
+        };
+        let (up, down, plain) = (index("up"), index("down"), index("plain"));
+        let (entities, badge) = (index("entities"), index("badge"));
+        let nodes = &session.snapshot.nodes;
+        // Upstream colours a metric subtext by its sign, and only a metric subtext.
+        assert_eq!(nodes[up].text, "$12");
+        assert_eq!(nodes[up].hint, "+8% [why](https://example.com/up)");
+        assert!(nodes[up].bold);
+        let row = |node: usize| -> Vec<&str> {
+            nodes[node].data[0]
+                .iter()
+                .map(|cell| cell.text.as_str())
+                .collect()
+        };
+        assert_eq!(row(up), ["lg", "number", "positive", "metric"]);
+        assert_eq!(row(down), ["sm", "text", "negative", "metric"]);
+        assert_eq!(row(plain), ["sm", "text", "", "text"]);
+        // A filled IconText is a neutral badge, with upstream's fixed icon size.
+        assert_eq!((nodes[badge].aux, nodes[badge].extent), (16, 36));
+        assert_eq!(nodes[badge].data[0][2].text, "neutral");
+        // Each interaction reports only its own events.
+        session.follow_link(up, "https://example.com/up").unwrap();
+        assert_eq!(session.events.len(), 1);
+        assert_eq!(session.events[0].url, "https://example.com/up");
+        session
+            .follow_link(entities, "https://example.com/docs")
+            .unwrap();
+        assert_eq!(session.events.len(), 1);
+        assert_eq!(session.events[0].url, "https://example.com/docs");
+        // A link the text does not hold is not opened.
+        session.follow_link(down, "https://example.com/up").unwrap();
+        assert!(session.events.is_empty());
     }
 
     #[test]

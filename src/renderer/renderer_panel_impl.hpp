@@ -21,6 +21,7 @@
 #include "controls/choice_items.hpp"
 #include "controls/range_slider.hpp"
 #include "controls/table_grid.hpp"
+#include "controls/text_lines.hpp"
 #include "controls/toggle_controls.hpp"
 #include "controls/editable_table_control.hpp"
 #include "platform/gtk_accessibility.hpp"

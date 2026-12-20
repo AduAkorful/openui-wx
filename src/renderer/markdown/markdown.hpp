@@ -56,6 +56,13 @@ struct MarkdownOptions {
 // inert text with the address shown after the label. Raw HTML and image syntax stay literal.
 std::vector<MarkdownBlock> parse_markdown(std::string_view source, MarkdownOptions options = {});
 
+// Markdown read as one run of inline text, as upstream's InlineMarkdownRenderer reads it for
+// card text: GitHub Flavored Markdown whose newlines are line breaks, with the paragraphs,
+// headings and list items it holds run together, separated by spaces. A list item's marker
+// is dropped, as upstream renders its items as bare fragments. Upstream passes remark-breaks
+// a `breaks: false` option, which remark-breaks 4 does not read.
+MarkdownInline inline_markdown(std::string_view source);
+
 // A block's or cell's text without formatting.
 std::string plain_text(const MarkdownInline& spans);
 

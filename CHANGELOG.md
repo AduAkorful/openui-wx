@@ -40,6 +40,11 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Accessible roles and links on Linux: headings, callouts as panels or alerts, separators, numbered Steps lists, metrics read as one sentence, and FormControl labels and hints linked to their input with label-for and description-for. A required input's label ends in an asterisk.
 - FormControl shows a field's validation message in place of its hint, as upstream does, in the danger colour after an alert icon. A blocked submission sets the messages. Typing clears a text field's message and leaving it checks the field again; other inputs are checked as they change. The hint takes upstream's smaller, secondary text.
 - RadioItem and CheckBoxItem show their description under the label, aligned with it, and expose it as the item's accessible description. Clicking a description picks its item.
+- Text and BoldText take upstream's type scale: 14-pixel primary lines at xs, 16 at sm and md, 18 at lg, and a 14- or 16-pixel subtext, all with a line height of 1.5. BoldText is set at upstream's 560 weight. The number variant uses tabular figures, and a metric subtext is green when it starts with + and red with -.
+- Text, BoldText, IconText, ImageText, ImageTextLarge and EntityList render inline Markdown as upstream does: bold, italics, code and links on one run of lines, each newline a line break. Their links open through `open_url` when the host allows it.
+- IconText draws upstream's icon badge: a 16-pixel icon on a 36-pixel rounded square tinted for its variant: neutral, info, success, warning, danger or inverted.
+- ImageText draws upstream's avatar, its picture cropped to fill a 40-pixel rounded square.
+- SnippetCardItem keeps each line on one line, ending in an ellipsis, and sets its value side against the card's end, as upstream.
 
 ### Changed
 
@@ -54,6 +59,9 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Neutral tag pills are a wash of the text colour over what is behind them, so they keep their contrast on light pages.
 - Chart value axes are niced and ticked on round values, as upstream's d3 scales are: 0, 5, 10, 15, 20 rather than 0, 5.5, 11, 16.5, 22. A vertical axis takes a tick for about every 40 pixels of plot height. A horizontal axis takes as many as its captions fit, and on horizontal bars its end captions line up with the axis ends. Captions carry as many decimals as the step needs and are drawn in the secondary text colour, over a dashed gridline at every tick.
 - RadioGroup is a group of native radio buttons rather than a radio box, and has no checked item until a value is chosen, as upstream. It no longer shows a "No selection" item.
+- EntityList rows are spaced and divided as upstream's: 12 pixels of padding and gap with a hairline between rows. Each cell takes up to half the row and long values wrap. Values are heavy, number values use tabular figures rather than a monospaced face, a default list's footer total is larger, and the header takes the secondary colour.
+- MetricIndicatorInline and MetricIndicatorWithStrikethrough take upstream's type: a heavy value, 14-pixel trend, previous value and subtext, and a trend written as upstream's +5.5% without an arrow.
+- An ImageText picture fills a 40-pixel square by default, upstream's avatar size, rather than 48 pixels.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
 
 ### Fixed

@@ -26,15 +26,15 @@
     ],
     "Text": [
       "Native",
-      "Value and optional subtext as native text.",
-      "Number tabular styling, the size scale and green or red metric subtext are not applied.",
-      "installed_sdk.native_catalog"
+      "Value and optional subtext in upstream's type scale: the primary line at 14 pixels for xs, 16 for sm and md and 18 for lg, the subtext at 14 or 16, both with a line height of 1.5. The number variant uses tabular figures, a metric subtext is green when it starts with + and red with -, and both lines render inline Markdown, with links that open through open_url.",
+      "",
+      "card_text_carries_its_metric_tone_and_opens_its_links, installed_sdk.native_catalog"
     ],
     "BoldText": [
       "Native",
-      "Bold native text with optional subtext.",
-      "The size scale and metric subtext styling are not applied.",
-      "installed_sdk.native_catalog"
+      "Text with its primary line at upstream's heavy weight of 560 and the same sizes, number figures, metric colours and inline Markdown.",
+      "",
+      "card_text_carries_its_metric_tone_and_opens_its_links, installed_sdk.native_catalog"
     ],
     "Label": [
       "Native",
@@ -362,27 +362,27 @@
     ],
     "IconText": [
       "Native",
-      "Native icon with readable fallback, heading, subtitle, weight and horizontal or vertical layout.",
-      "Badge variants are not drawn.",
-      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+      "Upstream's large icon badge: a 16-pixel icon on a 36-pixel rounded square tinted neutral, info, success, warning, danger or inverted, with a readable fallback. Beside the text the badge sits at the top with a 14-pixel heavy title; below it, the title follows BoldText's weight. Title and subtitle render inline Markdown.",
+      "",
+      "media_projection_and_icon_action, card_text_carries_its_metric_tone_and_opens_its_links, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageText": [
       "Native",
-      "Native bounded thumbnail with title, subtitle, weight, layout and visible alt fallback.",
-      "Avatar styling is not applied.",
+      "Upstream's avatar: the picture cropped to fill a 40-pixel rounded square (or imageSize) on a sunk fill, with the title and subtitle centred beside it or below it, in inline Markdown, and a visible alt fallback.",
+      "",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageTextLarge": [
       "Native",
-      "Native bounded banner bitmap with bold title, subtitle and alt fallback.",
+      "Native bounded banner bitmap with a heavy title and subtitle in inline Markdown, and alt fallback.",
       "The image is not full width or responsive.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "EntityList": [
       "Native",
-      "Native key/value rows with right alignment, monospaced numbers, compact size and optional header and footer in default size.",
-      "Long values do not wrap; inline Markdown is not rendered.",
-      "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
+      "Upstream's key/value rows: 12 pixels of padding and gap, hairline dividers between rows, cells that each take up to half the width and wrap, the value right-aligned and heavy, tabular figures for number values, a secondary-coloured header and an 18-pixel footer total in the default size, 14-pixel text in the small size, and inline Markdown with links in every cell.",
+      "",
+      "list_and_metric_projection_preserves_identity_and_actions, card_text_carries_its_metric_tone_and_opens_its_links, installed_sdk.native_catalog"
     ],
     "ListBlock": [
       "Native",
@@ -398,14 +398,14 @@
     ],
     "MetricIndicatorInline": [
       "Native",
-      "Native bold value, inline subtext and signed trend with arrow and theme-aware colour. Screen readers read it as one sentence, such as \"$4.82M, up +12.4%, on Q2\".",
-      "Typography does not exactly match upstream.",
+      "Upstream's inline metric: a heavy 16-pixel value, then on the same baseline row a 14-pixel signed trend such as +5.5% in green or red, and a 14-pixel secondary subtext. Screen readers read it as one sentence, such as \"$4.82M, up +12.4%, on Q2\".",
+      "",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "MetricIndicatorWithStrikethrough": [
       "Native",
-      "Native value, struck-through previous value, subtext and signed trend with arrow and theme-aware colour. Screen readers read the struck-through value as \"previously …\" within one sentence.",
-      "Typography does not exactly match upstream.",
+      "Upstream's metric with a previous value: a heavy 16-pixel value, the previous value struck through at 14 pixels in the secondary colour, a 14-pixel signed trend in green or red, and the subtext below. Screen readers read the struck-through value as \"previously …\" within one sentence.",
+      "",
       "list_and_metric_projection_preserves_identity_and_actions, installed_sdk.native_catalog"
     ],
     "SnippetCardBlock": [

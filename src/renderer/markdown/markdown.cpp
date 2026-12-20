@@ -778,6 +778,32 @@ std::vector<MarkdownBlock> parse_markdown(std::string_view source, MarkdownOptio
     return BlockParser(options).parse(source);
 }
 
+MarkdownInline inline_markdown(std::string_view source) {
+    MarkdownInline spans;
+    const auto append = [&spans](const MarkdownInline& run) {
+        if (run.empty()) return;
+        if (!spans.empty()) spans.push_back({" ", md_plain, {}});
+        spans.insert(spans.end(), run.begin(), run.end());
+    };
+    for (const auto& block : parse_markdown(source, {.gfm = true, .breaks = true})) {
+        switch (block.kind) {
+        case MarkdownBlock::Kind::code:
+            if (!block.code.empty()) append({{block.code, md_code, {}}});
+            break;
+        case MarkdownBlock::Kind::table:
+            for (const auto& row : block.table.rows) {
+                for (const auto& cell : row) append(cell);
+            }
+            break;
+        case MarkdownBlock::Kind::rule:
+            break;
+        default:
+            append(block.spans);
+        }
+    }
+    return spans;
+}
+
 std::string plain_text(const MarkdownInline& spans) {
     std::string text;
     for (const auto& span : spans) text += span.text;

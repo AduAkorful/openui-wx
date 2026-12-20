@@ -1,5 +1,8 @@
 #include "controls/list_controls.hpp"
+#include "controls/markdown_control.hpp"
 #include "controls/plain_text.hpp"
+#include "controls/text_lines.hpp"
+#include "markdown/markdown_layout.hpp"
 #include "platform/gtk_accessibility.hpp"
 #include "theme/calm_theme.hpp"
 #include "theme/vector_icons.hpp"
@@ -23,24 +26,30 @@ void label(wxStaticText& control, const wxString& value) {
     control.Show(!value.empty());
 }
 
-void font(wxStaticText& control, int delta, bool bold = false, bool number = false, bool strike = false) {
+void font(wxStaticText& control, int delta) {
     auto style = control.GetParent()->GetFont();
     style.SetPointSize(std::max(1, style.GetPointSize() + delta));
-    style.SetWeight(bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
-    if (number) {
-        style = wxFont(wxFontInfo(style.GetPointSize()).Family(wxFONTFAMILY_TELETYPE).Weight(style.GetWeight()));
-    }
-    style.SetStrikethrough(strike);
     if (control.GetFont() != style) control.SetFont(style);
 }
 
 } // namespace
 
 EntityListControl::EntityListControl(wxWindow* parent)
-    : DisplayPanel(parent), layout_(new wxFlexGridSizer(0, 2, FromDIP(5), FromDIP(16))) {
-    layout_->AddGrowableCol(0, 1);
-    layout_->AddGrowableCol(1, 1);
+    : DisplayPanel(parent), body_(parent->GetFont()), layout_(new wxBoxSizer(wxVERTICAL)) {
     SetSizer(layout_);
+    Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
+}
+
+void EntityListControl::paint() {
+    wxPaintDC dc(this);
+    dc.SetPen(wxPen(calm_palette().line, FromDIP(1)));
+    // Each row's divider is the spacer after it; the last row's is hidden.
+    for (std::size_t i = 0; i < cells_.size(); ++i) {
+        auto* divider = layout_->GetItem(2 * i + 1);
+        if (!divider || !divider->IsShown()) continue;
+        const auto rect = divider->GetRect();
+        dc.DrawLine(0, rect.y, GetClientSize().x, rect.y);
+    }
 }
 
 bool EntityListControl::update(const NativeRows& rows, bool small) {
@@ -48,37 +57,52 @@ bool EntityListControl::update(const NativeRows& rows, bool small) {
     while (cells_.size() > rows.size()) {
         auto cell = cells_.back();
         cells_.pop_back();
-        for (auto* control : {cell.left, cell.right}) {
-            layout_->Detach(control);
-            control->Hide();
-            control->Destroy();
-        }
+        cell.left->Destroy();
+        cell.right->Destroy();
+        layout_->Remove(static_cast<int>(2 * cells_.size() + 1));
+        layout_->Remove(static_cast<int>(2 * cells_.size()));
     }
-    layout_->SetVGap(FromDIP(small ? 2 : 6));
+    const auto palette = calm_palette();
+    // Upstream pads each row by 12 pixels above and below, and keeps 12 between its cells.
+    const int pad = FromDIP(12);
+    // Cells take half the row each and wrap within it, so their own widths stay small.
+    constexpr int cell_width = 120;
+    const auto link = [this](const std::string& url) {
+        if (on_link_) on_link_(url);
+    };
     for (std::size_t i = 0; i < rows.size(); ++i) {
         if (i == cells_.size()) {
-            Row cell{new PlainText(this, wxID_ANY, {}),
-                     new PlainText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT)};
+            Row cell{new wxBoxSizer(wxHORIZONTAL), new MarkdownLabel(this, cell_width),
+                     new MarkdownLabel(this, cell_width, wxALIGN_RIGHT)};
+            cell.left->set_on_link(link);
+            cell.right->set_on_link(link);
+            cell.cells->Add(cell.left, 1, wxALIGN_TOP);
+            cell.cells->AddSpacer(pad);
+            cell.cells->Add(cell.right, 1, wxALIGN_TOP);
             cells_.push_back(cell);
-            layout_->Add(cell.left, 0, wxEXPAND);
-            layout_->Add(cell.right, 0, wxEXPAND);
+            layout_->Add(cell.cells, 0, wxEXPAND | wxTOP | wxBOTTOM, pad);
+            layout_->Add(0, FromDIP(1));
         }
         auto& cell = cells_[i];
         const auto& row = rows[i];
         const auto header = row[2].text == "header";
         const auto footer = row[2].text == "footer";
-        const auto delta = small ? -1 : 0;
-        // Keep both grid cells present even if one value is empty, so the
-        // following rows cannot shift to the other column.
-        if (cell.left->GetLabelText() != row[0].text) cell.left->SetLabelText(row[0].text);
-        if (cell.right->GetLabelText() != row[1].text) cell.right->SetLabelText(row[1].text);
-        font(*cell.left, delta, header);
-        font(*cell.right, footer ? 2 : delta, true, row[3].text == "number");
+        // Upstream sets small lists at 14 pixels, and a default list's footer total at 18.
+        const auto size = small ? TypeSize::sm : TypeSize::body;
+        const auto colour = header ? palette.sub : palette.ink;
+        show_inline(*cell.left, body_, row[0].text.utf8_string(), {size, false}, colour);
+        const TypeStyle value{footer && !small ? TypeSize::lg : size, true, row.size() > 3 && row[3].text == "number"};
+        show_inline(*cell.right, body_, row[1].text.utf8_string(), value, colour);
+        // Both cells keep their place when one is empty, so the other stays on its side.
+        cell.left->Show();
+        cell.right->Show();
+        layout_->GetItem(2 * i + 1)->Show(i + 1 < rows.size());
     }
     rows_ = rows;
     small_ = small;
     InvalidateBestSize();
     Layout();
+    Refresh();
     return true;
 }
 
@@ -217,17 +241,23 @@ void ListItemControl::paint(wxGraphicsContext& gc, const CalmPalette& palette) {
 }
 
 MetricControl::MetricControl(wxWindow* parent, bool inline_metric)
-    : DisplayPanel(parent), value_(new PlainText(this, wxID_ANY, {})),
-      previous_(new PlainText(this, wxID_ANY, {})), trend_(new PlainText(this, wxID_ANY, {})),
-      subtext_(new PlainText(this, wxID_ANY, {})) {
+    : DisplayPanel(parent), body_(parent->GetFont()), value_(new MarkdownLabel(this)),
+      previous_(new MarkdownLabel(this)), trend_(new MarkdownLabel(this)), subtext_(new MarkdownLabel(this)) {
     auto* outer = new wxBoxSizer(wxVERTICAL);
     auto* row = new wxBoxSizer(wxHORIZONTAL);
-    row->Add(value_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-    row->Add(previous_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-    row->Add(trend_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-    if (inline_metric) row->Add(subtext_, 0, wxALIGN_CENTER_VERTICAL);
+    // Upstream keeps 6 pixels between the row's parts, 4 on one line, and lines the parts up
+    // at their foot. The smaller parts sit a pixel up, which puts every baseline level.
+    const int gap = FromDIP(inline_metric ? 4 : 6);
+    row->Add(value_, 0, wxALIGN_BOTTOM);
+    std::vector<MarkdownLabel*> parts{previous_, trend_};
+    if (inline_metric) parts.push_back(subtext_);
+    for (auto* part : parts) {
+        gaps_.push_back(row->AddSpacer(gap));
+        row->Add(part, 0, wxALIGN_BOTTOM | wxBOTTOM, FromDIP(1));
+    }
     outer->Add(row, 0, wxEXPAND);
-    if (!inline_metric) outer->Add(subtext_, 0, wxTOP, FromDIP(3));
+    // Below the row, the subtext keeps 2 pixels from it.
+    if (!inline_metric) outer->Add(subtext_, 0, wxEXPAND | wxTOP, FromDIP(2));
     SetSizer(outer);
 }
 
@@ -237,32 +267,33 @@ bool MetricControl::update(const wxString& value, const wxString& subtext, const
     value_text_ = value;
     subtext_text_ = subtext;
     data_ = data;
-    label(*value_, value);
-    font(*value_, 3, true);
-    label(*subtext_, subtext);
+    const auto palette = calm_palette();
+    const auto plain = [](const wxString& text, bool strike = false) {
+        const auto source = text.utf8_string();
+        auto markup = escape_markup(source);
+        if (strike && !markup.empty()) markup = "<s>" + markup + "</s>";
+        return InlineMarkup{markup, source};
+    };
     const auto& row = data.front();
-    label(*previous_, row[0].text);
-    font(*previous_, 0, false, false, true);
     const auto& trend = row[1];
     wxString direction;
     if (trend.number) {
         const bool up = trend.text == "up";
         const auto number = *trend.number == 0 ? 0.0 : *trend.number;
-        direction = wxString::FromUTF8(up ? "↑ " : "↓ ");
-        if (number >= 0) direction += up ? "+" : "-";
+        if (number >= 0) direction = up ? "+" : "-";
         direction += wxString::Format("%.12g%%", number);
-        const auto background = GetBackgroundColour();
-        const bool dark = background.Red() + background.Green() + background.Blue() < 384;
-        trend_->SetForegroundColour(up ? (dark ? wxColour(126, 226, 171) : wxColour(20, 104, 60))
-                                       : (dark ? wxColour(255, 159, 159) : wxColour(161, 38, 50)));
     }
-    label(*trend_, direction);
-    font(*trend_, 0, true);
+    const auto trend_ink = palette.tone(trend.text == "up" ? "success" : "danger").ink;
+    show_styled(*value_, body_, plain(value), {TypeSize::body, true}, palette.ink);
+    show_styled(*previous_, body_, plain(row[0].text, true), {TypeSize::sm, false}, palette.sub);
+    show_styled(*trend_, body_, plain(direction), {TypeSize::sm, false}, trend_ink);
+    show_styled(*subtext_, body_, plain(subtext), {TypeSize::sm, false}, palette.sub);
+    const std::vector<MarkdownLabel*> parts{previous_, trend_, subtext_};
+    for (std::size_t i = 0; i < gaps_.size(); ++i) gaps_[i]->Show(parts[i]->IsShown());
 #if defined(__linux__) && defined(__WXGTK3__)
-    // The arrow and the strikethrough only show; screen readers hear them as words, and the
-    // metric as one phrase.
-    const auto spoken_trend = direction.empty() ? wxString{}
-        : (trend.text == "up" ? "Up " : "Down ") + direction.AfterFirst(' ');
+    // The strikethrough and the trend's colour only show; screen readers hear them as words,
+    // and the metric as one phrase.
+    const auto spoken_trend = direction.empty() ? wxString{} : (trend.text == "up" ? "Up " : "Down ") + direction;
     const auto spoken_previous = row[0].text.empty() ? wxString{} : "previously " + row[0].text;
     set_gtk_accessible_name(trend_->GetHandle(), spoken_trend);
     set_gtk_accessible_name(previous_->GetHandle(), spoken_previous);

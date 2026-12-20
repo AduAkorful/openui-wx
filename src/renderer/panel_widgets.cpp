@@ -88,6 +88,12 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
                 if (!lifetime.expired() && is_current(key, text)) follow_link(key, url);
             });
             widget.window = text;
+        } else if (component == "Text" || component == "BoldText") {
+            auto* lines = new detail::TextLines(parent);
+            lines->set_on_link([this, key, lines, lifetime](const std::string& url) {
+                if (!lifetime.expired() && is_current(key, lines)) follow_link(key, url);
+            });
+            widget.window = lines;
         } else if (component == "Callout" || component == "TextCallout") {
             widget.window = new detail::TextBlock(parent, detail::BlockKind::callout);
         } else if (component == "StepsItem") {
@@ -337,9 +343,14 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
         });
         break;
     }
-    case NodeKind::entity_list:
-        widget.window = new detail::EntityListControl(parent);
+    case NodeKind::entity_list: {
+        auto* list = new detail::EntityListControl(parent);
+        list->set_on_link([this, key, list, lifetime](const std::string& url) {
+            if (!lifetime.expired() && is_current(key, list)) follow_link(key, url);
+        });
+        widget.window = list;
         break;
+    }
     case NodeKind::list_item: {
         auto* item = new detail::ListItemControl(parent);
         item->set_on_click([this, key, item, lifetime] {
@@ -351,9 +362,14 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     case NodeKind::metric:
         widget.window = new detail::MetricControl(parent, node.flags & detail::metric_inline);
         break;
-    case NodeKind::media:
-        widget.window = new detail::MediaControl(parent);
+    case NodeKind::media: {
+        auto* media = new detail::MediaControl(parent);
+        media->set_on_link([this, key, media, lifetime](const std::string& url) {
+            if (!lifetime.expired() && is_current(key, media)) follow_link(key, url);
+        });
+        widget.window = media;
         break;
+    }
     case NodeKind::gallery:
         widget.window = new detail::GalleryControl(parent);
         break;

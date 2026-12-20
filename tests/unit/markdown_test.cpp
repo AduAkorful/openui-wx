@@ -126,6 +126,14 @@ int main() {
           && links[0].spans[1].link == "https://two.example" && links[0].spans[2].format == md_plain
           && plain_text(links[0].spans).ends_with(" mail (mailto:x@example.com)"),
           "adjacent links stay apart and other schemes stay inert with their address shown");
+    // Card text is one inline run, as upstream's InlineMarkdownRenderer flattens its blocks.
+    check(flat(inline_markdown("**Revenue** up\nby *5%*")) == "[b:Revenue] up⏎by [i:5%]",
+          "inline Markdown keeps its formatting and line breaks");
+    check(flat(inline_markdown("# Title\n\n- one\n- two")) == "Title one two",
+          "inline Markdown runs headings and list items together without markers");
+    check(flat(inline_markdown("See [docs](https://example.com) and `code`")) == "See [@https://example.com:docs] and [c:code]",
+          "inline Markdown keeps links and code");
+    check(inline_markdown("").empty() && flat(inline_markdown("+12%")) == "+12%", "plain card text stays as written");
     const auto windows = parse_markdown("One\r\n\r\nTwo\r\rThree");
     check(windows.size() == 3 && plain_text(windows[2].spans) == "Three", "newline normalization");
     std::string many;

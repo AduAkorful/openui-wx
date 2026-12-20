@@ -37,6 +37,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/date_range_control.cpp
     renderer/controls/gallery_preview.cpp
     renderer/controls/table_grid.cpp
+    renderer/controls/text_lines.cpp
     renderer/controls/surface.cpp
     renderer/controls/toggle_controls.cpp
     renderer/controls/editable_table_control.cpp
@@ -47,6 +48,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/range_slider.cpp
     renderer/layout/flex_layout.cpp
     renderer/theme/calm_theme.cpp
+    renderer/theme/typography.cpp
     renderer/theme/vector_icons.cpp
     renderer/markdown/highlight.cpp
     renderer/markdown/markdown_layout.cpp

@@ -133,8 +133,12 @@ void ImageRegistry::clear_cache() {
 }
 
 wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size) {
+    return resolve_icon(name, category, size, calm_palette().ink);
+}
+
+wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size, const wxColour& colour) {
     // Calm's own outline icons come first, so an icon looks the same on every desktop.
-    if (auto drawn = vector_icon(name, size, calm_palette().ink); drawn.IsOk()) return drawn;
+    if (auto drawn = vector_icon(name, size, colour); drawn.IsOk()) return drawn;
     // Then only built-in wx art identifiers are used. The model's text is never
     // passed directly to an art provider as a theme name or file path.
     static const std::map<wxString, wxArtID> names{
@@ -162,32 +166,85 @@ wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int 
     return wxArtProvider::GetBitmapBundle(id, wxART_OTHER, wxSize(size, size));
 }
 
+// The square a picture or icon sits in: plain, or upstream's tinted badge or avatar frame.
+class MediaTile final : public DisplayPanel {
+public:
+    explicit MediaTile(wxWindow* parent) : DisplayPanel(parent) {
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
+    }
+
+    void set_fill(std::optional<wxColour> fill) {
+        if (fill_ == fill) return;
+        fill_ = fill;
+        Refresh();
+    }
+
+private:
+    void paint() {
+        wxPaintDC dc(this);
+        if (!fill_) return;
+        std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+        if (!gc) return;
+        const auto size = GetClientSize();
+        // Upstream rounds both by its medium radius.
+        paint_rounded(*gc, {0, 0, double(size.x), double(size.y)}, FromDIP(8), *fill_);
+    }
+
+    std::optional<wxColour> fill_;
+};
+
+namespace {
+
+// Upstream's IconTag colours: the badge's fill and its icon's.
+Tone badge_tone(const wxString& variant) {
+    const auto palette = calm_palette();
+    if (variant == "inverted") return {palette.ink, palette.page};
+    if (variant == "neutral") return {palette.tone("neutral").fill, palette.ink};
+    return palette.tone(variant);
+}
+
+} // namespace
+
 MediaControl::MediaControl(wxWindow* parent)
-    : DisplayPanel(parent), layout_(new wxBoxSizer(wxVERTICAL)),
-      bitmap_(new wxStaticBitmap(this, wxID_ANY, wxBitmapBundle{})),
-      caption_(new PlainText(this, wxID_ANY, {})),
-      text_panel_(new DisplayPanel(this)), title_(new PlainText(text_panel_, wxID_ANY, {})),
-      subtitle_(new PlainText(text_panel_, wxID_ANY, {})) {
+    : DisplayPanel(parent), layout_(new wxBoxSizer(wxVERTICAL)), tile_(new MediaTile(this)),
+      bitmap_(new wxStaticBitmap(tile_, wxID_ANY, wxBitmapBundle{})), caption_(new PlainText(this, wxID_ANY, {})),
+      lines_(new TextLines(this)) {
+    auto* centre = new wxBoxSizer(wxVERTICAL);
+    centre->AddStretchSpacer();
+    centre->Add(bitmap_, 0, wxALIGN_CENTER_HORIZONTAL);
+    centre->AddStretchSpacer();
+    tile_->SetSizer(centre);
     auto* media = new wxBoxSizer(wxVERTICAL);
-    media->Add(bitmap_, 0, wxALIGN_CENTER_HORIZONTAL);
+    media->Add(tile_, 0, wxALIGN_CENTER_HORIZONTAL);
     media->Add(caption_, 0, wxEXPAND | wxTOP, FromDIP(3));
+    // The picture, the gap upstream keeps before the text, and the text; update() sets how
+    // they line up.
     layout_->Add(media, 0, wxALL, FromDIP(4));
-    auto* text = new wxBoxSizer(wxVERTICAL);
-    text->Add(title_, 0, wxEXPAND);
-    text->Add(subtitle_, 0, wxEXPAND | wxTOP, FromDIP(3));
-    text_panel_->SetSizer(text);
-    layout_->Add(text_panel_, 0, wxEXPAND | wxALL, FromDIP(4));
+    layout_->AddSpacer(0);
+    layout_->Add(lines_, 0, wxEXPAND | wxALL, FromDIP(4));
     SetSizer(layout_);
+}
+
+void MediaControl::set_on_link(std::function<void(const std::string&)> on_link) {
+    lines_->set_on_link(std::move(on_link));
 }
 
 bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
     if (spec_ == spec) return false;
     const auto name = wxString::FromUTF8(spec.source.data(), spec.source.size());
-    if (!spec_ || spec_->source != spec.source || spec_->icon != spec.icon
-        || (spec.icon && spec_->alt != spec.alt) || spec_->width != spec.width || spec_->height != spec.height) {
+    const bool framed = !spec.badge.empty() || spec.avatar;
+    if (!spec_ || spec_->source != spec.source || spec_->icon != spec.icon || spec_->badge != spec.badge
+        || spec_->avatar != spec.avatar || (spec.icon && spec_->alt != spec.alt) || spec_->width != spec.width
+        || spec_->height != spec.height) {
         wxBitmapBundle bundle;
         if (spec.icon) {
-            bundle = resolve_icon(name, spec.alt, spec.width);
+            const auto ink = spec.badge.empty() ? calm_palette().ink : badge_tone(spec.badge).ink;
+            bundle = resolve_icon(name, spec.alt, spec.width, ink);
+        } else if (spec.avatar) {
+            // Upstream crops the picture to fill its square, as object-fit: cover.
+            if (const auto picture = images.cover(spec.source, *this, spec.width, spec.height); picture.IsOk()) {
+                bundle = wxBitmapBundle::FromBitmap(round_corners(picture, FromDIP(8) * picture.GetScaleFactor()));
+            }
         } else if (const auto bitmap = images.resolve(spec.source, *this, spec.width, spec.height); bitmap.IsOk()) {
             bundle = wxBitmapBundle::FromBitmap(bitmap);
         }
@@ -196,6 +253,12 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
         else bitmap_->SetBitmap(bundle);
         bitmap_->Show(!unavailable_);
     }
+    if (!spec.badge.empty()) tile_->set_fill(badge_tone(spec.badge).fill);
+    else if (spec.avatar) tile_->set_fill(calm_palette().sunk);
+    else tile_->set_fill(std::nullopt);
+    // A badge or avatar keeps its square while its picture is missing.
+    tile_->SetMinSize(framed ? FromDIP(wxSize(spec.badge.empty() ? spec.width : spec.height, spec.height))
+                             : wxDefaultSize);
     const auto alt = spec.icon ? (name.empty() ? wxString("Icon") : name)
                                : (spec.alt.empty() ? wxString("Image") : spec.alt);
     bitmap_->SetName(alt);
@@ -205,17 +268,34 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
 #endif
     const auto caption = unavailable_ ? (spec.icon ? "Icon unavailable: " + alt
                                         : (spec.alt.empty() ? wxString("Image unavailable") : "Image unavailable: " + alt))
-                                      : (spec.icon ? wxString{} : spec.alt);
+                                      : (spec.icon || framed ? wxString{} : spec.alt);
     set_label(*caption_, caption);
-    set_label(*title_, spec.title);
-    set_label(*subtitle_, spec.subtitle);
-    auto font = title_->GetFont();
-    font.SetWeight(spec.bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
-    title_->SetFont(font);
-    text_panel_->Show(!spec.title.empty() || !spec.subtitle.empty());
+    lines_->update({.primary = spec.title, .secondary = spec.subtitle, .style = spec.text});
+    lines_->Show(!spec.title.empty() || !spec.subtitle.empty());
     layout_->SetOrientation(spec.horizontal ? wxHORIZONTAL : wxVERTICAL);
+    auto* media = layout_->GetItem(std::size_t{0});
+    auto* gap = layout_->GetItem(std::size_t{1});
+    auto* text = layout_->GetItem(std::size_t{2});
+    if (framed) {
+        // Upstream keeps 12 pixels between the picture and its text. Beside the text, a badge
+        // sits at the top, 2 pixels down, and an avatar in the middle, its text 2 pixels down.
+        const bool beside = spec.horizontal;
+        media->SetFlag(beside ? (spec.avatar ? wxALIGN_CENTER_VERTICAL : wxALIGN_TOP | wxTOP) : 0);
+        media->SetBorder(beside && !spec.avatar ? FromDIP(2) : 0);
+        gap->AssignSpacer(FromDIP(wxSize(12, 12)));
+        text->SetProportion(beside ? 1 : 0);
+        text->SetFlag(beside ? (spec.avatar ? wxALIGN_CENTER_VERTICAL | wxTOP : wxALIGN_TOP) : wxEXPAND);
+        text->SetBorder(beside && spec.avatar ? FromDIP(2) : 0);
+    } else {
+        media->SetFlag(wxALL);
+        media->SetBorder(FromDIP(4));
+        gap->AssignSpacer(wxSize(0, 0));
+        text->SetProportion(0);
+        text->SetFlag(wxEXPAND | wxALL);
+        text->SetBorder(FromDIP(4));
+    }
     spec_ = spec;
-    text_panel_->Layout();
+    tile_->Layout();
     InvalidateBestSize();
     Layout();
     return true;

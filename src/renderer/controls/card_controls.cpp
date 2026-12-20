@@ -1,5 +1,6 @@
 #include "controls/card_controls.hpp"
 #include "controls/calm_controls.hpp"
+#include "controls/markdown_control.hpp"
 #include "controls/media_controls.hpp"
 #include "platform/gtk_accessibility.hpp"
 #include "theme/calm_theme.hpp"
@@ -218,6 +219,19 @@ bool truncated(wxWindow& window) {
     return false;
 }
 
+// Upstream's snippet sides keep each line of text on one line, ending in an ellipsis; the
+// value side sets its text against the card's end.
+void snippet_text(wxWindow& window, bool end) {
+    for (auto* child : window.GetChildren()) {
+        if (auto* label = dynamic_cast<WrapLabel*>(child)) {
+            label->set_single_line(true);
+            if (end) label->set_end_aligned();
+        } else {
+            snippet_text(*child, end);
+        }
+    }
+}
+
 void set_tooltip(wxWindow& window, const wxString& tip) {
     if (tip.empty()) {
         window.UnsetToolTip();
@@ -417,6 +431,7 @@ void CardItemControl::update_tooltips() {
     for (std::size_t side = 0; side < 2 && side < contents_->GetItemCount(); ++side) {
         auto* window = contents_->GetItem(side)->GetWindow();
         if (!window) continue;
+        snippet_text(*window, side == 1);
         set_tooltip(*window, truncated(*window) ? tip(spec_.tooltip[2 * side], spec_.tooltip[2 * side + 1])
                                                 : wxString());
     }

@@ -1681,18 +1681,21 @@ impl Snapshot {
                 node.text = self.media_source(prop(element, "name"), &node.statement);
                 node.hint = self.media_source(prop(element, "category"), &node.statement);
                 node.aux = 24;
+                node.extent = node.aux;
             } else {
                 (node.text, node.hint) = self.icon_props(element, &node.statement);
-                node.aux = icon_size(prop(element, "iconSize"));
+                // Upstream's IconText always draws its icon in a large IconTag: a 16 pixel
+                // icon on a 36 pixel badge, whatever its iconSize.
+                node.aux = 16;
+                node.extent = 36;
             }
-            node.extent = node.aux;
         } else {
             node.text = self.media_source(prop(element, "src"), &node.statement);
             node.hint = prop(element, "alt").to_owned();
             (node.aux, node.extent) = match element.name.as_str() {
                 "ImageText" => {
                     let size = number(element, "imageSize")
-                        .unwrap_or(48.0)
+                        .unwrap_or(40.0)
                         .clamp(16.0, 160.0) as i32;
                     (size, size)
                 }
@@ -1711,9 +1714,15 @@ impl Snapshot {
         ) {
             node.bold = element.name == "ImageTextLarge"
                 || matches!(element.props.get("bold"), Some(Value::Bool(true)));
+            // Upstream draws filled and soft badges as neutral ones.
+            let variant = match prop(element, "iconVariant") {
+                variant @ ("info" | "success" | "warning" | "danger" | "inverted") => variant,
+                _ => "neutral",
+            };
             node.data.push(vec![
                 Cell::label(prop(element, "title")),
                 Cell::label(prop(element, "subtitle")),
+                Cell::label(if icon { variant } else { "" }),
             ]);
         }
     }

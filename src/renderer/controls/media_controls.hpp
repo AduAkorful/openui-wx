@@ -3,12 +3,15 @@
 #include "controls/display_panel.hpp"
 
 #include "controls/data_table.hpp"
+#include "controls/text_lines.hpp"
 
 #include <wx/bitmap.h>
 #include <wx/bmpbndl.h>
 #include <wx/panel.h>
 
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -40,34 +43,46 @@ private:
     std::size_t scaled_pixels_ = 0;
 };
 
+// An icon by name, drawn in `colour`, or the category's stock icon.
+wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size, const wxColour& colour);
+// The same, in the theme's ink.
 wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size);
 
 struct MediaSpec {
     std::string source;
     wxString alt;
-    wxString title;
-    wxString subtitle;
+    std::string title;    // inline Markdown
+    std::string subtitle; // inline Markdown
     bool icon = false;
     bool horizontal = false;
-    bool bold = false;
+    // IconText's badge tone: neutral, info, success, warning, danger or inverted. Upstream
+    // draws the icon on a tinted, rounded square of `height` pixels.
+    wxString badge;
+    // ImageText's picture, cropped to fill its square and rounded, as upstream's avatar.
+    bool avatar = false;
+    TextLinesStyle text;
     int width = 160;
     int height = 120;
     bool operator==(const MediaSpec&) const = default;
 };
 
+class MediaTile;
+
+// Upstream's Image, ImageBlock, Icon, IconText, ImageText and ImageTextLarge: a picture or
+// icon, and for the last three a title and subtitle beside or below it.
 class MediaControl final : public DisplayPanel {
 public:
     explicit MediaControl(wxWindow* parent);
     bool update(const MediaSpec& spec, ImageRegistry& images);
     bool unavailable() const { return unavailable_; }
+    void set_on_link(std::function<void(const std::string&)> on_link);
 
 private:
     wxBoxSizer* layout_;
+    MediaTile* tile_;
     wxStaticBitmap* bitmap_;
     wxStaticText* caption_;
-    wxPanel* text_panel_;
-    wxStaticText* title_;
-    wxStaticText* subtitle_;
+    TextLines* lines_;
     std::optional<MediaSpec> spec_;
     bool unavailable_ = false;
 };

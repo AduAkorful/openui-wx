@@ -43,8 +43,8 @@ constexpr int check_gap = 4;
 
 } // namespace
 
-WrapLabel::WrapLabel(wxWindow* parent, int readable_width)
-    : wxStaticText(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE),
+WrapLabel::WrapLabel(wxWindow* parent, int readable_width, long style)
+    : wxStaticText(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | style),
       readable_width_(readable_width) {
 #if defined(__linux__) && defined(__WXGTK3__)
     static const auto set_wrap = gtk<void (*)(GtkWidget*, int)>("gtk_label_set_line_wrap");
@@ -59,7 +59,35 @@ WrapLabel::WrapLabel(wxWindow* parent, int readable_width)
     });
 }
 
+void WrapLabel::set_single_line(bool single_line) {
+    if (single_line_ == single_line) return;
+    single_line_ = single_line;
+#if defined(__linux__) && defined(__WXGTK3__)
+    static const auto set_wrap = gtk<void (*)(GtkWidget*, int)>("gtk_label_set_line_wrap");
+    static const auto set_ellipsize = gtk<void (*)(GtkWidget*, int)>("gtk_label_set_ellipsize");
+    if (set_wrap) set_wrap(GetHandle(), single_line ? 0 : 1);
+    // PANGO_ELLIPSIZE_END
+    if (set_ellipsize) set_ellipsize(GetHandle(), single_line ? 3 : 0);
+#endif
+    InvalidateBestSize();
+    fit_height();
+}
+
+void WrapLabel::set_end_aligned() {
+    if (HasFlag(wxALIGN_RIGHT)) return;
+    SetWindowStyleFlag(GetWindowStyleFlag() | wxALIGN_RIGHT);
+#if defined(__linux__) && defined(__WXGTK3__)
+    static const auto set_xalign = gtk<void (*)(GtkWidget*, float)>("gtk_label_set_xalign");
+    static const auto set_justify = gtk<void (*)(GtkWidget*, int)>("gtk_label_set_justify");
+    if (set_xalign) set_xalign(GetHandle(), 1.0f);
+    // GTK_JUSTIFY_RIGHT
+    if (set_justify) set_justify(GetHandle(), 1);
+#endif
+    Refresh();
+}
+
 int WrapLabel::height_for(int width) const {
+    if (single_line_) return wxStaticText::DoGetBestSize().y;
 #if defined(__linux__) && defined(__WXGTK3__)
     // GTK's own height-for-width query includes the size request wxWidgets last set on the
     // widget, so a label could never shrink back; the label's Pango layout is measured instead.
@@ -92,6 +120,7 @@ wxSize WrapLabel::DoGetBestSize() const {
     // wxGTK measures the label unwrapped: the width of its longest line.
     const auto natural = wxStaticText::DoGetBestSize();
 #if defined(__linux__) && defined(__WXGTK3__)
+    if (single_line_) return natural;
     const int readable = FromDIP(readable_width_);
     if (natural.x > readable) return {readable, height_for(readable)};
 #endif
@@ -112,7 +141,8 @@ void WrapLabel::fit_height() {
 class GtkLabelLinks {};
 #endif
 
-MarkdownLabel::MarkdownLabel(wxWindow* parent, int readable_width) : WrapLabel(parent, readable_width) {
+MarkdownLabel::MarkdownLabel(wxWindow* parent, int readable_width, long style)
+    : WrapLabel(parent, readable_width, style) {
 #if defined(__linux__) && defined(__WXGTK3__)
     links_ = std::make_unique<GtkLabelLinks>(GetHandle(), this, [](void* owner, const char* uri) {
         auto* label = static_cast<MarkdownLabel*>(owner);
