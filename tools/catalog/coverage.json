@@ -343,10 +343,10 @@
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageGallery": [
-      "Partial",
-      "Bounded two-column native bitmap and alt/detail layout with in-place slot updates and unavailable fallbacks.",
-      "No modal preview on click. Columns do not reflow responsively.",
-      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+      "Native",
+      "Upstream's one- to five-tile layouts with the first image largest, rounded cover-cropped tiles, a \"Show all\" button past five, and a modal preview with captions, thumbnails, previous and next, and arrow-key navigation. Unapproved sources show a recessed fallback.",
+      "Tile sizes are fixed rather than reflowing with the panel width.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media, installed_sdk.gallery_preview"
     ],
     "Icon": [
       "Partial",

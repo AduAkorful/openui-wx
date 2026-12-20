@@ -9,6 +9,7 @@ Every interactive component is a native, focusable control. Tab order follows th
 Components with their own keyboard behavior:
 
 - **Carousel**: Previous and Next buttons page one slide at a time and are disabled at either end. Paging to an end moves focus to the other button.
+- **ImageGallery**: the preview dialog steps through the images with Left and Right, or its Previous and Next buttons, and Escape closes it.
 - **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. Escape closes it.
 - **Tabs** and **Accordion**: the selected page survives reordering when its item still exists.
 

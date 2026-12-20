@@ -18,7 +18,9 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Table cells can hold components. A column built with `@Each`, such as an action column of Buttons or a status column of Tags, renders as a grid of native controls with a header band and row rules. A grid holds at most 256 cells.
 - Markdown links to http and https addresses are clickable. A click is delivered as an `open_url` action when the host allows it; other schemes stay inert text.
 - `ActionEvent::url` carries the address of an `open_url` action. `message` stays empty for it, as upstream.
+- ImageGallery uses upstream's one- to five-tile layouts with rounded, cover-cropped tiles, a "Show all" button past five images, and a modal preview with captions, thumbnails, previous and next, and arrow keys.
 - The Workbench confirms before opening an address in the browser.
+- The screenshot tool registers generated sample pictures as `asset:sample-1` to `asset:sample-8`.
 
 ### Changed
 

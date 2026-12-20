@@ -29,6 +29,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <algorithm>
 #include <optional>
@@ -273,7 +274,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_media()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_media() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_table_grid()
@@ -637,6 +638,61 @@ notes = MarkDownRenderer("See [the guide](https://example.invalid/guide).")
             && opened->url == "https://example.invalid/guide" && opened->message.empty();
         panel->Destroy();
         return require(passed, "an allowed link did not reach the host as open_url");
+    }
+
+    // A gallery shows five tiles in upstream's layout and opens a modal preview of every image.
+    bool verify_gallery_preview() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->replace_document(session, R"OPENUI(root = Stack([trip])
+trip = ImageGallery([{src: "asset:wide", alt: "One", details: "First day"}, {src: "asset:tall", alt: "Two"}, {src: "asset:wide", alt: "Three"}, {src: "asset:tall", alt: "Four"}, {src: "asset:wide", alt: "Five"}, {src: "https://example.invalid/six.png", alt: "Six"}, {src: "asset:wide", alt: "Seven"}])
+)OPENUI") == UpdateResult::applied, "gallery preview fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* gallery = named<wxPanel>(*panel_, "trip");
+        auto* show_all = gallery ? wxDynamicCast(find_child(*gallery, [](wxWindow& child) {
+            return child.GetName() == "Show all images";
+        }), wxButton) : nullptr;
+        std::size_t tiles = 0;
+        if (gallery) {
+            for (auto* child : gallery->GetChildren()) tiles += wxDynamicCast(child, wxButton) ? 0 : 1;
+        }
+        if (!require(show_all && show_all->GetLabel() == "Show all 7 images" && tiles == 5,
+                     "a large gallery does not show five tiles and a show-all button")) return false;
+
+        // The preview is modal, so it is inspected from inside its own event loop.
+        std::vector<wxString> seen;
+        std::function<void(int)> inspect = [&](int attempts) {
+            wxDialog* preview = nullptr;
+            for (auto* window : wxTopLevelWindows) {
+                if (window->GetName() == "openui-gallery-preview") preview = wxDynamicCast(window, wxDialog);
+            }
+            if (!preview || !preview->IsModal()) {
+                if (attempts > 0) CallAfter([&inspect, attempts] { inspect(attempts - 1); });
+                return;
+            }
+            const auto text = [preview](const wxString& name) {
+                auto* label = wxDynamicCast(find_child(*preview, [&name](wxWindow& child) {
+                    return child.GetName() == name;
+                }), wxStaticText);
+                return label ? label->GetLabelText() : wxString{};
+            };
+            seen.push_back(text("Image position"));
+            if (auto* next = wxDynamicCast(preview->FindWindow(wxID_FORWARD), wxButton)) command(*next, wxEVT_BUTTON);
+            seen.push_back(text("Image position"));
+            if (auto* next = wxDynamicCast(preview->FindWindow(wxID_FORWARD), wxButton)) command(*next, wxEVT_BUTTON);
+            if (auto* next = wxDynamicCast(preview->FindWindow(wxID_FORWARD), wxButton)) command(*next, wxEVT_BUTTON);
+            if (auto* next = wxDynamicCast(preview->FindWindow(wxID_FORWARD), wxButton)) command(*next, wxEVT_BUTTON);
+            if (auto* next = wxDynamicCast(preview->FindWindow(wxID_FORWARD), wxButton)) command(*next, wxEVT_BUTTON);
+            seen.push_back(text("Image position") + " " + (find_child(*preview, [](wxWindow& child) {
+                auto* label = wxDynamicCast(&child, wxStaticText);
+                return label && label->IsShown() && label->GetLabelText() == "Image unavailable: Six";
+            }) ? "unavailable" : "shown"));
+            preview->EndModal(wxID_CLOSE);
+        };
+        CallAfter([&inspect] { inspect(20); });
+        command(*show_all, wxEVT_BUTTON);
+        if (!require(seen.size() == 3 && seen[0] == "1 of 7" && seen[1] == "2 of 7" && seen[2] == "6 of 7 unavailable",
+                     "the gallery preview did not step through every image")) return false;
+        return true;
     }
 
     bool verify_media() {

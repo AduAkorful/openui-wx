@@ -1,7 +1,13 @@
 #include "controls/media_controls.hpp"
+#include "controls/gallery_preview.hpp"
 #include "platform/gtk_accessibility.hpp"
+#include "theme/calm_theme.hpp"
 
 #include <wx/artprov.h>
+#include <wx/button.h>
+#include <wx/dcclient.h>
+#include <wx/graphics.h>
+#include <wx/gbsizer.h>
 #include <wx/image.h>
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
@@ -9,6 +15,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <optional>
+#include <vector>
 
 namespace openui::wx::detail {
 namespace {
@@ -39,29 +48,81 @@ bool ImageRegistry::add(std::string_view source, const wxBitmap& bitmap) {
     return inserted;
 }
 
+namespace {
+
+struct Target {
+    int width;
+    int height;
+    double scale;
+};
+
+Target target(const wxBitmap& original, wxWindow& window, int width, int height) {
+    const double scale = std::clamp(window.GetContentScaleFactor(), 1.0, 4.0);
+    const auto limit_width = std::clamp(static_cast<int>(window.FromDIP(width) * scale), 1, 2048);
+    const auto limit_height = std::clamp(static_cast<int>(window.FromDIP(height) * scale), 1, 2048);
+    const double ratio = std::min({1.0, static_cast<double>(limit_width) / original.GetWidth(),
+                                  static_cast<double>(limit_height) / original.GetHeight()});
+    return {std::max(1, static_cast<int>(std::lround(original.GetWidth() * ratio))),
+            std::max(1, static_cast<int>(std::lround(original.GetHeight() * ratio))), scale};
+}
+
+wxBitmap scaled(const wxBitmap& original, const Target& size) {
+    auto image = original.ConvertToImage();
+    if (!image.IsOk()) return {};
+    if (size.width != original.GetWidth() || size.height != original.GetHeight()) {
+        image.Rescale(size.width, size.height, wxIMAGE_QUALITY_HIGH);
+    }
+    wxBitmap bitmap(image, wxBITMAP_SCREEN_DEPTH, size.scale);
+    return bitmap.IsOk() ? bitmap : wxBitmap{};
+}
+
+} // namespace
+
 wxBitmap ImageRegistry::resolve(std::string_view source, wxWindow& window, int width, int height) {
     const auto found = originals_.find(std::string(source));
     if (found == originals_.end()) return {};
-    const double scale = std::clamp(window.GetContentScaleFactor(), 1.0, 4.0);
-    const auto target_width = std::clamp(static_cast<int>(window.FromDIP(width) * scale), 1, 2048);
-    const auto target_height = std::clamp(static_cast<int>(window.FromDIP(height) * scale), 1, 2048);
-    const auto key = std::make_tuple(found->first, target_width, target_height, static_cast<int>(scale * 100));
+    const auto size = target(found->second, window, width, height);
+    const auto key = std::make_tuple(found->first, size.width, size.height, static_cast<int>(size.scale * 100), false);
     if (const auto cached = scaled_.find(key); cached != scaled_.end()) return cached->second;
-    const auto& original = found->second;
-    const double ratio = std::min({1.0, static_cast<double>(target_width) / original.GetWidth(),
-                                  static_cast<double>(target_height) / original.GetHeight()});
-    const int w = std::max(1, static_cast<int>(std::lround(original.GetWidth() * ratio)));
-    const int h = std::max(1, static_cast<int>(std::lround(original.GetHeight() * ratio)));
+    const auto count = static_cast<std::size_t>(size.width) * size.height;
+    if (scaled_.size() >= max_scaled_entries || scaled_pixels_ + count > max_scaled_pixels) return {};
+    auto bitmap = scaled(found->second, size);
+    if (!bitmap.IsOk()) return {};
+    scaled_.emplace(key, bitmap);
+    scaled_pixels_ += count;
+    return bitmap;
+}
+
+wxBitmap ImageRegistry::cover(std::string_view source, wxWindow& window, int width, int height) {
+    const auto found = originals_.find(std::string(source));
+    if (found == originals_.end()) return {};
+    const double scale = std::clamp(window.GetContentScaleFactor(), 1.0, 4.0);
+    const auto w = std::clamp(static_cast<int>(window.FromDIP(width) * scale), 1, 2048);
+    const auto h = std::clamp(static_cast<int>(window.FromDIP(height) * scale), 1, 2048);
+    const auto key = std::make_tuple(found->first, w, h, static_cast<int>(scale * 100), true);
+    if (const auto cached = scaled_.find(key); cached != scaled_.end()) return cached->second;
     const auto count = static_cast<std::size_t>(w) * h;
     if (scaled_.size() >= max_scaled_entries || scaled_pixels_ + count > max_scaled_pixels) return {};
+    const auto& original = found->second;
     auto image = original.ConvertToImage();
     if (!image.IsOk()) return {};
-    if (w != original.GetWidth() || h != original.GetHeight()) image.Rescale(w, h, wxIMAGE_QUALITY_HIGH);
+    const double ratio = std::max(static_cast<double>(w) / original.GetWidth(),
+                                  static_cast<double>(h) / original.GetHeight());
+    const int fill_w = std::max(w, static_cast<int>(std::ceil(original.GetWidth() * ratio)));
+    const int fill_h = std::max(h, static_cast<int>(std::ceil(original.GetHeight() * ratio)));
+    image.Rescale(fill_w, fill_h, wxIMAGE_QUALITY_HIGH);
+    image = image.GetSubImage(wxRect((fill_w - w) / 2, (fill_h - h) / 2, w, h));
     wxBitmap bitmap(image, wxBITMAP_SCREEN_DEPTH, scale);
     if (!bitmap.IsOk()) return {};
     scaled_.emplace(key, bitmap);
     scaled_pixels_ += count;
     return bitmap;
+}
+
+wxBitmap ImageRegistry::render(std::string_view source, wxWindow& window, int width, int height) const {
+    const auto found = originals_.find(std::string(source));
+    if (found == originals_.end()) return {};
+    return scaled(found->second, target(found->second, window, width, height));
 }
 
 void ImageRegistry::clear_cache() {
@@ -156,41 +217,191 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
     return true;
 }
 
+namespace {
+
+constexpr std::size_t grid_images = 5;
+
+// Where each tile sits for a gallery of `count` images, following upstream's layouts: one
+// wide image, a pair, a large image beside two, a large image beside a wide one and a pair,
+// or a large image beside four.
+struct Tile {
+    int row, column, rows, columns, width, height;
+};
+
+std::vector<Tile> tiles_for(std::size_t count) {
+    switch (std::min(count, grid_images)) {
+    case 0: return {};
+    // Spans include the 8-pixel gap, so every edge of the grid lines up.
+    case 1: return {{0, 0, 1, 1, 440, 248}};
+    case 2: return {{0, 0, 1, 1, 260, 180}, {0, 1, 1, 1, 260, 180}};
+    case 3: return {{0, 0, 2, 1, 300, 228}, {0, 1, 1, 1, 220, 110}, {1, 1, 1, 1, 220, 110}};
+    case 4:
+        return {{0, 0, 2, 1, 260, 228}, {0, 1, 1, 2, 260, 110}, {1, 1, 1, 1, 126, 110}, {1, 2, 1, 1, 126, 110}};
+    default:
+        return {{0, 0, 2, 1, 260, 228}, {0, 1, 1, 1, 126, 110}, {0, 2, 1, 1, 126, 110},
+                {1, 1, 1, 1, 126, 110}, {1, 2, 1, 1, 126, 110}};
+    }
+}
+
+template <typename Handler>
+void bind_click(wxWindow& window, const Handler& handler) {
+    window.SetCursor(wxCursor(wxCURSOR_HAND));
+    window.Bind(wxEVT_LEFT_UP, handler);
+    for (auto* child : window.GetChildren()) bind_click(*child, handler);
+}
+
+} // namespace
+
+// One gallery tile: the picture fills the tile with rounded corners, and brightens slightly
+// under the pointer. An unapproved source shows a recessed tile with its alt text.
+class GalleryTile final : public wxPanel {
+public:
+    explicit GalleryTile(wxWindow* parent) : wxPanel(parent) {
+        SetBackgroundStyle(wxBG_STYLE_PAINT);
+        unavailable_label_ = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                              wxALIGN_CENTRE_HORIZONTAL);
+        unavailable_label_->SetForegroundColour(calm_palette().sub);
+        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        sizer->AddStretchSpacer();
+        sizer->Add(unavailable_label_, 0, wxEXPAND | wxALL, FromDIP(8));
+        sizer->AddStretchSpacer();
+        SetSizer(sizer);
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
+        Bind(wxEVT_ENTER_WINDOW, [this](wxMouseEvent&) { hover(true); });
+        Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent& event) {
+            // Leaving onto the fallback label still counts as over the tile.
+            if (!GetClientRect().Contains(event.GetPosition())) hover(false);
+        });
+    }
+
+    bool update(const MediaSpec& spec, ImageRegistry& images) {
+        if (spec_ == spec) return false;
+        const auto size = FromDIP(wxSize(spec.width, spec.height));
+        SetMinSize(size);
+        SetSize(size);
+        const auto picture = images.cover(spec.source, *this, spec.width, spec.height);
+        picture_ = picture.IsOk() ? round_corners(picture, FromDIP(8) * picture.GetScaleFactor()) : wxBitmap{};
+        const auto name = spec.alt.empty() ? wxString("Image") : spec.alt;
+        unavailable_label_->SetLabelText("Image unavailable: " + name);
+        unavailable_label_->Wrap(size.x - FromDIP(16));
+        unavailable_label_->Show(!picture_.IsOk());
+        SetName(name);
+        SetToolTip(name);
+#if defined(__linux__) && defined(__WXGTK3__)
+        set_gtk_accessible_name(GetHandle(), name);
+#endif
+        spec_ = spec;
+        Layout();
+        Refresh();
+        return true;
+    }
+
+    bool unavailable() const { return !picture_.IsOk(); }
+
+private:
+    void hover(bool on) {
+        if (hover_ == on) return;
+        hover_ = on;
+        Refresh();
+    }
+
+    void paint() {
+        wxPaintDC dc(this);
+        const auto palette = calm_palette();
+        std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+        if (!gc) return;
+        const auto size = GetClientSize();
+        gc->SetPen(*wxTRANSPARENT_PEN);
+        gc->SetBrush(wxBrush(GetParent()->GetBackgroundColour()));
+        gc->DrawRectangle(0, 0, size.x, size.y);
+        const double radius = FromDIP(8);
+        const wxRect2DDouble all(0, 0, size.x, size.y);
+        if (!picture_.IsOk()) {
+            paint_rounded(*gc, all, radius, palette.sunk);
+            return;
+        }
+        gc->DrawBitmap(picture_, 0, 0, size.x, size.y);
+        if (hover_) paint_rounded(*gc, all, radius, with_alpha(*wxWHITE, 0.10));
+        gc->SetBrush(*wxTRANSPARENT_BRUSH);
+        gc->SetPen(wxPen(with_alpha(palette.line, 0.5), 1));
+        gc->DrawRoundedRectangle(0.5, 0.5, size.x - 1, size.y - 1, radius);
+    }
+
+    wxStaticText* unavailable_label_;
+    wxBitmap picture_;
+    std::optional<MediaSpec> spec_;
+    bool hover_ = false;
+};
+
 GalleryControl::GalleryControl(wxWindow* parent)
-    : wxPanel(parent), layout_(new wxFlexGridSizer(0, 2, FromDIP(6), FromDIP(6))) {
-    layout_->AddGrowableCol(0);
-    layout_->AddGrowableCol(1);
-    SetSizer(layout_);
+    : wxPanel(parent), layout_(new wxGridBagSizer(FromDIP(8), FromDIP(8))),
+      show_all_(new wxButton(this, wxID_ANY, "View larger")) {
+    // Tiles round their corners against this colour.
+    SetBackgroundColour(parent->GetBackgroundColour());
+    show_all_->SetName("Show all images");
+    show_all_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { open_preview(0); });
+    auto* outer = new wxBoxSizer(wxVERTICAL);
+    outer->Add(layout_, 0);
+    outer->Add(show_all_, 0, wxTOP, FromDIP(10));
+    SetSizer(outer);
 }
 
 bool GalleryControl::update(const NativeRows& data, ImageRegistry& images) {
+    images_ = &images;
     if (data_ == data) return false;
-    while (entries_.size() > data.size()) {
+    const auto tiles = tiles_for(data.size());
+    while (entries_.size() > tiles.size()) {
         auto* entry = entries_.back();
         entries_.pop_back();
         layout_->Detach(entry);
         entry->Hide();
         entry->Destroy();
     }
-    for (std::size_t i = 0; i < data.size(); ++i) {
-        if (i == entries_.size()) {
-            auto* entry = new MediaControl(this);
-            entries_.push_back(entry);
-            layout_->Add(entry, 0, wxEXPAND);
-        }
+    while (entries_.size() < tiles.size()) {
+        auto* entry = new GalleryTile(this);
+        const auto index = entries_.size();
+        entries_.push_back(entry);
+        bind_click(*entry, [this, index](wxMouseEvent&) { CallAfter([this, index] { open_preview(index); }); });
+    }
+    for (std::size_t i = 0; i < tiles.size(); ++i) {
         const auto& row = data[i];
         MediaSpec spec;
         spec.source = row[0].text.utf8_string();
         spec.alt = row[1].text;
-        spec.subtitle = row[2].text;
-        spec.width = 160;
-        spec.height = 120;
+        spec.width = tiles[i].width;
+        spec.height = tiles[i].height;
         entries_[i]->update(spec, images);
     }
     data_ = data;
+    arrange();
+    return true;
+}
+
+void GalleryControl::arrange() {
+    const auto tiles = tiles_for(data_.size());
+    for (auto* entry : entries_) layout_->Detach(entry);
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        layout_->Add(entries_[i], wxGBPosition(tiles[i].row, tiles[i].column),
+                     wxGBSpan(tiles[i].rows, tiles[i].columns));
+    }
+    show_all_->SetLabel(data_.size() > grid_images ? wxString::Format("Show all %zu images", data_.size())
+                                                   : wxString("View larger"));
+    show_all_->Show(!data_.empty());
     InvalidateBestSize();
     Layout();
-    return true;
+}
+
+void GalleryControl::open_preview(std::size_t index) {
+    if (!images_ || index >= data_.size()) return;
+    std::vector<GalleryImage> images;
+    images.reserve(data_.size());
+    for (const auto& row : data_) {
+        const auto source = row[0].text.utf8_string();
+        images.push_back({images_->render(source, *this, 640, 420), images_->cover(source, *this, 96, 64),
+                          row[1].text, row[2].text});
+    }
+    GalleryPreview preview(wxGetTopLevelParent(this), std::move(images), index);
+    preview.ShowModal();
 }
 
 bool GalleryControl::unavailable() const {

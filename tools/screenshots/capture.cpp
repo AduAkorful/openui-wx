@@ -7,7 +7,8 @@
 //
 // The document arrives in chunks of --chunk bytes every --interval milliseconds, as a model's
 // output would. OUT.png is saved once the stream has finished and the arrival highlights have
-// faded, and the window then closes.
+// faded, and the window then closes. Documents can show asset:sample-1 to asset:sample-8, which
+// are generated landscape pictures registered as approved images.
 
 #include <openui/wx/renderer_panel.hpp>
 
@@ -22,7 +23,9 @@
 #include <wx/timer.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -75,6 +78,7 @@ public:
 
         frame_ = new wxFrame(nullptr, wxID_ANY, "OpenUI WX", wxPoint(0, 0), size_);
         renderer_ = new openui::wx::RendererPanel(frame_);
+        register_samples();
         auto* sizer = new wxBoxSizer(wxVERTICAL);
         sizer->Add(renderer_, 1, wxEXPAND);
         frame_->SetSizer(sizer);
@@ -87,6 +91,35 @@ public:
     }
 
 private:
+    // Soft two-colour landscapes, so screenshots can show images without shipping any.
+    void register_samples() {
+        static constexpr unsigned char hues[][6] = {
+            {0x6f, 0x9f, 0xd8, 0xf2, 0xc9, 0x8b}, {0x3d, 0x7a, 0x6b, 0xc8, 0xe0, 0xb0},
+            {0x8a, 0x6f, 0xc2, 0xf0, 0xa8, 0xb8}, {0xe0, 0x8a, 0x55, 0x55, 0x3a, 0x6e},
+            {0x4a, 0x8f, 0xb5, 0xd9, 0xe8, 0xef}, {0x9c, 0x7a, 0x4f, 0xe8, 0xd8, 0xa0},
+            {0x2f, 0x4f, 0x7a, 0xe6, 0x9b, 0x6a}, {0x5d, 0x9e, 0x5a, 0xf1, 0xe6, 0x9a},
+        };
+        constexpr int width = 960, height = 640;
+        for (std::size_t i = 0; i < std::size(hues); ++i) {
+            wxImage image(width, height);
+            const auto* hue = hues[i];
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    const double sky = static_cast<double>(y) / height;
+                    const double ridge = 0.62 + 0.08 * std::sin(x * 0.011 + i) + 0.04 * std::sin(x * 0.031 + 2 * i);
+                    const double t = sky < ridge ? sky / ridge * 0.6 : 0.75 + 0.25 * (sky - ridge) / (1 - ridge);
+                    const auto mix = [t](unsigned char a, unsigned char b) {
+                        return static_cast<unsigned char>(a + (b - a) * t);
+                    };
+                    image.SetRGB(x, y, mix(hue[3], hue[0]), mix(hue[4], hue[1]), mix(hue[5], hue[2]));
+                }
+            }
+            if (!renderer_->register_image("asset:sample-" + std::to_string(i + 1), wxBitmap(image))) {
+                std::fprintf(stderr, "Could not register sample image %zu\n", i + 1);
+            }
+        }
+    }
+
     void next_chunk() {
         const auto length = std::min(bytes_.size() - offset_, static_cast<std::size_t>(chunk_));
         if (!applied(renderer_->append_chunk(session_, bytes_.substr(offset_, length)), "append_chunk")) return;
