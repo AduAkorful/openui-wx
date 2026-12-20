@@ -51,4 +51,30 @@ inline BarLayout layout_bars(const NativeRows& rows, double magnitude) {
     return result;
 }
 
+// Upstream's horizontal bar rows, in pixels at the given scale: each category is a label band
+// above its bars, 16 pixels thick and 10 apart (one per slot), then 16 pixels before the next.
+struct HorizontalRows {
+    double label = 0;
+    double bar = 0;
+    double gap = 0;
+    double group = 0;
+    // All the rows together. A lone row keeps 80 pixels so it does not collapse to a sliver.
+    double content = 0;
+
+    // Where a slot's bar starts below the top of its row.
+    double bar_top(std::size_t slot) const { return label + static_cast<double>(slot) * (bar + gap); }
+};
+
+inline HorizontalRows horizontal_rows(std::size_t categories, std::size_t slots, double label, double scale) {
+    HorizontalRows rows;
+    rows.label = label;
+    rows.bar = 16 * scale;
+    rows.gap = 10 * scale;
+    const auto bars = static_cast<double>(std::max<std::size_t>(1, slots));
+    rows.group = bars * rows.bar + (bars - 1) * rows.gap + label + 16 * scale;
+    rows.content = static_cast<double>(categories) * rows.group;
+    if (categories == 1) rows.content = std::max(rows.content, 80 * scale);
+    return rows;
+}
+
 } // namespace openui::wx::detail

@@ -144,6 +144,45 @@ bool has_values(const ChartData& data) {
     return false;
 }
 
+// A category's sample in a series, if it has one.
+std::optional<double> sample_at(const NativeRows& rows, std::size_t series, std::size_t category) {
+    const auto categories = rows.empty() ? 0 : rows.front().size();
+    return category < categories && category + 1 < rows[series].size() ? rows[series][category + 1].number
+                                                                        : std::nullopt;
+}
+
+// The largest size of any sample, or nothing when the chart has no samples.
+std::optional<double> largest_sample(const NativeRows& rows) {
+    std::optional<double> largest;
+    const auto categories = rows.empty() ? 0 : rows.front().size();
+    for (std::size_t series = 1; series < rows.size(); ++series) {
+        for (std::size_t category = 0; category < categories; ++category) {
+            if (const auto number = sample_at(rows, series, category)) largest = std::max(largest.value_or(0), std::abs(*number));
+        }
+    }
+    return largest;
+}
+
+// A horizontal bar, its corners rounded at the ends `start` and `end` name.
+void fill_bar(wxGraphicsContext& gc, double x, double y, double width, double height, double radius, bool start,
+              bool end) {
+    radius = std::max(0.0, std::min({radius, width / 2, height / 2}));
+    const double left = start ? radius : 0;
+    const double right = end ? radius : 0;
+    auto path = gc.CreatePath();
+    path.MoveToPoint(x + left, y);
+    path.AddLineToPoint(x + width - right, y);
+    if (end) path.AddArcToPoint(x + width, y, x + width, y + radius, radius);
+    path.AddLineToPoint(x + width, y + height - right);
+    if (end) path.AddArcToPoint(x + width, y + height, x + width - radius, y + height, radius);
+    path.AddLineToPoint(x + left, y + height);
+    if (start) path.AddArcToPoint(x, y + height, x, y + height - radius, radius);
+    path.AddLineToPoint(x, y + left);
+    if (start) path.AddArcToPoint(x, y, x + radius, y, radius);
+    path.CloseSubpath();
+    gc.FillPath(path);
+}
+
 // Every way a page scrolls, each of which moves a plot under its floating tooltip.
 const std::array<wxEventTypeTag<wxScrollWinEvent>, 8> scroll_events{
     wxEVT_SCROLLWIN_THUMBTRACK, wxEVT_SCROLLWIN_THUMBRELEASE, wxEVT_SCROLLWIN_LINEUP, wxEVT_SCROLLWIN_LINEDOWN,
@@ -191,6 +230,19 @@ ChartCanvas::ChartCanvas(wxWindow* parent)
     Bind(wxEVT_LEFT_DOWN, clicked);
     Bind(wxEVT_LEFT_DCLICK, clicked);
     Bind(wxEVT_MOUSEWHEEL, [this](wxMouseEvent& event) {
+        // A horizontal chart taller than its plot scrolls its rows a row a notch, as upstream
+        // snaps to rows, until an end lets the page scroll on.
+        if (scroll_max_ > 0 && event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL) {
+            const double notches = -static_cast<double>(event.GetWheelRotation()) / std::max(1, event.GetWheelDelta());
+            const auto next = std::clamp(scroll_ + notches * scroll_step_, 0.0, scroll_max_);
+            if (next != scroll_) {
+                scroll_ = next;
+                hovered_.reset();
+                Refresh();
+                sync_tooltip();
+                return;
+            }
+        }
         // The page scrolls the plot out from under the pointer.
         if (hovered_) {
             hovered_.reset();
@@ -386,6 +438,7 @@ void ChartCanvas::key(wxKeyEvent& event) {
 
 void ChartCanvas::move_to(std::optional<std::size_t> index) {
     focused_ = index;
+    reveal_focus_ = true;
     // The keyboard takes over from the pointer until the pointer moves again.
     hovered_.reset();
     announce();
@@ -409,12 +462,15 @@ void ChartCanvas::paint() {
     // Painting lays the parts out again in the same order, so the active index carries over.
     highlight_ = active();
     targets_.clear();
+    scroll_max_ = 0;
     if (data_.flags & polar_chart) {
         paint_polar(dc, *gc, ink);
     } else if (data_.flags & scatter_chart) {
         paint_scatter(dc, *gc, ink);
     } else if (data_.flags & radar_chart) {
         paint_radar(dc, *gc, ink);
+    } else if (data_.flags & horizontal_chart) {
+        paint_horizontal(dc, *gc, ink);
     } else {
         paint_cartesian(dc, *gc, ink);
     }
@@ -448,33 +504,41 @@ void ChartCanvas::paint_active_dot(wxGraphicsContext& gc, CurvePoint centre, con
     gc.DrawEllipse(centre.x - inner, centre.y - inner, 2 * inner, 2 * inner);
 }
 
+int ChartCanvas::paint_legend(wxDC& dc, const Ink& ink, int left, int right) const {
+    // One swatch and name a series, in as many columns as fit over the plot.
+    const auto& rows = data_.rows;
+    const auto margin = FromDIP(12);
+    const auto width = FromDIP(112);
+    const auto columns = std::max(1, (right - left) / width);
+    const auto height = dc.GetCharHeight() + FromDIP(4);
+    const auto legends = static_cast<int>(rows.size()) - 1;
+    for (int legend = 0; legend < legends; ++legend) {
+        const auto x = left + (legend % columns) * width;
+        const auto y = margin + (legend / columns) * height;
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.SetBrush(wxBrush(ink.colour(static_cast<std::size_t>(legend))));
+        dc.DrawRectangle(x, y + 3, FromDIP(9), FromDIP(9));
+        auto caption = rows[static_cast<std::size_t>(legend) + 1].front().text;
+        if (caption.length() > 12) caption = caption.Left(11) + "…";
+        dc.DrawText(caption, x + FromDIP(15), y);
+    }
+    return margin + ((legends + columns - 1) / columns) * height;
+}
+
 void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
     const auto& rows = data_.rows;
-    double magnitude = 0.0;
-    bool has_sample = false;
     const auto categories = rows.empty() ? 0 : rows.front().size();
-    const auto sample = [&](std::size_t series, std::size_t category) -> std::optional<double> {
-        return category + 1 < rows[series].size() && category < categories ? rows[series][category + 1].number
-                                                                            : std::nullopt;
-    };
-    for (std::size_t series = 1; series < rows.size(); ++series) {
-        for (std::size_t category = 0; category < categories; ++category) {
-            if (const auto number = sample(series, category)) {
-                has_sample = true;
-                magnitude = std::max(magnitude, std::abs(*number));
-            }
-        }
-    }
+    const auto sample = [&](std::size_t series, std::size_t category) { return sample_at(rows, series, category); };
+    const auto largest = largest_sample(rows);
     const auto margin = FromDIP(12);
-    if (!has_sample || categories == 0) {
+    if (!largest || categories == 0) {
         dc.DrawText("No chart values to display", margin, margin);
         return;
     }
 
-    if (magnitude == 0) magnitude = 1;
+    const double magnitude = *largest == 0 ? 1 : *largest;
     const bool line = data_.flags & line_chart;
     const bool area = data_.flags & area_chart;
-    const bool horizontal = data_.flags & horizontal_chart;
     const auto bars = line ? BarLayout{} : layout_bars(rows, magnitude);
     double low = bars.low;
     double high = bars.high;
@@ -494,62 +558,32 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
     low = scale.low;
     high = scale.high;
     const auto size = GetClientSize();
-    const auto left = horizontal ? std::min(FromDIP(155), size.x * 2 / 5) : FromDIP(data_.y_label.empty() ? 64 : 80);
+    const auto left = FromDIP(data_.y_label.empty() ? 64 : 80);
     const auto right = size.x - margin;
     const auto bottom = size.y - FromDIP(data_.x_label.empty() ? 35 : 55);
-    const auto legend_width = FromDIP(112);
-    const auto legend_columns = std::max(1, (right - left) / legend_width);
-    const auto legends = static_cast<int>(rows.size() - 1);
-    const auto legend_height = dc.GetCharHeight() + FromDIP(4);
-    const auto top = margin + ((legends + legend_columns - 1) / legend_columns) * legend_height;
+    const auto top = paint_legend(dc, ink, left, right);
     if (right <= left || bottom <= top) return;
 
     const auto y_at = [&](double value) { return bottom - (value - low) / (high - low) * (bottom - top); };
-    const auto x_at = [&](double value) { return left + (value - low) / (high - low) * (right - left); };
-    const auto band = static_cast<double>(horizontal ? bottom - top : right - left) / categories;
-    const auto centre = [&](std::size_t category) { return (horizontal ? top : left) + (category + 0.5) * band; };
+    const auto band = static_cast<double>(right - left) / categories;
+    const auto centre = [&](std::size_t category) { return left + (category + 0.5) * band; };
     const auto zero = y_at(0.0);
     // Upstream draws a dashed gridline at every tick and captions it in the secondary text colour.
     dc.SetPen(dashed_pen<3>(ink.palette.line, FromDIP(1)));
     dc.SetTextForeground(ink.palette.sub);
-    if (horizontal) {
-        const TickFit fit{static_cast<double>(right - left), static_cast<double>(FromDIP(60)),
-                          static_cast<double>(FromDIP(4)), true};
-        const auto placed = fit_axis_ticks(
-            scale, fit, [&](double fraction) { return fraction * (right - left); },
-            [&](const wxString& caption) { return dc.GetTextExtent(caption).x; });
-        for (const auto& tick : placed) {
-            const auto x = left + pixel(tick.x);
-            dc.DrawLine(x, top, x, bottom);
-            dc.DrawText(tick.caption, left + pixel(tick.left), bottom + FromDIP(6));
-        }
-    } else {
-        for (const auto& tick : scale.ticks(vertical_tick_count(bottom - top, FromDIP(40)))) {
-            const auto y = pixel(bottom - tick.fraction * (bottom - top));
-            const auto extent = dc.GetTextExtent(tick.caption);
-            dc.DrawLine(left, y, right, y);
-            dc.DrawText(tick.caption, left - extent.x - FromDIP(8), y - extent.y / 2);
-        }
+    for (const auto& tick : scale.ticks(vertical_tick_count(bottom - top, FromDIP(40)))) {
+        const auto y = pixel(bottom - tick.fraction * (bottom - top));
+        const auto extent = dc.GetTextExtent(tick.caption);
+        dc.DrawLine(left, y, right, y);
+        dc.DrawText(tick.caption, left - extent.x - FromDIP(8), y - extent.y / 2);
     }
     dc.SetPen(wxPen(baseline_colour(ink.background, ink.foreground), FromDIP(1)));
-    if (horizontal) {
-        dc.DrawLine(left, bottom, right, bottom);
-        dc.DrawLine(pixel(x_at(0)), top, pixel(x_at(0)), bottom);
-    } else {
-        dc.DrawLine(left, pixel(zero), right, pixel(zero));
-    }
-    const auto spacing = horizontal ? dc.GetCharHeight() + FromDIP(3) : FromDIP(54);
-    const auto label_step = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(spacing / band)));
+    dc.DrawLine(left, pixel(zero), right, pixel(zero));
+    const auto label_step = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(FromDIP(54) / band)));
     for (std::size_t category = 0; category < categories; category += label_step) {
         const auto& text = rows.front()[category].text;
-        if (horizontal) {
-            const auto caption = elide(dc, text, left - FromDIP(data_.y_label.empty() ? 12 : 30), 40);
-            dc.DrawText(caption, left - dc.GetTextExtent(caption).x - 6,
-                        pixel(centre(category)) - dc.GetCharHeight() / 2);
-        } else {
-            const auto caption = text.length() > 9 ? text.Left(8) + "…" : text;
-            dc.DrawText(caption, pixel(centre(category)) - dc.GetTextExtent(caption).x / 2, bottom + 4);
-        }
+        const auto caption = text.length() > 9 ? text.Left(8) + "…" : text;
+        dc.DrawText(caption, pixel(centre(category)) - dc.GetTextExtent(caption).x / 2, bottom + 4);
     }
     dc.DrawText(data_.x_label, left + (right - left - dc.GetTextExtent(data_.x_label).x) / 2,
                 size.y - dc.GetCharHeight() - 3);
@@ -565,10 +599,9 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
             target.tip.items.push_back(value_item(rows[series].front().text, sample(series, category),
                                                   ink.colour(series - 1)));
         }
-        const double start = (horizontal ? top : left) + category * band;
-        target.shape = horizontal ? rectangle(left, start, right - left, band) : rectangle(start, top, band, bottom - top);
-        target.anchor = horizontal ? CurvePoint{static_cast<double>(left), centre(category)}
-                                   : CurvePoint{centre(category), static_cast<double>(bottom)};
+        const double start = left + category * band;
+        target.shape = rectangle(start, top, band, bottom - top);
+        target.anchor = CurvePoint{centre(category), static_cast<double>(bottom)};
     }
     const auto active = highlight_ && *highlight_ < categories ? highlight_ : std::nullopt;
     if (active && !line) {
@@ -623,15 +656,6 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
     }
     for (std::size_t series = 1; series < rows.size(); ++series) {
         const auto& colour = ink.colour(series - 1);
-        dc.SetPen(*wxTRANSPARENT_PEN);
-        dc.SetBrush(wxBrush(colour));
-        const auto legend = static_cast<int>(series - 1);
-        const auto legend_x = left + (legend % legend_columns) * legend_width;
-        const auto legend_y = margin + (legend / legend_columns) * legend_height;
-        dc.DrawRectangle(legend_x, legend_y + 3, FromDIP(9), FromDIP(9));
-        auto caption = rows[series].front().text;
-        if (caption.length() > 12) caption = caption.Left(11) + "…";
-        dc.DrawText(caption, legend_x + FromDIP(15), legend_y);
         if (!line) continue;
         gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(colour).Width(FromDIP(2)).Join(wxJOIN_ROUND).Cap(wxCAP_ROUND)));
         gc.SetBrush(*wxTRANSPARENT_BRUSH);
@@ -653,25 +677,14 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
         dc.SetPen(*wxTRANSPARENT_PEN);
         const auto width = 0.8 * band / bars.slots;
         for (const auto& segment : bars.segments) {
-            auto colour = ink.colour(segment.series);
-            // A hovered row of a horizontal chart dims the others, as upstream does.
-            if (horizontal && active && segment.category != *active) colour = with_alpha(colour, 0.4);
-            dc.SetBrush(wxBrush(colour));
+            dc.SetBrush(wxBrush(ink.colour(segment.series)));
             const auto offset = (segment.category + 0.1) * band + segment.slot * width;
             auto& anchor = targets[segment.category].anchor;
-            if (horizontal) {
-                const auto start = pixel(x_at(segment.from));
-                const auto end = pixel(x_at(segment.to));
-                anchor.x = std::max<double>(anchor.x, std::max(start, end));
-                dc.DrawRectangle(std::min(start, end), top + static_cast<int>(offset), std::max(1, std::abs(end - start)),
-                                 std::max(1, static_cast<int>(width) - 1));
-            } else {
-                const auto start = pixel(y_at(segment.from));
-                const auto end = pixel(y_at(segment.to));
-                anchor.y = std::min<double>(anchor.y, std::min(start, end));
-                dc.DrawRectangle(left + static_cast<int>(offset), std::min(start, end),
-                                 std::max(1, static_cast<int>(width) - 1), std::max(1, std::abs(end - start)));
-            }
+            const auto start = pixel(y_at(segment.from));
+            const auto end = pixel(y_at(segment.to));
+            anchor.y = std::min<double>(anchor.y, std::min(start, end));
+            dc.DrawRectangle(left + static_cast<int>(offset), std::min(start, end),
+                             std::max(1, static_cast<int>(width) - 1), std::max(1, std::abs(end - start)));
         }
     }
     if (line && active) {
@@ -687,6 +700,144 @@ void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& in
             }
         }
     }
+    targets_.insert(targets_.end(), std::make_move_iterator(targets.begin()), std::make_move_iterator(targets.end()));
+}
+
+void ChartCanvas::paint_horizontal(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {
+    const auto& rows = data_.rows;
+    const auto categories = rows.empty() ? 0 : rows.front().size();
+    const auto largest = largest_sample(rows);
+    const auto margin = FromDIP(12);
+    if (!largest || categories == 0) {
+        dc.DrawText("No chart values to display", margin, margin);
+        return;
+    }
+    const double magnitude = *largest == 0 ? 1 : *largest;
+    const auto bars = layout_bars(rows, magnitude);
+    // Upstream's value scale is zero-anchored and niced, so its ticks fall on round values.
+    const auto scale = NumericScale{magnitude, bars.low, bars.low == bars.high ? 1 : bars.high, std::nullopt}.niced();
+    const auto size = GetClientSize();
+    const auto left = margin + (data_.y_label.empty() ? 0 : FromDIP(18));
+    const auto top = paint_legend(dc, ink, left, size.x - margin);
+    const auto bottom = size.y - FromDIP(data_.x_label.empty() ? 35 : 55);
+    if (bottom <= top) return;
+
+    // Upstream's rows: each category's label above its bars, at a fixed height, scrolling
+    // under a fixed value axis once they outgrow the plot.
+    const auto geometry = horizontal_rows(categories, bars.slots, std::max(dc.GetCharHeight() + FromDIP(8), FromDIP(24)),
+                                          GetDPIScaleFactor());
+    const double body = bottom - top;
+    const double inset = FromDIP(10);
+    const bool overflow = geometry.content > body;
+    scroll_max_ = overflow ? geometry.content + 2 * inset - body : 0;
+    scroll_step_ = geometry.group;
+    if (reveal_focus_ && focused_ && *focused_ < categories && overflow) {
+        // The keyboard's row scrolls into view.
+        const double row = inset + *focused_ * geometry.group;
+        if (row < scroll_ + inset) scroll_ = row - inset;
+        if (row + geometry.group > scroll_ + body - inset) scroll_ = row + geometry.group - body + inset;
+    }
+    reveal_focus_ = false;
+    scroll_ = std::clamp(scroll_, 0.0, scroll_max_);
+    const double first = overflow ? top + inset - scroll_ : top + (body - geometry.content) / 2;
+    const auto right = size.x - margin - (overflow ? FromDIP(6) : 0);
+    if (right <= left) return;
+    const auto x_at = [&](double value) { return left + (value - scale.low) / (scale.high - scale.low) * (right - left); };
+
+    // Upstream draws a dashed gridline at every tick and captions it in the secondary text colour.
+    dc.SetPen(dashed_pen<3>(ink.palette.line, FromDIP(1)));
+    dc.SetTextForeground(ink.palette.sub);
+    const TickFit fit{static_cast<double>(right - left), static_cast<double>(FromDIP(60)), static_cast<double>(FromDIP(4)),
+                      true};
+    const auto placed = fit_axis_ticks(
+        scale, fit, [&](double fraction) { return fraction * (right - left); },
+        [&](const wxString& caption) { return dc.GetTextExtent(caption).x; });
+    for (const auto& tick : placed) {
+        const auto x = left + pixel(tick.x);
+        dc.DrawLine(x, top, x, bottom);
+        dc.DrawText(tick.caption, left + pixel(tick.left), bottom + FromDIP(6));
+    }
+    dc.SetPen(wxPen(baseline_colour(ink.background, ink.foreground), FromDIP(1)));
+    dc.DrawLine(left, bottom, right, bottom);
+    dc.DrawLine(pixel(x_at(0)), top, pixel(x_at(0)), bottom);
+    dc.DrawText(data_.x_label, left + (right - left - dc.GetTextExtent(data_.x_label).x) / 2,
+                size.y - dc.GetCharHeight() - 3);
+    if (!data_.y_label.empty()) dc.DrawRotatedText(data_.y_label, 4, bottom, 90);
+
+    // A stack rounds only its outer end: the last segment drawn in each direction.
+    std::vector<bool> outer(bars.segments.size());
+    {
+        std::vector<std::pair<std::size_t, bool>> seen;
+        for (auto index = bars.segments.size(); index-- > 0;) {
+            const auto& segment = bars.segments[index];
+            const std::pair key{segment.category * bars.slots + segment.slot, segment.to < segment.from};
+            if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+            seen.push_back(key);
+            outer[index] = true;
+        }
+    }
+
+    // One part per category: its row, and its value for every series.
+    std::vector<ChartTarget> targets(categories);
+    const auto active = highlight_ && *highlight_ < categories ? highlight_ : std::nullopt;
+    const auto row_top = [&](std::size_t category) { return first + category * geometry.group; };
+    for (std::size_t category = 0; category < categories; ++category) {
+        auto& target = targets[category];
+        target.tip.label = rows.front()[category].text;
+        for (std::size_t series = 1; series < rows.size(); ++series) {
+            target.tip.items.push_back(value_item(rows[series].front().text, sample_at(rows, series, category),
+                                                  ink.colour(series - 1)));
+        }
+        // A row scrolled out of the plot takes no pointer.
+        const double from = std::max<double>(row_top(category), top);
+        const double to = std::min<double>(row_top(category) + geometry.group, bottom);
+        target.shape = to > from ? rectangle(left, from, right - left, to - from) : rectangle(0, 0, 0, 0);
+        target.anchor = {x_at(0), std::clamp(row_top(category) + geometry.bar_top(0) + geometry.bar / 2,
+                                             static_cast<double>(top), static_cast<double>(bottom))};
+    }
+
+    dc.SetClippingRegion(0, top, size.x, bottom - top);
+    if (active) {
+        // Upstream marks the hovered category with a faint band across its row.
+        paint_rounded(gc, {static_cast<double>(left), row_top(*active), static_cast<double>(right - left), geometry.group - FromDIP(8)},
+                      FromDIP(4), with_alpha(ink.foreground, 0.04));
+    }
+    const auto label_x = left + FromDIP(10);
+    for (std::size_t category = 0; category < categories; ++category) {
+        const auto y = row_top(category);
+        if (y > bottom || y + geometry.group < top) continue;
+        // As upstream, a long name is cut short with an ellipsis at the plot's edge.
+        const auto caption = elide(dc, rows.front()[category].text, right - label_x, 1024);
+        dc.DrawText(caption, label_x, pixel(y + (geometry.label - dc.GetCharHeight()) / 2));
+    }
+    gc.SetPen(*wxTRANSPARENT_PEN);
+    for (std::size_t index = 0; index < bars.segments.size(); ++index) {
+        const auto& segment = bars.segments[index];
+        const auto y = row_top(segment.category) + geometry.bar_top(segment.slot);
+        if (y > bottom || y + geometry.bar < top) continue;
+        auto colour = ink.colour(segment.series);
+        // A hovered row dims the others, as upstream does.
+        if (active && segment.category != *active) colour = with_alpha(colour, 0.4);
+        gc.SetBrush(wxBrush(colour));
+        const auto start = x_at(segment.from);
+        const auto end = x_at(segment.to);
+        const bool negative = segment.to < segment.from;
+        fill_bar(gc, std::min(start, end), y, std::max(1.0, std::abs(end - start)), geometry.bar, FromDIP(4),
+                 negative && outer[index], !negative && outer[index]);
+        auto& anchor = targets[segment.category].anchor;
+        anchor.x = std::max(anchor.x, std::max(start, end));
+    }
+    dc.DestroyClippingRegion();
+
+    if (overflow) {
+        // Where the rows in view lie among them all.
+        const double track = body - 2 * inset;
+        const double thumb = std::max<double>(FromDIP(16), track * body / (geometry.content + 2 * inset));
+        const double y = top + inset + (track - thumb) * (scroll_max_ > 0 ? scroll_ / scroll_max_ : 0);
+        paint_rounded(gc, {static_cast<double>(size.x - FromDIP(6)), y, static_cast<double>(FromDIP(3)), thumb},
+                      1.5 * GetDPIScaleFactor(), ink.palette.line);
+    }
+    dc.SetTextForeground(ink.foreground);
     targets_.insert(targets_.end(), std::make_move_iterator(targets.begin()), std::make_move_iterator(targets.end()));
 }
 

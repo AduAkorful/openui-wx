@@ -54,7 +54,10 @@ private:
     struct Ink;
 
     void paint();
+    // Draws the series legend across the top, and returns where the plot below it starts.
+    int paint_legend(wxDC& dc, const Ink& ink, int left, int right) const;
     void paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
+    void paint_horizontal(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
     void paint_polar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
     void paint_scatter(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
     void paint_radar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
@@ -86,6 +89,12 @@ private:
     wxString announced_;
     wxWeakRef<ChartTooltip> tooltip_;
     std::vector<wxWeakRef<wxWindow>> scrollers_;
+    // How far a horizontal chart's rows are scrolled, how far they can go, and a row's height.
+    double scroll_ = 0;
+    double scroll_max_ = 0;
+    double scroll_step_ = 0;
+    // The keyboard moved, so the paint scrolls its row into view.
+    bool reveal_focus_ = false;
     bool sync_pending_ = false;
     bool interactive_ = false;
 };

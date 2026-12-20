@@ -4,6 +4,7 @@
 #include <iostream>
 #include <limits>
 
+using openui::wx::detail::horizontal_rows;
 using openui::wx::detail::layout_bars;
 using openui::wx::detail::NativeRows;
 
@@ -44,4 +45,14 @@ int main() {
     check(segments[5].from == 0 && segments[5].to == -1, "negative stack starts independently");
     check(segments[6].from == -1 && segments[6].to == -2, "negative stack accumulates");
     check(layout_bars({}, 1).segments.empty(), "empty chart");
+
+    // Upstream's horizontal rows: a 24-pixel label band, 16-pixel bars 10 apart, 16 below.
+    const auto grouped = horizontal_rows(3, 2, 24, 1);
+    check(grouped.group == 24 + 16 + 10 + 16 + 16 && grouped.content == 3 * grouped.group,
+          "grouped horizontal rows stack a bar per slot under the label");
+    check(grouped.bar_top(0) == 24 && grouped.bar_top(1) == 50, "a slot's bar sits below the one before it");
+    const auto stacked = horizontal_rows(2, 1, 24, 2);
+    check(stacked.group == 24 + 2 * (16 + 16), "rows scale with the display");
+    check(horizontal_rows(1, 1, 24, 1).content == 80, "a lone row keeps 80 pixels");
+    check(horizontal_rows(0, 1, 24, 1).content == 0, "no rows take no room");
 }

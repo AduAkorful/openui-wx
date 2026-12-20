@@ -1,5 +1,6 @@
 #include "charts/chart_control.hpp"
 
+#include "charts/bar_layout.hpp"
 #include "charts/chart_canvas.hpp"
 #include "runtime_ffi.hpp"
 
@@ -34,7 +35,13 @@ bool Chart::update(NativeRows rows, wxString x_label, wxString y_label, int heig
     height_ = height;
     const auto& shown = data.rows;
     if ((flags & horizontal_chart) && !shown.empty()) {
-        height = std::clamp(static_cast<int>(shown.front().size()) * 28 + 100, height, 600);
+        // Tall enough for upstream's fixed rows, up to a cap past which they scroll: the rows,
+        // their inset, a legend line for every three series, the margin and the value axis.
+        const auto line = ToDIP(GetCharHeight());
+        const auto rows = horizontal_rows(shown.front().size(), layout_bars(shown, 1).slots, std::max(line + 8, 24), 1);
+        const auto legend_lines = (static_cast<int>(shown.size()) + 1) / 3;
+        const auto wanted = static_cast<int>(std::ceil(rows.content)) + 20 + legend_lines * (line + 4) + 12 + 35;
+        height = std::clamp(wanted, height, 600);
     }
     if ((flags & radial_chart) && !shown.empty()) {
         height = std::clamp(static_cast<int>(shown.front().size()) * 10 + 100, height, 600);

@@ -532,7 +532,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_text_lines() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_chart_tooltip() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_text_selection() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_chart_tooltip() || !verify_horizontal_rows() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_text_selection() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_accessibility() || !verify_field_errors() || !verify_table_grid()
@@ -1020,6 +1020,66 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
                            && panel_->finish_stream(cleared) == UpdateResult::applied
                            && wait_for([&] { return tooltip() == nullptr; }),
                        "the tooltip outlived its chart");
+    }
+
+    // A horizontal bar chart keeps upstream's fixed rows, and past its height scrolls them under
+    // a fixed value axis: by the wheel a row a notch, and to the row the keyboard is on.
+    bool verify_horizontal_rows() {
+        const auto session = panel_->begin_stream();
+        std::string names;
+        std::string values;
+        for (int index = 0; index < 40; ++index) {
+            names += (index ? ", " : "") + std::string("\"Region ") + std::to_string(index) + "\"";
+            values += (index ? ", " : "") + std::to_string(index + 1);
+        }
+        const auto source = "root = Stack([rows])\nrows = HorizontalBarChart([" + names + "], [Series(\"Visits\", [" + values + "])])\n";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied, "horizontal rows fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* chart = named<wxPanel>(*panel_, "rows");
+        auto* plot = chart ? find_child(*chart, [](wxWindow& window) { return window.GetName() == "Chart plot"; }) : nullptr;
+        if (!require(plot && plot->GetSize().y <= plot->FromDIP(600), "a long horizontal chart grew past its cap")) return false;
+        const auto row_under_pointer = [&](wxPoint at) -> wxString {
+            plot->Refresh();
+            plot->Update();
+            simulator_.MouseMove(plot->ClientToScreen(at));
+            for (int step = 0; step < 10; ++step) wxTheApp->Yield(true);
+            wxString row;
+            wait_for([&] {
+                auto* tip = find_child(*panel_, [](wxWindow& window) { return window.GetName() == "openui-chart-tooltip"; });
+                if (!tip || !tip->IsShown()) return false;
+                row = tip->GetLabel().BeforeFirst(',');
+                return true;
+            });
+            return row;
+        };
+        // Near the foot of the plot, above the value axis.
+        const wxPoint low{plot->GetClientSize().x / 3, plot->GetClientSize().y - plot->FromDIP(60)};
+        const auto before = row_under_pointer(low);
+        long first = -1;
+        if (!require(before.StartsWith("Region ") && before.Mid(7).ToLong(&first) && first > 0 && first < 20,
+                     "the chart did not keep its rows at their own height")) return false;
+        for (int notch = 0; notch < 60; ++notch) {
+            wxMouseEvent wheel(wxEVT_MOUSEWHEEL);
+            wheel.m_wheelAxis = wxMOUSE_WHEEL_VERTICAL;
+            wheel.m_wheelRotation = -120;
+            wheel.m_wheelDelta = 120;
+            wheel.m_linesPerAction = 3;
+            wheel.SetEventObject(plot);
+            plot->GetEventHandler()->ProcessEvent(wheel);
+        }
+        if (!require(row_under_pointer(low + wxPoint(1, 0)) == "Region 39", "the wheel did not scroll to the last row")) {
+            return false;
+        }
+        // The keyboard's row is read once its key arrives.
+        if (!require(focus_for_keys(*plot) && simulator_.Char(WXK_HOME)
+                         && wait_for([&] { return plot->GetLabel().StartsWith("Horizontal bar chart, Region 0, "); })
+                         && row_under_pointer(low) == before,
+                     "Home did not scroll back to the first row")) return false;
+        const auto cleared = panel_->begin_stream();
+        return require(cleared && panel_->append_chunk(cleared, "root = Stack([])\n") == UpdateResult::applied
+                           && panel_->finish_stream(cleared) == UpdateResult::applied,
+                       "horizontal rows teardown failed");
     }
 
     // Markdown renders as native blocks: wrapping labels with Pango styles, list markers,

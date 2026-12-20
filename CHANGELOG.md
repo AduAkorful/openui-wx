@@ -81,6 +81,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Modal is no longer a separate native dialog window: its backdrop and card are child windows of the renderer panel, sized to it, so a host finds the modal's content inside the panel.
 - Carousel and card-block carousels hide their scrollbar and scroll by pixels; Carousel's paging buttons are hidden, rather than disabled, at either end.
 - Added `CMakePresets.json` with `dev`, `dev-live`, `sdk-only`, `release` and `linux-package` presets, and an `OPENUIWX_WARNINGS_AS_ERRORS` option.
+- HorizontalBarChart lays out its rows as upstream: each category's name in a band above its bars, which are 16 pixels thick and round their outer ends, at a fixed row height. A long name has the plot's full width before it is cut short. Past 600 pixels the rows scroll under a fixed value axis, by the wheel a row a notch or to the row the keyboard is on, rather than squeezing together and dropping names.
 
 ### Fixed
 
