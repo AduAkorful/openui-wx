@@ -1,10 +1,19 @@
 #!/bin/sh
-# Runs inside a distro root (see build-distro-wheel.sh) with no network access.
+# Runs inside a distro root (see build-distro-wheel.sh) with no network access,
+# or in that distro's container for a release (see .github/workflows/release.yml).
 # Builds the Linux SDK and the wxPython wheel against that distro's own
 # libraries, installs the wheel into a clean environment, and runs the
-# installed-wheel checks. Writes the wheel, its checksum and a log to /out.
+# installed-wheel checks. Writes the SDK archive, the wheel, their checksums and
+# a log to the output folder.
+#
+# Environment:
+#   OPENUIWX_WORK      work folder holding the source in src/ (default: /work)
+#   OPENUIWX_PYWHEELS  folder with the build and scikit-build-core wheels (default: /pywheels)
+#   OPENUIWX_OUT       output folder (default: /out)
 set -eu
-work=/work
+work=${OPENUIWX_WORK:-/work}
+pywheels=${OPENUIWX_PYWHEELS:-/pywheels}
+out=${OPENUIWX_OUT:-/out}
 nproc=$(nproc)
 export HOME=/root GDK_BACKEND=x11 NO_AT_BRIDGE=1
 
@@ -16,14 +25,14 @@ tar -xzf "$work"/dist/OpenUIWX-*-linux-x86_64.tar.gz -C "$work"
 sdk=$(echo "$work"/OpenUIWX-*-linux-x86_64)
 
 python3 -m venv --system-site-packages "$work/build-env"
-"$work/build-env/bin/pip" install --quiet --no-index --find-links /pywheels build scikit-build-core==0.11.6
+"$work/build-env/bin/pip" install --quiet --no-index --find-links "$pywheels" build scikit-build-core==0.11.6
 (cd "$work/src" && CMAKE_GENERATOR="Unix Makefiles" "$work/build-env/bin/python" -m build --wheel \
     --no-isolation --outdir "$work/wheel" \
     -C"cmake.define.OpenUIWX_DIR=$sdk/lib/cmake/OpenUIWX" \
     -C"cmake.define.OPENUIWX_WHEEL_NOTICES=$sdk/share/OpenUIWX/licenses")
 wheel=$(echo "$work"/wheel/openui_wx-*.whl)
 name=$(basename "$wheel")
-log="/out/${name%.whl}.verification.log"
+log="$out/${name%.whl}.verification.log"
 
 # A plain subshell keeps errexit; inside an || list the shell would ignore failures.
 set +e
@@ -52,6 +61,7 @@ if [ "$status" -ne 0 ]; then
     exit 1
 fi
 
-cp "$wheel" /out/
-(cd /out && sha256sum "$name" > "$name.sha256")
+archive=$(echo "$work"/dist/OpenUIWX-*-linux-x86_64.tar.gz)
+cp "$wheel" "$archive" "$out/"
+(cd "$out" && sha256sum "$name" > "$name.sha256" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
 cat "$log"

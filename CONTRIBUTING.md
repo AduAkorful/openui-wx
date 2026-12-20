@@ -76,6 +76,10 @@ The `dev` preset builds the SDK, the Workbench and all tests in `build/dev` with
 
 Write a short imperative summary line (for example, "Add native radar charts"), followed by a blank line and a body that explains the motivation when it is not obvious. Keep unrelated changes in separate commits.
 
+## Releases
+
+Set the version in the top-level `CMakeLists.txt`, move the **Unreleased** entries in [CHANGELOG.md](CHANGELOG.md) under that version, and push a matching tag, for example `v0.1.0`. The Release workflow builds the Linux SDK archive and the Ubuntu 26.04, Debian 13 and Ubuntu 24.04 wheels in each distribution's own container, verifies every wheel installed in a clean environment, and attaches them with their checksums to a draft GitHub release. Review the draft, then publish it.
+
 ## Licensing
 
 Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). By contributing, you agree that your contributions are licensed under the same terms as the rest of the project.
