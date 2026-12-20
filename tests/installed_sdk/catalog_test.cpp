@@ -274,7 +274,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_media() || !verify_gallery_preview()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_markdown() || !verify_markdown_links() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_table_grid()
@@ -638,6 +638,42 @@ notes = MarkDownRenderer("See [the guide](https://example.invalid/guide).")
             && opened->url == "https://example.invalid/guide" && opened->message.empty();
         panel->Destroy();
         return require(passed, "an allowed link did not reach the host as open_url");
+    }
+
+    // Common Lucide names and aliases draw the same outline icon on every desktop.
+    bool verify_vector_icons() {
+        const auto session = panel_->begin_stream();
+        if (!require(session && panel_->replace_document(session, R"OPENUI(root = Stack([spark, done, done2, nothing])
+spark = Icon("sparkles")
+done = Icon("circle-check")
+done2 = Icon("Check-Circle")
+nothing = Icon("no-such-icon")
+)OPENUI") == UpdateResult::applied, "vector icon fixture failed")) return false;
+        wxTheApp->Yield(true);
+        const auto drawn = [this](const char* id) -> wxBitmap {
+            auto* holder = named<wxWindow>(*panel_, id);
+            auto* bitmap = holder ? wxDynamicCast(find_child(*holder, [](wxWindow& child) {
+                return wxDynamicCast(&child, wxStaticBitmap) != nullptr;
+            }), wxStaticBitmap) : nullptr;
+            return bitmap && bitmap->IsShown() ? bitmap->GetBitmap() : wxBitmap{};
+        };
+        const auto inked = [](const wxBitmap& bitmap) {
+            if (!bitmap.IsOk()) return 0;
+            const auto image = bitmap.ConvertToImage();
+            int opaque = 0;
+            for (int y = 0; y < image.GetHeight(); ++y) {
+                for (int x = 0; x < image.GetWidth(); ++x) opaque += image.HasAlpha() && image.GetAlpha(x, y) > 128;
+            }
+            return opaque;
+        };
+        const auto spark = drawn("spark"), done = drawn("done"), alias = drawn("done2");
+        auto* nothing = named<wxWindow>(*panel_, "nothing");
+        return require(inked(spark) > 20 && inked(done) > 20 && inked(alias) == inked(done) && nothing
+                           && find_child(*nothing, [](wxWindow& child) {
+                                  auto* text = wxDynamicCast(&child, wxStaticText);
+                                  return text && text->IsShown() && text->GetLabelText() == "Icon unavailable: no-such-icon";
+                              }),
+                       "vector icons did not draw, match aliases or fall back for unknown names");
     }
 
     // A gallery shows five tiles in upstream's layout and opens a modal preview of every image.

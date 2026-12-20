@@ -41,6 +41,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/range_slider.cpp
     renderer/layout/flex_layout.cpp
     renderer/theme/calm_theme.cpp
+    renderer/theme/vector_icons.cpp
     renderer/markdown/markdown.cpp)
 add_library(OpenUIWX::Renderer ALIAS openuiwx_renderer)
 add_dependencies(openuiwx_renderer openuiwx_runtime_build)

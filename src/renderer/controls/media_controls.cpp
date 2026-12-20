@@ -2,6 +2,7 @@
 #include "controls/gallery_preview.hpp"
 #include "platform/gtk_accessibility.hpp"
 #include "theme/calm_theme.hpp"
+#include "theme/vector_icons.hpp"
 
 #include <wx/artprov.h>
 #include <wx/button.h>
@@ -131,7 +132,9 @@ void ImageRegistry::clear_cache() {
 }
 
 wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size) {
-    // Only built-in wx art identifiers are used. The model's text is never
+    // Calm's own outline icons come first, so an icon looks the same on every desktop.
+    if (auto drawn = vector_icon(name, size, calm_palette().ink); drawn.IsOk()) return drawn;
+    // Then only built-in wx art identifiers are used. The model's text is never
     // passed directly to an art provider as a theme name or file path.
     static const std::map<wxString, wxArtID> names{
         {"check", wxART_TICK_MARK}, {"circle-check", wxART_TICK_MARK}, {"check-circle", wxART_TICK_MARK},

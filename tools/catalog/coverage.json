@@ -349,10 +349,10 @@
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media, installed_sdk.gallery_preview"
     ],
     "Icon": [
-      "Partial",
-      "Curated native wxArtProvider mapping by name and topical category, with a readable fallback for unknown icons.",
-      "Only a curated subset of the Lucide icon set maps to native art.",
-      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
+      "Native",
+      "120 common Lucide names and aliases drawn as outline vector icons in the text colour, matching upstream's Lucide style on every desktop, at normal and doubled resolution. Other names fall back to native wxArtProvider art by name or topical category, then to readable text.",
+      "Lucide names outside the drawn set show native art or text instead.",
+      "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media, installed_sdk.vector_icons"
     ],
     "IconButton": [
       "Native",

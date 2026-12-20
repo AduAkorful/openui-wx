@@ -20,6 +20,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - `ActionEvent::url` carries the address of an `open_url` action. `message` stays empty for it, as upstream.
 - ImageGallery uses upstream's one- to five-tile layouts with rounded, cover-cropped tiles, a "Show all" button past five images, and a modal preview with captions, thumbnails, previous and next, and arrow keys.
 - Slider range mode: a two-number value gives a two-thumb control that keeps its thumbs in order and submits both values.
+- Icon draws 120 common Lucide names and aliases as outline vector icons in the text colour, the same on every desktop. Other names still fall back to native art.
 - The Workbench confirms before opening an address in the browser.
 - The screenshot tool registers generated sample pictures as `asset:sample-1` to `asset:sample-8`.
 
