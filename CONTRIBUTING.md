@@ -78,7 +78,7 @@ Write a short imperative summary line (for example, "Add native radar charts"), 
 
 ## Releases
 
-Set the version in the top-level `CMakeLists.txt`, move the **Unreleased** entries in [CHANGELOG.md](CHANGELOG.md) under that version, and push a matching tag, for example `v0.1.0`. The Release workflow builds the Linux SDK archive and the Ubuntu 26.04, Debian 13 and Ubuntu 24.04 wheels in each distribution's own container, verifies every wheel installed in a clean environment, and attaches them with their checksums to a draft GitHub release. Review the draft, then publish it.
+Set the version in the top-level `CMakeLists.txt`, move the **Unreleased** entries in [CHANGELOG.md](CHANGELOG.md) under that version, and push a matching tag, for example `v0.1.0`. The Release workflow builds the Linux SDK archive and the Ubuntu 26.04, Debian 13 and Ubuntu 24.04 wheels in each distribution's own container, verifies every wheel installed in a clean environment, and attaches them with their checksums to a draft GitHub release, whose notes are that version's section of the changelog. Review the draft, then publish it.
 
 ## Licensing
 

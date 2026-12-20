@@ -86,9 +86,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      - name: Take the notes from the changelog
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v v="$version" '$0 ~ "^## "v"( |$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md \
+            | sed '/./,$!d' > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $version" >&2; exit 1; }
 
       # The SDK archive's verified target is Ubuntu 26.04, so its build is the one released.
       - name: Collect release files
@@ -103,4 +115,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
-            --draft --title "OpenUI WX ${GITHUB_REF_NAME#v}" --generate-notes
+            --draft --title "OpenUI WX ${GITHUB_REF_NAME#v}" --notes-file notes.md
