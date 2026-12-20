@@ -2801,7 +2801,7 @@ people = Table([Col("Name", $people.name), Col("Status", @Each($people, "p", Tag
 
     bool verify_flex_layout() {
         const auto session = panel_->begin_stream();
-        std::string source = R"OPENUI(root = Stack([ends, spaced, gapped, centred, cards, wrapped])
+        std::string source = R"OPENUI(root = Stack([ends, spaced, gapped, centred, cards, section, wrapped])
 ends = Stack([a, b], "row", "none", "center", "end")
 a = Button("Alpha")
 b = Button("Beta")
@@ -2820,6 +2820,9 @@ clear = Card([two], "clear")
 two = TextContent("Clear card")
 plain = Card([three])
 three = TextContent("Plain card")
+section = Accordion([folded])
+folded = AccordionItem("folded", "Folded", [inner])
+inner = Card([TextContent("Card in a section")], "sunk")
 wrapped = Stack([)OPENUI";
         for (int index = 0; index < 14; ++index) source += (index ? ", " : "") + std::string("Button(\"Wrapping button ") + std::to_string(index) + "\")";
         source += "], \"row\", \"s\", \"start\", \"start\", true)\n";
@@ -2868,22 +2871,31 @@ wrapped = Stack([)OPENUI";
                      && plain->GetBackgroundColour() == cards->GetBackgroundColour()
                      && sunk->GetBackgroundColour() != cards->GetBackgroundColour(),
                      "cards did not share the row or pad and fill by variant")) return false;
-        // Upstream's shadow-m falls past the sunk card's bottom edge, over what lies beneath.
+        // Upstream's shadow-m falls past the sunk card's bottom edge, over what lies beneath,
+        // there as inside an accordion's section.
+        auto* folded = named<wxCollapsiblePane>(*panel_, "folded");
+        if (!require(folded, "the accordion section is missing")) return false;
+        folded->Expand();
+        wxCollapsiblePaneEvent unfolded(folded, folded->GetId(), false);
+        folded->GetEventHandler()->ProcessEvent(unfolded);
+        auto* inner = window("inner");
+        if (!require(inner && inner->IsShownOnScreen(), "the card in the opened section is not shown")) return false;
         panel_->Refresh();
         panel_->Update();
         wxTheApp->Yield(true);
-        const auto below = [&](int offset) {
-            const auto point = sunk->ClientToScreen(wxPoint(sunk->GetSize().x / 2, sunk->GetSize().y + offset));
+        const auto below = [&](wxWindow& card, int offset) {
+            const auto point = card.ClientToScreen(wxPoint(card.GetSize().x / 2, card.GetSize().y + offset));
             wxScreenDC screen;
             wxColour colour;
             screen.GetPixel(point, &colour);
-            return colour;
+            return colour.IsOk() ? colour.Red() + colour.Green() + colour.Blue() : -1;
         };
-        const auto shade = below(panel_->FromDIP(2));
-        const auto clean = below(panel_->FromDIP(10));
-        if (!require(shade.IsOk() && clean.IsOk() && shade.Red() + shade.Green() + shade.Blue()
-                                                         < clean.Red() + clean.Green() + clean.Blue(),
-                     "the sunk card's shadow did not fall past its bounds")) return false;
+        const auto shaded = [&](wxWindow& card) {
+            const auto shade = below(card, panel_->FromDIP(2));
+            return shade >= 0 && shade < below(*sunk, panel_->FromDIP(10));
+        };
+        if (!require(shaded(*sunk), "the sunk card's shadow did not fall past its bounds")) return false;
+        if (!require(shaded(*inner), "a card's shadow stopped at its edge inside an accordion section")) return false;
         auto* wrapped = window("wrapped");
         auto* sizer = wrapped ? wxDynamicCast(wrapped->GetSizer()->GetItem(std::size_t{1})->GetSizer(), wxWrapSizer) : nullptr;
         bool lines = false;

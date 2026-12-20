@@ -85,6 +85,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Modal opens as upstream's does: over 150 ms of ease-out the backdrop and the card's shadow fade in while the card rises into place. It stays still when the desktop turns animation off.
 
 ### Fixed
+- A card inside an accordion section casts its shadow, as one inside a tab's page or on the page already did.
 
 - Long TextContent paragraphs ran past the right edge of the panel. They now wrap to the panel's width.
 - The rounded corners of an ImageTextLarge banner showed the toolkit's default window colour instead of the page behind them.

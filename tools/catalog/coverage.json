@@ -8,8 +8,8 @@
     ],
     "Card": [
       "Native",
-      "Native flex container sharing Stack's layout parameters. As upstream, the card variant is a plain container inside a transparent 1-pixel border; sunk is a recessed panel with a hairline border, a 16-pixel radius, 18-pixel padding and upstream's shadow-m; clear pads only the sides. A sunk card that arrives while a stream is open fades in an accent tint. Cards in a row share its width, as upstream's flex: 1. The shadows and focus outlines of cards fall over the stacks, cards, card blocks and page around them, as upstream's CSS draws them.",
-      "Baseline alignment is approximated by centring. Inside other containers, such as a tab's page, a shadow stops at the card's edge.",
+      "Native flex container sharing Stack's layout parameters. As upstream, the card variant is a plain container inside a transparent 1-pixel border; sunk is a recessed panel with a hairline border, a 16-pixel radius, 18-pixel padding and upstream's shadow-m; clear pads only the sides. A sunk card that arrives while a stream is open fades in an accent tint. Cards in a row share its width, as upstream's flex: 1. The shadows and focus outlines of cards fall over the stacks, cards, card blocks, tab pages, accordion sections and page around them, as upstream's CSS draws them.",
+      "Baseline alignment is approximated by centring. A shadow does not reach past a tab's page or an accordion section onto the native frame around it.",
       "stack_and_card_project_upstream_flex_parameters, installed_sdk.native_catalog"
     ],
     "CardHeader": [

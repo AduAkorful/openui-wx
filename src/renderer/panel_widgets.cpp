@@ -3,6 +3,7 @@
 #include "renderer_panel_impl.hpp"
 #include "controls/display_panel.hpp"
 #include "controls/plain_text.hpp"
+#include "theme/elevation.hpp"
 
 namespace openui::wx {
 
@@ -283,9 +284,19 @@ Widget RendererPanel::Impl::create(wxWindow* parent, wxSizer* owner, wxNotebook*
     case NodeKind::accordion_page: {
         auto* page = new wxCollapsiblePane(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
                                             wxCP_NO_TLW_RESIZE);
-        widget.child_parent = page->GetPane();
+        auto* pane = page->GetPane();
+        widget.child_parent = pane;
         widget.children = new wxBoxSizer(wxVERTICAL);
-        widget.child_parent->SetSizer(widget.children);
+        pane->SetSizer(widget.children);
+        // The section sits on the page around it, and its cards' shadows show over it, as a
+        // tab's page does.
+        pane->SetBackgroundColour(parent->GetBackgroundColour());
+        detail::paint_outside_beneath(*pane);
+        pane->Bind(wxEVT_SYS_COLOUR_CHANGED, [pane, page](wxSysColourChangedEvent& event) {
+            pane->SetBackgroundColour(page->GetParent()->GetBackgroundColour());
+            pane->Refresh();
+            event.Skip();
+        });
         page->Bind(wxEVT_COLLAPSIBLEPANE_CHANGED, [this, key, page, lifetime](wxCollapsiblePaneEvent& event) {
             if (!lifetime.expired() && is_current(key, page)) {
                 viewport_->FitInside();
