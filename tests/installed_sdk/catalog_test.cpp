@@ -2654,6 +2654,21 @@ five = TextContent("Five")
         wxTheApp->Yield(true);
         if (!require(!popover() && grid.GetTextValue(1, 3).empty(), "a click elsewhere did not close the calendar"))
             return false;
+        // As upstream, a click selects a date cell and a click on the selected cell opens it.
+        const auto click_date = [&](int row) {
+            wxMouseEvent mouse(wxEVT_LEFT_DOWN);
+            renderer->ActivateCell(grid.GetItemRect(grid.RowToItem(row), column), grid.GetModel(), grid.RowToItem(row),
+                                   3, &mouse);
+            wxTheApp->Yield(true);
+            return popover();
+        };
+        if (!require(!click_date(0) && grid.GetSelectedRow() == 0,
+                     "a first click on a date cell did not just select it"))
+            return false;
+        if (!require(!click_date(1) && grid.GetSelectedRow() == 1 && click_date(1),
+                     "a click on the selected date cell did not open its calendar"))
+            return false;
+        press(*days_of(*popover()), WXK_ESCAPE, wxEVT_CHAR_HOOK);
         command(reset, wxEVT_BUTTON);
         wxTheApp->Yield(true);
         return require(grid.GetTextValue(0, 3) == "2026-01-05" && !sheet.FindWindow("openui-date-popover"),

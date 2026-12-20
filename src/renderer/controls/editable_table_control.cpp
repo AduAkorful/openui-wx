@@ -98,11 +98,11 @@ wxString date_label(const wxString& stored) {
 }
 
 // A date cell as upstream's picker trigger: the date, or "Select a date" in the secondary
-// colour, with a chevron at the end. Activating it, by Enter, Space or a click, opens the
-// calendar rather than a text editor, as upstream offers no typed dates.
+// colour, with a chevron at the end. Activating it opens the calendar rather than a text
+// editor, as upstream offers no typed dates.
 class DateRenderer final : public wxDataViewCustomRenderer {
 public:
-    explicit DateRenderer(std::function<void(const wxDataViewItem&, unsigned int)> open)
+    explicit DateRenderer(std::function<void(const wxDataViewItem&, unsigned int, bool)> open)
         : wxDataViewCustomRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE), open_(std::move(open)) {}
 
     bool SetValue(const wxVariant& value) override {
@@ -146,8 +146,8 @@ public:
         return true;
     }
     bool ActivateCell(const wxRect&, wxDataViewModel*, const wxDataViewItem& item, unsigned int column,
-                      const wxMouseEvent*) override {
-        open_(item, column);
+                      const wxMouseEvent* mouse) override {
+        open_(item, column, mouse != nullptr);
         return true;
     }
 
@@ -157,7 +157,7 @@ private:
         return label.empty() ? wxString("Select a date") : label;
     }
 
-    std::function<void(const wxDataViewItem&, unsigned int)> open_;
+    std::function<void(const wxDataViewItem&, unsigned int, bool)> open_;
     wxString value_;
 };
 
@@ -281,6 +281,11 @@ EditableTableControl::EditableTableControl(wxWindow* parent) : DisplayPanel(pare
                                    wxDV_ROW_LINES | wxDV_VERT_RULES | wxDV_SINGLE);
     grid_->SetMinSize({FromDIP(200), FromDIP(150)});
     grid_->Bind(wxEVT_DATAVIEW_ITEM_VALUE_CHANGED, &EditableTableControl::changed, this);
+    grid_->Bind(wxEVT_DATAVIEW_SELECTION_CHANGED, [this](wxDataViewEvent& event) {
+        // Another row's selection leaves the armed date cell unselected.
+        if (armed_ && armed_->first != grid_->GetSelection().GetID()) armed_.reset();
+        event.Skip();
+    });
     bar_ = new DisplayPanel(this);
     count_ = new PlainText(bar_, wxID_ANY, wxString{});
     reset_ = new wxButton(bar_, wxID_ANY, "Reset");
@@ -375,8 +380,9 @@ void EditableTableControl::rebuild_columns() {
             for (const auto& option : column.options) labels.Add(option.second);
             renderer = new wxDataViewChoiceRenderer(labels, wxDATAVIEW_CELL_EDITABLE);
         } else if (column.type == "date-single") {
-            renderer =
-                new DateRenderer([this](const wxDataViewItem& item, unsigned int index) { open_date(item, index); });
+            renderer = new DateRenderer([this](const wxDataViewItem& item, unsigned int index, bool clicked) {
+                open_date(item, index, clicked);
+            });
         } else {
             renderer = new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_EDITABLE);
         }
@@ -434,7 +440,14 @@ void EditableTableControl::changed(wxDataViewEvent& event) {
     apply(row, column, grid_->GetTextValue(row, column));
 }
 
-void EditableTableControl::open_date(const wxDataViewItem& item, unsigned int column) {
+void EditableTableControl::open_date(const wxDataViewItem& item, unsigned int column, bool clicked) {
+    const auto cell = std::make_pair(item.GetID(), column);
+    if (clicked && armed_ != cell) {
+        armed_ = cell;
+        grid_->Select(item);
+        return;
+    }
+    armed_ = cell;
     // The view activates a cell while it handles the click or key, and then takes the focus
     // itself, so the calendar opens once that is done.
     CallAfter([this, item, column] { show_date(item, column); });

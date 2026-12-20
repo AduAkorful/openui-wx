@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,8 +53,10 @@ private:
     void sync_display();
     void sync_bar();
     void changed(wxDataViewEvent& event);
-    // Opens the calendar for a date cell over the page, below the cell.
-    void open_date(const wxDataViewItem& item, unsigned int column);
+    // Opens the calendar for a date cell over the page, below the cell. As upstream, a click
+    // first selects the cell and a click on the selected cell opens it; Enter or Space opens
+    // it at once.
+    void open_date(const wxDataViewItem& item, unsigned int column, bool clicked);
     void show_date(const wxDataViewItem& item, unsigned int column);
     // Takes a cell's new text as an edit, normalized for its column type.
     void apply(int row, int column, const wxString& text);
@@ -73,6 +76,8 @@ private:
     std::map<EditKey, NativeCell> edits_;
     std::function<void(const std::string&)> on_save_;
     wxWeakRef<wxWindow> popover_;
+    // The date cell a click selected, which the next click on it opens.
+    std::optional<std::pair<void*, unsigned int>> armed_;
     bool syncing_ = false;
     bool interactive_ = true;
 };

@@ -488,8 +488,8 @@
     ],
     "EditableTable": [
       "Native",
-      "Native editable data view with typed cell editors: text, url and number editors (numbers parse like parseFloat, or 0), date cells shown as upstream's \"MMM d, yyyy\" trigger that open its calendar popover over the page (month and year dropdowns, Sunday-first days, react-day-picker's arrow, Page Up/Down, Shift+Page Up/Down, Home, End and Enter keys; a click or Enter picks, Escape or a click elsewhere closes unchanged), and a choice editor showing select labels while storing values. Headers carry upstream's type icons. Edits stay local, survive streamed rows and are counted in a changes bar with Reset and Save Changes; saving writes the whole table as the named form field and sends Save Changes with that form, as upstream.",
-      "Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent ISO timestamp. Keyboard cell navigation follows the native data view, and a click on a date cell opens its calendar where upstream first selects the cell.",
+      "Native editable data view with typed cell editors: text, url and number editors (numbers parse like parseFloat, or 0), date cells shown as upstream's \"MMM d, yyyy\" trigger that, once selected by a first click, open its calendar popover over the page (month and year dropdowns, Sunday-first days, react-day-picker's arrow, Page Up/Down, Shift+Page Up/Down, Home, End and Enter keys; a click or Enter picks, Escape or a click elsewhere closes unchanged), and a choice editor showing select labels while storing values. Headers carry upstream's type icons. Edits stay local, survive streamed rows and are counted in a changes bar with Reset and Save Changes; saving writes the whole table as the named form field and sends Save Changes with that form, as upstream.",
+      "Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent ISO timestamp. Keyboard cell navigation follows the native data view.",
       "editable_table_projects_typed_columns_and_saves_the_whole_table, installed_sdk.native_catalog"
     ]
   },
