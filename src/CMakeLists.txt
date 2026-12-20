@@ -67,6 +67,6 @@ install(TARGETS openuiwx_renderer EXPORT OpenUIWXTargets)
 install(FILES "${PROJECT_SOURCE_DIR}/include/openui/wx/renderer_panel.hpp"
     "${PROJECT_BINARY_DIR}/include/openui/wx/renderer_export.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/openui/wx")
-install(FILES "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" "${PROJECT_SOURCE_DIR}/schemas/LICENSE-openui"
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" "${PROJECT_SOURCE_DIR}/schemas/LICENSE-openui"
     runtime/LICENSE-openui-lang runtime/LICENSE-openui-port
     DESTINATION "${CMAKE_INSTALL_DATADIR}/OpenUIWX/licenses")

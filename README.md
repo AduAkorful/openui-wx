@@ -83,4 +83,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setting up a development build and th
 
 ## License
 
-OpenUI WX builds on OpenUI and the `openui-lang` runtime, both MIT licensed. Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+OpenUI WX is released under the [MIT License](LICENSE). It builds on OpenUI and the `openui-lang` runtime, both MIT licensed. Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -11,7 +11,8 @@ This archive contains the OpenUI WX C++ SDK, the offline Workbench, and the sour
 | `lib/cmake/OpenUIWX/` | CMake package for `find_package(OpenUIWX)` |
 | `bin/openuiwx_workbench` | The offline Workbench |
 | `share/OpenUIWX/examples/` | Example hosts and Workbench fixtures |
-| `share/OpenUIWX/licenses/` | Third-party notices |
+| `LICENSE` | The OpenUI WX MIT license |
+| `share/OpenUIWX/licenses/` | The OpenUI WX license and third-party notices |
 
 ## Run the Workbench
 
@@ -59,7 +60,7 @@ target_link_libraries(my_app PRIVATE OpenUIWX::Renderer)
 
 ## Third-party notices
 
-`share/OpenUIWX/licenses` holds the OpenUI and runtime notices, the Rust standard library notices, the Cargo dependency inventory with each dependency's license, and the wxGTK copyright and license. wxGTK and other system libraries remain distribution dependencies.
+`share/OpenUIWX/licenses` holds the OpenUI WX license, the OpenUI and runtime notices, the Rust standard library notices, the Cargo dependency inventory with each dependency's license, and the wxGTK copyright and license. wxGTK and other system libraries remain distribution dependencies.
 
 ## Building the archive
 

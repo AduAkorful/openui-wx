@@ -26,6 +26,7 @@ configure_file("${CMAKE_CURRENT_LIST_DIR}/InstallPackageNotices.cmake.in"
 install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/InstallPackageNotices.cmake")
 
 install(FILES docs/packaging/linux-sdk.md DESTINATION . RENAME README.md)
+install(FILES LICENSE DESTINATION .)
 install(DIRECTORY examples/minimal examples/data-inspector
     DESTINATION "${CMAKE_INSTALL_DATADIR}/OpenUIWX/examples"
     FILES_MATCHING PATTERN "*.cpp" PATTERN "CMakeLists.txt")

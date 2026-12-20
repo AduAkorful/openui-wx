@@ -80,7 +80,7 @@ include/openui/wx/          public headers
 lib/libopenuiwx_core.a      OpenUIWX::Core
 lib/libopenuiwx_renderer.so OpenUIWX::Renderer (the Rust runtime is linked inside)
 lib/cmake/OpenUIWX/         CMake package files
-share/OpenUIWX/licenses/    notices for OpenUI, the Rust runtime and its dependencies
+share/OpenUIWX/licenses/    the OpenUI WX license and notices for OpenUI, the Rust runtime and its dependencies
 bin/openuiwx_workbench      only in the Linux archive build
 ```
 

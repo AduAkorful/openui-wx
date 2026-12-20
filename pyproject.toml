@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Native OpenUI streaming renderer for ABI-matched Linux wxPython hosts"
 readme = "docs/packaging/python-wheel.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 classifiers = [
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",

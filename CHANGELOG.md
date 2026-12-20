@@ -8,6 +8,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 
 - Documentation in `docs/`: getting started, architecture, guides for C++ hosts, host tools, custom components, wxPython and the Workbench, a C++ API reference, a limits reference, the trace file format, conformance, accessibility, testing, building and packaging, and architecture decision records.
 - `CONTRIBUTING.md`, `SECURITY.md`, `.clang-format` and `.editorconfig`.
+- An MIT `LICENSE`, installed with the SDK in `share/OpenUIWX/licenses/`, at the root of the Linux archive and in the wheel, which now declares its license in its metadata.
 
 ### Changed
 
