@@ -40,6 +40,8 @@ public:
     wxBitmap cover_view(std::string_view source, const wxWindow& window, wxSize size) const;
     // An approved image's own size, for layouts that follow its shape.
     std::optional<wxSize> natural_size(std::string_view source) const;
+    // An approved image as it was registered, or null.
+    const wxBitmap* original(std::string_view source) const;
     void clear_cache();
 
 private:
@@ -54,6 +56,10 @@ wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int 
 // The same, in the theme's ink.
 wxBitmapBundle resolve_icon(const wxString& name, const wxString& category, int size);
 
+// How a picture spans the width it is given: upstream's Image at 3:2, its ImageBlock band, or
+// ImageTextLarge's 180-pixel banner.
+enum class PictureLook { none, image, block, banner };
+
 struct MediaSpec {
     std::string source;
     wxString alt;
@@ -66,8 +72,10 @@ struct MediaSpec {
     wxString badge;
     // ImageText's picture, cropped to fill its square and rounded, as upstream's avatar.
     bool avatar = false;
-    // ImageTextLarge's banner: the picture cropped to fill the full width, 180 pixels tall.
-    bool banner = false;
+    // Image, ImageBlock and ImageTextLarge's banner draw their picture across the full width.
+    PictureLook look = PictureLook::none;
+    // The source is still being streamed, so upstream's loading state shows, not a fallback.
+    bool loading = false;
     TextLinesStyle text;
     int width = 160;
     int height = 120;
@@ -75,7 +83,7 @@ struct MediaSpec {
 };
 
 class MediaTile;
-class BannerPicture;
+class PictureFrame;
 
 // Upstream's Image, ImageBlock, Icon, IconText, ImageText and ImageTextLarge: a picture or
 // icon, and for the last three a title and subtitle beside or below it.
@@ -89,7 +97,7 @@ public:
 private:
     wxBoxSizer* layout_;
     MediaTile* tile_;
-    BannerPicture* banner_;
+    PictureFrame* frame_;
     wxStaticBitmap* bitmap_;
     wxStaticText* caption_;
     TextLines* lines_;

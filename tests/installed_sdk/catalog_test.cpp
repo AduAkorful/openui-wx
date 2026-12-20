@@ -38,6 +38,7 @@
 #include <functional>
 #include <iostream>
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <array>
 #include <string>
@@ -1461,11 +1462,24 @@ badge = Tag("Ready", Icon("check"), "lg", "success")
             }
             return false;
         };
+        // Image and ImageBlock draw their picture across the width, named by its alt text.
+        const auto frame = [](wxWindow& parent, const wxString& name) {
+            return find_child(parent, [&](wxWindow& child) { return child.GetName() == name && child.GetParent() == &parent; });
+        };
+        // Upstream's Image keeps 3:2 at the width it is given.
+        const auto three_by_two = [](const wxWindow* window) {
+            return window && window->IsShown() && window->GetSize().x > 0
+                && window->GetSize().y == static_cast<int>(std::lround(window->GetSize().x * 2.0 / 3.0));
+        };
+        auto* picture_frame = picture ? frame(*picture, "Approved image") : nullptr;
+        auto* blocked_frame = blocked ? frame(*blocked, "Remote image") : nullptr;
+        // A source still streaming shows nothing, as upstream's hidden img, and is not reported.
         if (!require(field && picture && blocked && local && icon && unknown && button && gallery
-                     && bitmap(*picture) && !bitmap(*picture)->IsShown()
+                     && three_by_two(picture_frame) && !fallback(*picture, "Image unavailable: Approved image")
+                     && !diagnosed("image-unavailable", "picture")
                      && fallback(*blocked, "Image unavailable: Remote image")
+                     && blocked_frame && blocked_frame->GetSize().y == blocked_frame->FromDIP(240)
                      && fallback(*local, "Image unavailable: Private file")
-                     && !bitmap(*blocked)->IsShown() && !bitmap(*local)->IsShown()
                      && bitmap(*icon) && bitmap(*icon)->IsShown()
                      && fallback(*unknown, "Icon unavailable: unrecognized-name")
                      && button->GetBitmapLabel().IsOk() && !button->IsEnabled()
@@ -1477,15 +1491,14 @@ badge = Tag("Ready", Icon("check"), "lg", "success")
         const auto actions_before = actions_;
         command(*button, wxEVT_BUTTON);
         if (!require(actions_ == actions_before, "streaming icon button dispatched an action")) return false;
-        auto* picture_bitmap = bitmap(*picture);
         field->SetValue("Edited");
         field->SetFocus();
         field->SetInsertionPoint(3);
         if (!require(panel_->append_chunk(session, "imageSource = \"asset:wide\"\n") == UpdateResult::applied
                      && panel_->finish_stream(session) == UpdateResult::applied
-                     && named<wxPanel>(*panel_, "picture") == picture && bitmap(*picture) == picture_bitmap
-                     && picture_bitmap->IsShown() && picture_bitmap->GetName() == "Approved image"
-                     && picture_bitmap->GetBitmap().GetWidth() == 160 && picture_bitmap->GetBitmap().GetHeight() == 80
+                     && named<wxPanel>(*panel_, "picture") == picture && frame(*picture, "Approved image") == picture_frame
+                     && three_by_two(picture_frame) && picture_frame->GetSize().x == picture->GetClientSize().x
+                     && !fallback(*picture, "Image unavailable: Approved image")
                      && field->GetValue() == "Edited" && field->GetInsertionPoint() == 3 && wxWindow::FindFocus() == field
                      && button->IsEnabled() && !diagnosed("image-unavailable", "picture"),
                      "approved resource did not resolve in place or focus and form state changed")) return false;
@@ -1513,12 +1526,12 @@ badge = Tag("Ready", Icon("check"), "lg", "success")
         if (!require(panel_->apply_edit(session, R"(imageSource = "asset:tall"
 gallery = ImageGallery([{src: "asset:tall", alt: "Only approved"}])
 )") == UpdateResult::applied && named<wxPanel>(*panel_, "picture") == picture
-                     && bitmap(*picture) == picture_bitmap && picture_bitmap->GetBitmap().GetWidth() == 40
-                     && picture_bitmap->GetBitmap().GetHeight() == 80
+                     && frame(*picture, "Approved image") == picture_frame && three_by_two(picture_frame)
+                     && !fallback(*picture, "Image unavailable: Approved image")
                      && named<wxPanel>(*panel_, "gallery") == gallery && !diagnosed("gallery-image-unavailable", "gallery"),
                      "media source edit or gallery shrink failed to update in place")) return false;
         if (!require(panel_->apply_edit(session, R"(imageSource = "file:///private.png")") == UpdateResult::applied
-                     && !picture_bitmap->IsShown() && fallback(*picture, "Image unavailable: Approved image")
+                     && three_by_two(picture_frame) && fallback(*picture, "Image unavailable: Approved image")
                      && diagnosed("image-unavailable", "picture")
                      && !panel_->register_image("asset:late", wxBitmap(16, 16)),
                      "unapproved replacement displayed a stale bitmap or allowed late resource registration")) return false;
@@ -1529,7 +1542,16 @@ button = IconButton("Send", Icon("check"), @ToAssistant("Blocked"))
 )") == UpdateResult::applied, "media replay fixture failed")) return false;
         auto* replay_picture = named<wxPanel>(*panel_, "picture");
         auto* replay_button = named<wxButton>(*panel_, "button");
-        return require(replay_picture && bitmap(*replay_picture)->IsShown() && replay_button && !replay_button->IsEnabled(),
+        // A block at least 480 wide is upstream's 240-pixel band; narrower, its 2:1 picture spans
+        // the width inside a 4-pixel border.
+        auto* replay_frame = replay_picture ? frame(*replay_picture, "Replay image") : nullptr;
+        const auto band = [](const wxWindow& block) {
+            const int width = block.GetSize().x, border = block.FromDIP(4);
+            return width >= block.FromDIP(480) ? block.FromDIP(240)
+                                               : static_cast<int>(std::lround((width - 2 * border) / 2.0)) + 2 * border;
+        };
+        return require(replay_frame && replay_frame->IsShown() && replay_frame->GetSize().y == band(*replay_frame)
+                       && !fallback(*replay_picture, "Image unavailable: Replay image") && replay_button && !replay_button->IsEnabled(),
                        "offline replay lost approved assets or enabled an action");
     }
 

@@ -14,9 +14,11 @@
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
 #include <wx/stattext.h>
+#include <wx/timer.h>
 #include <wx/toplevel.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <numeric>
 #include <memory>
@@ -143,6 +145,11 @@ wxBitmap ImageRegistry::cover_view(std::string_view source, const wxWindow& wind
                    std::clamp(static_cast<int>(std::lround(size.y * scale)), 1, 2048), scale);
 }
 
+const wxBitmap* ImageRegistry::original(std::string_view source) const {
+    const auto found = originals_.find(std::string(source));
+    return found == originals_.end() ? nullptr : &found->second;
+}
+
 std::optional<wxSize> ImageRegistry::natural_size(std::string_view source) const {
     const auto found = originals_.find(std::string(source));
     if (found == originals_.end()) return std::nullopt;
@@ -215,11 +222,68 @@ private:
     std::optional<wxColour> fill_;
 };
 
-// ImageTextLarge's banner, as upstream's: the picture cropped to fill the width it is given and
-// 180 pixels tall, with rounded corners on a sunk fill, or its alt text when it is unavailable.
-class BannerPicture final : public DisplayPanel {
+namespace {
+
+// Upstream's ImageBlock: a 240-pixel band padded 16 by 20 and rounded by 14, its picture
+// held to the band's height in a 4-pixel border rounded by 10. Narrower than 480 pixels, the
+// picture alone spans the width at its own shape. Its Image keeps 3:2 and rounds by 8; the
+// ImageTextLarge banner is 180 pixels tall.
+constexpr int block_height = 240;
+constexpr int block_narrow = 480;
+constexpr int block_pad_y = 16;
+constexpr int block_pad_x = 20;
+constexpr int block_border = 4;
+constexpr int block_radius = 14;
+constexpr int block_picture_radius = 10;
+constexpr int banner_height = 180;
+constexpr int image_radius = 8;
+// Upstream's loader: a 24-pixel ring, 3 pixels wide, turning once a second.
+constexpr int loader_size = 24;
+constexpr int loader_width = 3;
+
+// The copy of an ImageBlock's picture behind it, as upstream's ::before layer: the picture at
+// 150% of the band's width plus 40, centred, blurred by 12 pixels and at 20% strength. It is
+// worked out at a quarter of the size, where a blur this wide loses nothing.
+wxBitmap blurred_backdrop(const wxBitmap& original, wxSize size, double scale, double unit) {
+    if (!original.IsOk() || size.x <= 0 || size.y <= 0) return {};
+    constexpr int reduce = 4;
+    const int w = std::max(1, static_cast<int>(std::lround(size.x * scale / reduce)));
+    const int h = std::max(1, static_cast<int>(std::lround(size.y * scale / reduce)));
+    const int margin = static_cast<int>(std::ceil(12 * unit * scale / reduce * 3));
+    const double layer_w = 1.5 * (size.x + 40 * unit) * scale / reduce;
+    const double layer_h = layer_w * original.GetHeight() / original.GetWidth();
+    auto source = original.ConvertToImage();
+    if (!source.IsOk()) return {};
+    source.Rescale(std::max(1, static_cast<int>(std::lround(layer_w))), std::max(1, static_cast<int>(std::lround(layer_h))),
+                   wxIMAGE_QUALITY_HIGH);
+    wxImage canvas(w + 2 * margin, h + 2 * margin);
+    canvas.InitAlpha();
+    std::fill_n(canvas.GetAlpha(), canvas.GetWidth() * canvas.GetHeight(), 0);
+    canvas.Paste(source, (canvas.GetWidth() - source.GetWidth()) / 2, (canvas.GetHeight() - source.GetHeight()) / 2);
+    if (!source.HasAlpha()) {
+        // Paste copies colour only; mark where the picture lies.
+        const int left = (canvas.GetWidth() - source.GetWidth()) / 2, top = (canvas.GetHeight() - source.GetHeight()) / 2;
+        for (int y = std::max(0, top); y < std::min(canvas.GetHeight(), top + source.GetHeight()); ++y) {
+            for (int x = std::max(0, left); x < std::min(canvas.GetWidth(), left + source.GetWidth()); ++x) canvas.SetAlpha(x, y, 255);
+        }
+    }
+    // Two box passes of radius 3 come close to the Gaussian CSS draws, deviation 12 / 4.
+    canvas = canvas.Blur(3).Blur(3);
+    canvas = canvas.GetSubImage({margin, margin, w, h});
+    auto* alpha = canvas.GetAlpha();
+    for (int i = 0; i < w * h; ++i) alpha[i] = static_cast<unsigned char>(alpha[i] / 5);
+    canvas.Rescale(std::max(1, static_cast<int>(std::lround(size.x * scale))), std::max(1, static_cast<int>(std::lround(size.y * scale))),
+                   wxIMAGE_QUALITY_BILINEAR);
+    return wxBitmap(canvas, wxBITMAP_SCREEN_DEPTH, scale);
+}
+
+} // namespace
+
+// Image, ImageBlock and ImageTextLarge's banner, as upstream draws them across the width they
+// are given, with the alt text in place of a picture that is unavailable.
+class PictureFrame final : public DisplayPanel {
 public:
-    explicit BannerPicture(wxWindow* parent) : DisplayPanel(parent) {
+    explicit PictureFrame(wxWindow* parent) : DisplayPanel(parent), spinner_(this) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         fallback_ = new PlainText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL);
         fallback_->SetForegroundColour(calm_palette().sub);
@@ -228,43 +292,109 @@ public:
         sizer->Add(fallback_, 0, wxEXPAND | wxALL, FromDIP(8));
         sizer->AddStretchSpacer();
         SetSizer(sizer);
-        SetMinSize({FromDIP(120), FromDIP(height)});
         Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
         Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
-            crop();
+            fit();
             event.Skip();
         });
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Refresh(false); });
     }
 
     // Returns whether the picture is available.
-    bool update(const std::string& source, const wxString& name, ImageRegistry& images) {
+    bool update(const std::string& source, const wxString& name, PictureLook look, bool loading, ImageRegistry& images) {
         images_ = &images;
-        available_ = images.natural_size(source).has_value();
-        if (source_ != source) picture_ = {};
+        const auto natural = images.natural_size(source);
+        available_ = natural.has_value();
+        loading_ = loading && !available_;
+        if (source_ != source || look_ != look) {
+            picture_ = backdrop_ = {};
+            drawn_ = {};
+        }
+        natural_ = natural.value_or(wxSize{});
         source_ = source;
+        look_ = look;
         fallback_->SetLabelText("Image unavailable: " + name);
-        fallback_->Show(!available_);
+        fallback_->Show(!available_ && !loading_);
         SetName(name);
         SetToolTip(name);
 #if defined(__linux__) && defined(__WXGTK3__)
         set_gtk_accessible_name(GetHandle(), name);
 #endif
-        crop();
+        const bool spin = loading_ && look_ == PictureLook::block && motion_enabled();
+        if (spin && !spinner_.IsRunning()) {
+            spin_start_ = std::chrono::steady_clock::now();
+            spinner_.Start(16);
+        } else if (!spin) {
+            spinner_.Stop();
+        }
+        fit();
         Layout();
         Refresh(false);
         return available_;
     }
 
-    wxSize DoGetBestSize() const override { return FromDIP(wxSize(420, height)); }
+    wxSize DoGetBestSize() const override {
+        // A block asks for its full band, not the narrow layout.
+        const int width = FromDIP(look_ == PictureLook::block ? block_narrow : 420);
+        return {width, height_for(width)};
+    }
 
 private:
-    static constexpr int height = 180;
+    bool narrow(int width) const { return look_ == PictureLook::block && width > 0 && width < FromDIP(block_narrow); }
+    // A narrow block shows its picture at its own shape, once it has one.
+    bool bare(int width) const { return narrow(width) && available_ && natural_.x > 0 && natural_.y > 0; }
 
-    void crop() {
+    int height_for(int width) const {
+        switch (look_) {
+        case PictureLook::image: return std::max(1, static_cast<int>(std::lround(width * 2.0 / 3.0)));
+        case PictureLook::block: {
+            if (!bare(width)) return FromDIP(block_height);
+            const int border = FromDIP(block_border);
+            return static_cast<int>(std::lround(double(width - 2 * border) * natural_.y / natural_.x)) + 2 * border;
+        }
+        default: return FromDIP(banner_height);
+        }
+    }
+
+    // The picture's border box within the frame.
+    wxRect picture_box(wxSize size) const {
+        if (look_ != PictureLook::block || bare(size.x)) return {{0, 0}, size};
+        const int border = FromDIP(block_border);
+        const int height = size.y - 2 * FromDIP(block_pad_y);
+        const int room = size.x - 2 * FromDIP(block_pad_x);
+        const int shaped = natural_.y > 0
+            ? static_cast<int>(std::lround(double(height - 2 * border) * natural_.x / natural_.y)) + 2 * border : room;
+        const int width = std::clamp(shaped, 1, std::max(1, room));
+        return {(size.x - width) / 2, FromDIP(block_pad_y), width, height};
+    }
+
+    // Takes the height the width gives, and crops the picture to the size it is drawn at.
+    void fit() {
         const auto size = GetClientSize();
-        if (!images_ || !available_ || size.x <= 0 || size.y <= 0) return;
-        if (picture_.IsOk() && picture_.GetLogicalSize() == size) return;
-        picture_ = images_->cover_view(source_, *this, size);
+        const wxSize minimum(FromDIP(120), height_for(size.x > 0 ? size.x : FromDIP(420)));
+        if (GetMinSize() != minimum) {
+            SetMinSize(minimum);
+            request_relayout(*this);
+        }
+        if (!images_ || !available_ || size.x <= 0 || size.y <= 0 || drawn_ == size) return;
+        drawn_ = size;
+        const double scale = GetContentScaleFactor();
+        auto box = picture_box(size);
+        const int inset = look_ == PictureLook::block ? FromDIP(block_border) : 0;
+        box.Deflate(inset);
+        picture_ = images_->cover_view(source_, *this, box.GetSize());
+        if (picture_.IsOk()) {
+            const double radius = look_ == PictureLook::block
+                ? (bare(size.x) ? block_radius : block_picture_radius) - block_border : image_radius;
+            picture_ = round_corners(picture_, FromDIP(radius) * picture_.GetScaleFactor());
+        }
+        backdrop_ = {};
+        if (look_ == PictureLook::block && !bare(size.x)) {
+            if (const auto* original = images_->original(source_)) {
+                backdrop_ = blurred_backdrop(*original, size, scale, FromDIP(10) / 10.0);
+                if (backdrop_.IsOk()) backdrop_ = round_corners(backdrop_, FromDIP(block_radius) * backdrop_.GetScaleFactor());
+            }
+        }
         Refresh(false);
     }
 
@@ -272,28 +402,81 @@ private:
         wxPaintDC dc(this);
         std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
         if (!gc) return;
+        gc->DisableOffset();
+        const auto palette = calm_palette();
         const auto size = GetClientSize();
-        const wxRect2DDouble all(0, 0, size.x, size.y);
         gc->SetPen(*wxTRANSPARENT_PEN);
-        gc->SetBrush(wxBrush(GetParent()->GetBackgroundColour()));
+        gc->SetBrush(wxBrush(shown_background(*this)));
         gc->DrawRectangle(0, 0, size.x, size.y);
-        const double radius = FromDIP(8);
-        paint_rounded(*gc, all, radius, calm_palette().sunk);
-        if (!picture_.IsOk() || !available_) return;
-        gc->DrawBitmap(picture_, 0, 0, size.x, size.y);
-        // Round the corners by painting the background back over them.
-        auto corners = gc->CreatePath();
-        corners.AddRectangle(0, 0, size.x, size.y);
-        corners.AddRoundedRectangle(0, 0, size.x, size.y, radius);
-        gc->SetBrush(wxBrush(GetParent()->GetBackgroundColour()));
-        gc->FillPath(corners, wxODDEVEN_RULE);
+        const wxRect2DDouble all(0, 0, size.x, size.y);
+        const double outer = FromDIP(look_ == PictureLook::block ? block_radius : image_radius);
+        if (loading_) {
+            if (look_ == PictureLook::block) paint_loader(*gc, size);
+            else if (look_ == PictureLook::banner) paint_rounded(*gc, all, outer, palette.sunk);
+            return;
+        }
+        if (!available_ || !picture_.IsOk()) {
+            paint_rounded(*gc, all, outer, palette.sunk);
+            return;
+        }
+        if (backdrop_.IsOk()) gc->DrawBitmap(backdrop_, 0, 0, size.x, size.y);
+        const auto box = picture_box(size);
+        const wxRect2DDouble border_box(box.x, box.y, box.width, box.height);
+        if (look_ == PictureLook::banner) paint_rounded(*gc, border_box, outer, palette.sunk);
+        if (look_ == PictureLook::image) paint_rounded(*gc, border_box, outer, palette.surface);
+        if (look_ == PictureLook::block) {
+            // A 4-pixel ring in the default border colour, over the backdrop.
+            const double width = FromDIP(block_border);
+            const double radius = FromDIP(bare(size.x) ? block_radius : block_picture_radius);
+            auto ring = gc->CreatePath();
+            ring.AddRoundedRectangle(box.x, box.y, box.width, box.height, radius);
+            ring.AddRoundedRectangle(box.x + width, box.y + width, box.width - 2 * width, box.height - 2 * width, radius - width);
+            gc->SetBrush(wxBrush(with_alpha(palette.ink, 0.06)));
+            gc->FillPath(ring, wxODDEVEN_RULE);
+            gc->DrawBitmap(picture_, box.x + width, box.y + width, box.width - 2 * width, box.height - 2 * width);
+            return;
+        }
+        gc->DrawBitmap(picture_, box.x, box.y, box.width, box.height);
+        if (look_ == PictureLook::image) {
+            // Upstream's 1-pixel border, inside the picture's box.
+            gc->SetBrush(*wxTRANSPARENT_BRUSH);
+            gc->SetPen(wxPen(with_alpha(palette.ink, 0.06), 1));
+            gc->DrawRoundedRectangle(box.x + 0.5, box.y + 0.5, box.width - 1, box.height - 1, outer - 0.5);
+        }
+    }
+
+    void paint_loader(wxGraphicsContext& gc, wxSize size) const {
+        const double turn = motion_enabled()
+            ? std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - spin_start_).count(), 1.0) : 0.0;
+        const double width = FromDIP(loader_width);
+        const double radius = FromDIP(loader_size) / 2.0 - width / 2;
+        const double cx = size.x / 2.0, cy = size.y / 2.0;
+        gc.SetBrush(*wxTRANSPARENT_BRUSH);
+        // Upstream's fixed colours: a grey ring with a blue top quarter.
+        gc.SetPen(wxPen(wxColour(0xd1, 0xd5, 0xdb), static_cast<int>(width)));
+        auto ring = gc.CreatePath();
+        ring.AddCircle(cx, cy, radius);
+        gc.StrokePath(ring);
+        constexpr double pi = 3.14159265358979323846;
+        const double start = -0.75 * pi + turn * 2 * pi;
+        auto arc = gc.CreatePath();
+        arc.AddArc(cx, cy, radius, start, start + 0.5 * pi, true);
+        gc.SetPen(wxPen(wxColour(0x25, 0x63, 0xeb), static_cast<int>(width)));
+        gc.StrokePath(arc);
     }
 
     PlainText* fallback_;
+    wxTimer spinner_;
+    std::chrono::steady_clock::time_point spin_start_;
     ImageRegistry* images_ = nullptr;
     std::string source_;
+    PictureLook look_ = PictureLook::banner;
+    wxSize natural_;
+    wxSize drawn_;
     wxBitmap picture_;
+    wxBitmap backdrop_;
     bool available_ = false;
+    bool loading_ = false;
 };
 
 namespace {
@@ -310,7 +493,7 @@ Tone badge_tone(const wxString& variant) {
 
 MediaControl::MediaControl(wxWindow* parent)
     : DisplayPanel(parent), layout_(new wxBoxSizer(wxVERTICAL)), tile_(new MediaTile(this)),
-      banner_(new BannerPicture(this)), bitmap_(new wxStaticBitmap(tile_, wxID_ANY, wxBitmapBundle{})), caption_(new PlainText(this, wxID_ANY, {})),
+      frame_(new PictureFrame(this)), bitmap_(new wxStaticBitmap(tile_, wxID_ANY, wxBitmapBundle{})), caption_(new PlainText(this, wxID_ANY, {})),
       lines_(new TextLines(this)) {
     auto* centre = new wxBoxSizer(wxVERTICAL);
     centre->AddStretchSpacer();
@@ -319,8 +502,8 @@ MediaControl::MediaControl(wxWindow* parent)
     tile_->SetSizer(centre);
     auto* media = new wxBoxSizer(wxVERTICAL);
     media->Add(tile_, 0, wxALIGN_CENTER_HORIZONTAL);
-    media->Add(banner_, 0, wxEXPAND);
-    banner_->Hide();
+    media->Add(frame_, 0, wxEXPAND);
+    frame_->Hide();
     media->Add(caption_, 0, wxEXPAND | wxTOP, FromDIP(3));
     // The picture, the gap upstream keeps before the text, and the text; update() sets how
     // they line up.
@@ -338,13 +521,15 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
     if (spec_ == spec) return false;
     const auto name = wxString::FromUTF8(spec.source.data(), spec.source.size());
     const bool framed = !spec.badge.empty() || spec.avatar;
-    if (spec.banner) {
-        // Upstream's alt text defaults to the title.
+    const bool picture = spec.look != PictureLook::none;
+    if (picture) {
+        // Upstream's banner alt text defaults to its title.
         const auto title = wxString::FromUTF8(spec.title.data(), spec.title.size());
-        const auto alt = spec.alt.empty() ? (title.empty() ? wxString("Image") : title) : spec.alt;
-        unavailable_ = !banner_->update(spec.source, alt, images);
+        const auto fallback = spec.look == PictureLook::banner && !title.empty() ? title : wxString("Image");
+        const auto alt = spec.alt.empty() ? fallback : spec.alt;
+        unavailable_ = !frame_->update(spec.source, alt, spec.look, spec.loading, images);
         bitmap_->SetBitmap(wxBitmapBundle{});
-    } else if (!spec_ || spec_->banner || spec_->source != spec.source || spec_->icon != spec.icon
+    } else if (!spec_ || spec_->look != PictureLook::none || spec_->source != spec.source || spec_->icon != spec.icon
                || spec_->badge != spec.badge || spec_->avatar != spec.avatar || (spec.icon && spec_->alt != spec.alt)
                || spec_->width != spec.width || spec_->height != spec.height) {
         wxBitmapBundle bundle;
@@ -367,8 +552,8 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
     if (!spec.badge.empty()) tile_->set_fill(badge_tone(spec.badge).fill);
     else if (spec.avatar) tile_->set_fill(calm_palette().sunk);
     else tile_->set_fill(std::nullopt);
-    tile_->Show(!spec.banner);
-    banner_->Show(spec.banner);
+    tile_->Show(!picture);
+    frame_->Show(picture);
     // A badge or avatar keeps its square while its picture is missing.
     tile_->SetMinSize(framed ? FromDIP(wxSize(spec.badge.empty() ? spec.width : spec.height, spec.height))
                              : wxDefaultSize);
@@ -379,7 +564,7 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
 #if defined(__linux__) && defined(__WXGTK3__)
     if (!unavailable_) set_gtk_accessible_name(bitmap_->GetHandle(), alt);
 #endif
-    const auto caption = spec.banner ? wxString{} : unavailable_ ? (spec.icon ? "Icon unavailable: " + alt
+    const auto caption = picture ? wxString{} : unavailable_ ? (spec.icon ? "Icon unavailable: " + alt
                                         : (spec.alt.empty() ? wxString("Image unavailable") : "Image unavailable: " + alt))
                                       : (spec.icon || framed ? wxString{} : spec.alt);
     set_label(*caption_, caption);
@@ -399,11 +584,12 @@ bool MediaControl::update(const MediaSpec& spec, ImageRegistry& images) {
         text->SetProportion(beside ? 1 : 0);
         text->SetFlag(beside ? (spec.avatar ? wxALIGN_CENTER_VERTICAL | wxTOP : wxALIGN_TOP) : wxEXPAND);
         text->SetBorder(beside && spec.avatar ? FromDIP(2) : 0);
-    } else if (spec.banner) {
-        // Upstream keeps 12 pixels between the banner and its text, which line up with it.
+    } else if (picture) {
+        // The picture spans the width; upstream keeps 12 pixels between a banner and its
+        // text, which line up with it.
         media->SetFlag(wxEXPAND);
         media->SetBorder(0);
-        gap->AssignSpacer(FromDIP(wxSize(12, 12)));
+        gap->AssignSpacer(spec.look == PictureLook::banner ? FromDIP(wxSize(12, 12)) : wxSize(0, 0));
         text->SetProportion(0);
         text->SetFlag(wxEXPAND);
         text->SetBorder(0);

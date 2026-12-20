@@ -451,12 +451,17 @@ bool RendererPanel::Impl::update(Widget& widget, NodeView node, detail::NativeRo
             spec.text = spec.horizontal ? detail::TextLinesStyle{{TypeSize::sm, true}, {TypeSize::sm, false}}
                                         : detail::text_block_style(TypeSize::sm, node.bold);
         } else {
-            spec.banner = component == "ImageTextLarge";
+            using detail::PictureLook;
+            spec.look = component == "ImageTextLarge" ? PictureLook::banner
+                      : component == "ImageBlock"     ? PictureLook::block
+                      : component == "Image"          ? PictureLook::image : PictureLook::none;
+            spec.loading = spec.look != PictureLook::none && still_arriving(spec.source);
             spec.text = detail::text_block_style(TypeSize::sm, true);
         }
         auto* media = static_cast<detail::MediaControl*>(widget.window);
         changed = media->update(spec, images_);
-        widget.media_error = media->unavailable()
+        // A source still being streamed is not yet missing.
+        widget.media_error = media->unavailable() && !spec.loading
             ? (spec.icon ? "icon-unavailable" : "image-unavailable") : nullptr;
         break;
     }

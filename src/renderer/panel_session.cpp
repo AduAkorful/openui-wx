@@ -232,6 +232,16 @@ void RendererPanel::Impl::relayout() {
     update_backdrop();
 }
 
+bool RendererPanel::Impl::still_arriving(std::string_view value) const {
+    if (!stream_ || stream_->status() != StreamStatus::open) return false;
+    // A reference whose statement has not arrived resolves to nothing.
+    if (value.empty()) return true;
+    // The parser closes an unfinished last line early, so a value it ends with may be cut short.
+    const auto source = stream_->source();
+    const auto line = source.substr(source.find_last_of('\n') + 1);
+    return !line.empty() && line.ends_with(value);
+}
+
 void RendererPanel::Impl::schedule_relayout() {
     if (relayout_pending_) return;
     relayout_pending_ = true;

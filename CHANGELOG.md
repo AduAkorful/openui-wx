@@ -20,6 +20,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - `ActionEvent::url` carries the address of an `open_url` action. `message` stays empty for it, as upstream.
 - ImageGallery uses upstream's one- to five-tile layouts with rounded, cover-cropped tiles, a "Show All" button past five images, and a modal preview with captions, thumbnails, previous and next, and arrow keys. The grid reflows to the panel width, capped at 376 pixels tall, with upstream's narrow layouts up to 768 pixels wide, and each tile is a button that opens the preview at its image.
 - ImageTextLarge shows a full-width, 180-pixel banner with rounded corners above its text.
+- Image and ImageBlock take upstream's sizes. Image is cover-cropped to 3:2 across its width, rounded by 8 inside a 1-pixel border. ImageBlock is a 240-pixel band, its picture centred in a 4-pixel border over a blurred, faded copy of itself, or the picture alone at full width below 480 pixels. While a source streams, Image leaves its space blank and ImageBlock turns upstream's spinner, with no unavailable diagnostic until the source is complete.
 - Card blocks lay out their grids as upstream: rows of three with pairs placed as upstream's row plans, or two for snippet and composite cards, one or two columns in narrow responsive blocks, and rows that share their tallest card's height. Carousels are fixed-width tracks with upstream's card widths and 4-pixel padding, no scrollbar, a horizontal or Shift wheel, and faded edges where more cards lie beyond. The default gap is upstream's 12 pixels, and smaller gaps hold.
 - Shadows and focus outlines fall past the cards over the page, stacks and card tracks around them, as upstream's CSS draws them: upstream's downward shadow-s and shadow-m, blurred, under clickable cards and sunk cards, and a 2-pixel accent outline 2 pixels out on a focused card.
 - Charts are see-through, as upstream's, showing the card or page behind them.
@@ -59,6 +60,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
 - EditableTable date cells are no longer typed: they are picked from the calendar, as upstream offers no typed dates.
+- Image and ImageBlock no longer print their alt text under the picture, as upstream does not; it stays their tooltip and accessible name.
 - The Table coverage no longer lists column sorting or virtualization as gaps, since upstream's Table has neither.
 - TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
 - MarkDownRenderer draws its card and sunk variants as upstream's rounded panels, and is no longer a rich text control.
@@ -80,6 +82,7 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 ### Fixed
 
 - Long TextContent paragraphs ran past the right edge of the panel. They now wrap to the panel's width.
+- The rounded corners of an ImageTextLarge banner showed the toolkit's default window colour instead of the page behind them.
 - Text, pictures and layout panels were invisible Tab stops. They no longer take keyboard focus; the controls inside them still do.
 - A row or card that loses its action lets go of keyboard focus instead of keeping it.
 - Tab passed over the links in Markdown and card text, because wxGTK's focus handling skips every static text. Tab now stops at each link, and Enter opens it.

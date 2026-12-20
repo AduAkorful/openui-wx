@@ -141,7 +141,7 @@ wxBitmap logo("assets/logo.png", wxBITMAP_TYPE_PNG);
 renderer_->register_image("asset:logo", logo);
 ```
 
-Source that refers to `"asset:logo"` in an `Image`, `ImageBlock`, `ImageGallery` or card background shows that bitmap. Any other identifier, including paths and URLs, shows its alt text and records a diagnostic. Registrations survive new sessions. See [Limits](../reference/limits.md#images) for size bounds.
+Source that refers to `"asset:logo"` in an `Image`, `ImageBlock`, `ImageGallery` or card background shows that bitmap. Any other identifier, including paths and URLs, shows its alt text and records a diagnostic. While a stream is still delivering an `Image` or `ImageBlock` source, it is left pending instead: the space stays blank, an `ImageBlock` shows a spinner, and no diagnostic is recorded until the source is complete. Registrations survive new sessions. See [Limits](../reference/limits.md#images) for size bounds.
 
 ## Read diagnostics
 

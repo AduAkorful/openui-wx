@@ -231,6 +231,9 @@ private:
     // Lays the document out again after widgets changed their minimum sizes.
     void relayout();
     // Coalesces requests from controls that resized themselves, such as wrapped text.
+    // Whether a streamed value may be incomplete: the stream is open and the value is missing
+    // or ends its unfinished last line.
+    bool still_arriving(std::string_view value) const;
     void schedule_relayout();
     // An open modal blocks the generated content behind it, as upstream's backdrop does.
     void update_backdrop();

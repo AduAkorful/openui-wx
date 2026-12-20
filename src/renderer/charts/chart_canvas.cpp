@@ -1,4 +1,5 @@
 #include "charts/chart_canvas.hpp"
+#include "controls/display_panel.hpp"
 
 #include "charts/axis_scale.hpp"
 #include "charts/bar_layout.hpp"
@@ -396,13 +397,7 @@ void ChartCanvas::paint() {
     wxGCDC dc(buffer);
     auto* gc = dc.GetGraphicsContext();
     // Upstream's charts are see-through, showing the card or page behind them.
-    auto background = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
-    for (const wxWindow* ancestor = GetParent(); ancestor; ancestor = ancestor->GetParent()) {
-        if (ancestor->UseBackgroundColour()) {
-            background = ancestor->GetBackgroundColour();
-            break;
-        }
-    }
+    const auto background = shown_background(*this);
     Ink ink{background, wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT), {}, calm_palette()};
     ink.series = chart_colours(ink.background);
     dc.SetFont(GetFont());

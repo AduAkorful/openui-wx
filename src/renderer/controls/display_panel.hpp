@@ -1,6 +1,7 @@
 #pragma once
 
 #include <wx/panel.h>
+#include <wx/settings.h>
 
 #include <utility>
 
@@ -18,5 +19,14 @@ public:
 };
 
 using DisplayPanel = Display<wxPanel>;
+
+// The colour that shows behind a see-through control: the nearest ancestor's that was set,
+// since an unset one reports the toolkit's default rather than what is drawn.
+inline wxColour shown_background(const wxWindow& window) {
+    for (const wxWindow* ancestor = window.GetParent(); ancestor; ancestor = ancestor->GetParent()) {
+        if (ancestor->UseBackgroundColour()) return ancestor->GetBackgroundColour();
+    }
+    return wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+}
 
 } // namespace openui::wx::detail

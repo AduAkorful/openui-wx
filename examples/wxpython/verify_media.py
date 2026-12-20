@@ -14,14 +14,26 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def find_bitmap(window):
+def find_frame(window, name):
+    """The drawn picture inside an Image, named by its alt text."""
     for child in window.GetChildren():
-        if isinstance(child, wx.StaticBitmap):
+        if child.GetName() == name:
             return child
-        found = find_bitmap(child)
-        if found is not None:
-            return found
     return None
+
+
+def shows_fallback(window, label):
+    for child in window.GetChildren():
+        if isinstance(child, wx.StaticText) and child.IsShown() and child.GetLabelText() == label:
+            return True
+        if shows_fallback(child, label):
+            return True
+    return False
+
+
+def three_by_two(window):
+    width, height = window.GetSize()
+    return window.IsShown() and width > 0 and height == round(width * 2 / 3)
 
 
 def main():
@@ -44,13 +56,15 @@ def main():
     picture = frame.FindWindowByName("openui:picture")
     field = frame.FindWindowByName("openui:field")
     require(picture is not None and field is not None, "native controls absent")
-    child = find_bitmap(picture)
-    require(child is not None and not child.IsShown(), "unresolved source drew a bitmap")
+    child = find_frame(picture, "Approved")
+    require(child is not None and three_by_two(child)
+            and not shows_fallback(picture, "Image unavailable: Approved"), "unresolved source was not left pending")
     field.SetValue("Edited")
     require(renderer.append_chunk(session, b'source = "asset:demo"\n') == 0
             and renderer.finish_stream(session) == 0, "media stream failed")
-    require(frame.FindWindowByName("openui:picture") is picture and find_bitmap(picture) is child
-            and child.IsShown() and child.GetBitmap().GetSize() == wx.Size(80, 40)
+    require(frame.FindWindowByName("openui:picture") is picture and find_frame(picture, "Approved") is child
+            and three_by_two(child) and not shows_fallback(picture, "Image unavailable: Approved")
+            and shows_fallback(frame.FindWindowByName("openui:blocked"), "Image unavailable: Private")
             and field.GetValue() == "Edited", "approved asset or field lost identity")
     require(("image-unavailable", "blocked") in renderer.diagnostics()
             and not renderer.register_image("asset:late", bitmap), "resource policy failed")

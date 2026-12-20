@@ -332,14 +332,14 @@
     ],
     "Image": [
       "Native",
-      "Native bitmap from an exact host-approved source with aspect ratio, alt text and an unavailable fallback. Network and file loading are host-controlled.",
-      "Sizing does not exactly match upstream.",
+      "Upstream's Image: a host-approved picture cover-cropped to 3:2 across the width it is given, rounded by 8 inside a 1-pixel border, named by its alt text for tooltips and screen readers. A source still streaming leaves the space blank, as upstream's hidden img. Network and file loading are host-controlled.",
+      "An unavailable picture shows \"Image unavailable\" and its alt text where upstream leaves the space blank.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageBlock": [
       "Native",
-      "Native bounded bitmap with visible alt text and an unavailable fallback.",
-      "No loading animation; sizing does not exactly match upstream.",
+      "Upstream's ImageBlock band: 240 pixels tall, rounded by 14, with the picture centred at its own shape in a 4-pixel border over a blurred, faded copy of itself. Narrower than 480 pixels, the picture alone spans the width at its own shape. While its source streams, upstream's spinner turns, still when the desktop turns animations off. Named by its alt text for tooltips and screen readers.",
+      "An unavailable picture shows \"Image unavailable\" and its alt text where upstream shows a broken image.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media"
     ],
     "ImageGallery": [
