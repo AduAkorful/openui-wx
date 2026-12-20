@@ -1,16 +1,30 @@
 #include "controls/editable_table_control.hpp"
+#include "controls/month_calendar.hpp"
+#include "controls/page_host.hpp"
 
 #include "controls/plain_text.hpp"
+#include "theme/calm_theme.hpp"
+#include "theme/vector_icons.hpp"
 
 #include <wx/button.h>
+#include <wx/choice.h>
 #include <wx/dataview.h>
 #include <wx/datetime.h>
+#include <wx/dcclient.h>
+#include <wx/eventfilter.h>
+#include <wx/graphics.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <memory>
+#include <optional>
 
 namespace openui::wx::detail {
 namespace {
@@ -57,7 +71,209 @@ const NativeCell& empty_cell() {
     return empty;
 }
 
+// Upstream pads the calendar with space-l inside its popover, which sits 4px from its cell.
+constexpr int popover_padding = 18;
+// The gap between a date cell's text and its chevron.
+constexpr int cell_gap = 8;
+constexpr int popover_offset = 4;
+// Upstream rounds the picker menu with radius-2xl.
+constexpr int popover_radius = 14;
+constexpr int chevron = 16;
+
+// A stored date, which must be a whole YYYY-MM-DD day.
+std::optional<wxDateTime> parse_date(const wxString& text) {
+    wxDateTime date;
+    if (text.length() != 10 || !date.ParseISODate(text)) return std::nullopt;
+    return date;
+}
+
+// Upstream shows a picked date as date-fns' "MMM d, yyyy", which is English on every locale.
+wxString date_label(const wxString& stored) {
+    static constexpr std::array<const char*, 12> months{"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const auto date = parse_date(stored);
+    if (!date) return {};
+    return wxString::Format("%s %d, %d", months[static_cast<std::size_t>(date->GetMonth())], date->GetDay(),
+                            date->GetYear());
+}
+
+// A date cell as upstream's picker trigger: the date, or "Select a date" in the secondary
+// colour, with a chevron at the end. Activating it, by Enter, Space or a click, opens the
+// calendar rather than a text editor, as upstream offers no typed dates.
+class DateRenderer final : public wxDataViewCustomRenderer {
+public:
+    explicit DateRenderer(std::function<void(const wxDataViewItem&, unsigned int)> open)
+        : wxDataViewCustomRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE), open_(std::move(open)) {}
+
+    bool SetValue(const wxVariant& value) override {
+        value_ = value.GetString();
+        return true;
+    }
+    bool GetValue(wxVariant& value) const override {
+        value = value_;
+        return true;
+    }
+    wxSize GetSize() const override {
+        const auto text = GetTextExtent(shown());
+        const auto* view = GetView();
+        const int icon = view ? view->FromDIP(chevron) : chevron;
+        const int natural = text.x + icon + (view ? view->FromDIP(cell_gap) : cell_gap);
+        // Asking for the whole column keeps the view from narrowing the cell to its content, so
+        // the chevron sits at the column's end as upstream's trigger does. Columns have fixed widths.
+        const auto* column = GetOwner();
+        return {std::max(natural, column ? column->GetWidth() : 0), std::max(text.y, icon)};
+    }
+    bool Render(wxRect cell, wxDC* dc, int state) override {
+        const auto* view = GetView();
+        if (!view) return false;
+        const bool selected = (state & wxDATAVIEW_CELL_SELECTED) != 0;
+        const int gap = view->FromDIP(cell_gap);
+        wxRect text = cell;
+        text.width = std::max(0, cell.width - view->FromDIP(chevron) - gap);
+        if (date_label(value_).empty() && !selected) {
+            wxDCClipper clip(*dc, text);
+            dc->SetTextForeground(calm_palette().sub);
+            dc->DrawText(shown(), text.x, text.y + (text.height - dc->GetCharHeight()) / 2);
+        } else {
+            RenderText(shown(), 0, text, dc, state);
+        }
+        const auto ink = selected ? wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHTTEXT) : calm_palette().sub;
+        const auto bitmap = vector_icon("chevron-down", chevron, ink).GetBitmapFor(view);
+        if (bitmap.IsOk()) {
+            const auto size = bitmap.GetLogicalSize();
+            dc->DrawBitmap(bitmap, cell.GetRight() + 1 - size.x, cell.y + (cell.height - size.y) / 2, true);
+        }
+        return true;
+    }
+    bool ActivateCell(const wxRect&, wxDataViewModel*, const wxDataViewItem& item, unsigned int column,
+                      const wxMouseEvent*) override {
+        open_(item, column);
+        return true;
+    }
+
+private:
+    wxString shown() const {
+        const auto label = date_label(value_);
+        return label.empty() ? wxString("Select a date") : label;
+    }
+
+    std::function<void(const wxDataViewItem&, unsigned int)> open_;
+    wxString value_;
+};
+
+// The upstream column header icon for a cell type.
+const char* header_icon(const wxString& type) {
+    if (type == "url") return "link";
+    if (type == "date-single") return "calendar";
+    if (type == "select") return "list";
+    return "type";
+}
+
 } // namespace
+
+// Upstream's date picker popover: a raised surface over the page holding a month calendar.
+// A picked day is kept; Escape, a click elsewhere or focus leaving it closes it unchanged.
+class DatePopover final : public wxPanel, public wxEventFilter {
+public:
+    DatePopover(wxWindow* host, const wxDateTime& date, std::function<void(const wxDateTime&)> pick,
+                std::function<void()> closed)
+        : pick_(std::move(pick)), closed_(std::move(closed)) {
+        // Must precede Create, so the rounded corners and shadow compose over the page.
+        SetBackgroundStyle(wxBG_STYLE_TRANSPARENT);
+        Create(host, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE, "openui-date-popover");
+        calendar_ = new MonthCalendar(this, date);
+        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        sizer->Add(calendar_, 0, wxALL, raised_margin(*this) + FromDIP(popover_padding));
+        SetSizerAndFit(sizer);
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) { paint(); });
+        calendar_->set_on_pick([this](const wxDateTime& day) {
+            if (closing_) return;
+            if (pick_) pick_(day);
+            close();
+        });
+        calendar_->set_on_resize([this] {
+            const auto bottom = GetRect().GetBottom();
+            // SetSizerAndFit pinned the minimum size, so the sizer sets both again.
+            GetSizer()->SetSizeHints(this);
+            if (above_) Move(GetPosition().x, bottom + 1 - GetSize().y);
+            Refresh();
+        });
+        Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
+            if (event.GetKeyCode() == WXK_ESCAPE) {
+                close();
+                return;
+            }
+            event.Skip();
+        });
+        for (auto* part : {calendar_->grid(), static_cast<wxWindow*>(calendar_->month_choice()),
+                           static_cast<wxWindow*>(calendar_->year_choice())}) {
+            part->Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& event) {
+                event.Skip();
+                CallAfter([this] {
+                    auto* focus = wxWindow::FindFocus();
+                    if (!focus || (focus != this && !IsDescendant(focus))) close();
+                });
+            });
+        }
+        wxEvtHandler::AddFilter(this);
+    }
+    ~DatePopover() override { wxEvtHandler::RemoveFilter(this); }
+
+    MonthCalendar* calendar() const { return calendar_; }
+
+    // Places the popover below `cell`, a rectangle in the host's coordinates, or above it when
+    // only that side has room, and inside the host's width.
+    void place(const wxRect& cell) {
+        const auto margin = raised_margin(*this);
+        const auto size = GetSize();
+        const auto area = GetParent()->GetClientSize();
+        const int offset = FromDIP(popover_offset);
+        const int x = std::clamp(cell.x - margin, 0, std::max(0, area.x - size.x));
+        const int below = cell.GetBottom() + 1 + offset - margin;
+        const int above = cell.y - offset + margin - size.y;
+        above_ = below + size.y > area.y && above >= 0;
+        Move(x, above_ ? above : below);
+    }
+
+    int FilterEvent(wxEvent& event) override {
+        const auto type = event.GetEventType();
+        if (type == wxEVT_LEFT_DOWN || type == wxEVT_RIGHT_DOWN || type == wxEVT_MIDDLE_DOWN) {
+            auto* target = wxDynamicCast(event.GetEventObject(), wxWindow);
+            if (target != this && (!target || !IsDescendant(target))) close();
+        }
+        return Event_Skip;
+    }
+
+    void close() {
+        if (closing_) return;
+        closing_ = true;
+        Hide();
+        // Destroyed after the event that closed it has been handled.
+        CallAfter([this] {
+            auto closed = std::move(closed_);
+            Destroy();
+            if (closed) closed();
+        });
+    }
+
+private:
+    void paint() {
+        wxPaintDC dc(this);
+        std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+        if (!gc) return;
+        const auto& palette = calm_palette();
+        const double margin = raised_margin(*this);
+        const auto size = GetClientSize();
+        paint_raised(*gc, wxRect2DDouble(margin, margin, size.x - 2 * margin, size.y - 2 * margin),
+                     FromDIP(popover_radius), palette.surface, palette, GetDPIScaleFactor());
+    }
+
+    MonthCalendar* calendar_ = nullptr;
+    std::function<void(const wxDateTime&)> pick_;
+    std::function<void()> closed_;
+    bool closing_ = false;
+    bool above_ = false;
+};
 
 EditableTableControl::EditableTableControl(wxWindow* parent) : DisplayPanel(parent) {
     grid_ = new wxDataViewListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
@@ -156,12 +372,17 @@ void EditableTableControl::rebuild_columns() {
             wxArrayString labels;
             for (const auto& option : column.options) labels.Add(option.second);
             renderer = new wxDataViewChoiceRenderer(labels, wxDATAVIEW_CELL_EDITABLE);
+        } else if (column.type == "date-single") {
+            renderer = new DateRenderer([this](const wxDataViewItem& item, unsigned int index) { open_date(item, index); });
         } else {
             renderer = new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_EDITABLE);
         }
         const auto align = column.type == "number" ? wxALIGN_RIGHT : wxALIGN_LEFT;
-        grid_->AppendColumn(new wxDataViewColumn(column.header, renderer, grid_->GetColumnCount(), width, align,
-                                                 wxDATAVIEW_COL_RESIZABLE));
+        auto* added = new wxDataViewColumn(column.header, renderer, grid_->GetColumnCount(), width, align,
+                                           wxDATAVIEW_COL_RESIZABLE);
+        // Upstream marks each header with its cell type's icon.
+        added->SetBitmap(vector_icon(header_icon(column.type), chevron, calm_palette().sub));
+        grid_->AppendColumn(added);
     }
     syncing_ = syncing;
 }
@@ -206,12 +427,43 @@ void EditableTableControl::changed(wxDataViewEvent& event) {
     if (syncing_) return;
     const int row = grid_->ItemToRow(event.GetItem());
     const int column = event.GetColumn();
-    if (row < 0 || column < 0 || static_cast<std::size_t>(row) >= ids_.size()
-        || static_cast<std::size_t>(column) >= columns_.size()) {
-        return;
-    }
+    if (row < 0 || column < 0) return;
+    apply(row, column, grid_->GetTextValue(row, column));
+}
+
+void EditableTableControl::open_date(const wxDataViewItem& item, unsigned int column) {
+    // The view activates a cell while it handles the click or key, and then takes the focus
+    // itself, so the calendar opens once that is done.
+    CallAfter([this, item, column] { show_date(item, column); });
+}
+
+void EditableTableControl::show_date(const wxDataViewItem& item, unsigned int column) {
+    const int row = grid_->ItemToRow(item);
+    if (row < 0 || column >= columns_.size() || popover_) return;
+    auto* host = page_host(*this);
+    const auto stored = parse_date(grid_->GetTextValue(row, static_cast<unsigned int>(column)));
+    const wxWeakRef<EditableTableControl> self(this);
+    auto* popover = new DatePopover(
+        host, stored.value_or(wxDateTime::Today()),
+        [this, item, column](const wxDateTime& day) {
+            const int at = grid_->ItemToRow(item);
+            if (at >= 0) apply(at, static_cast<int>(column), day.FormatISODate());
+            CallAfter([this] { sync_display(); });
+        },
+        [self] {
+            if (self) self->grid_->SetFocus();
+        });
+    popover_ = popover;
+    const auto cell = grid_->GetItemRect(item, grid_->GetColumn(column));
+    popover->place(wxRect(host->ScreenToClient(grid_->ClientToScreen(cell.GetTopLeft())), cell.GetSize()));
+    popover->Raise();
+    popover->Show();
+    popover->calendar()->grid()->SetFocus();
+}
+
+void EditableTableControl::apply(int row, int column, const wxString& text) {
+    if (static_cast<std::size_t>(row) >= ids_.size() || static_cast<std::size_t>(column) >= columns_.size()) return;
     const auto& spec = columns_[column];
-    const auto text = grid_->GetTextValue(row, column);
     NativeCell value{text, std::nullopt};
     if (spec.type == "number") {
         // parseFloat semantics: a leading number, or 0 when there is none.
@@ -221,9 +473,8 @@ void EditableTableControl::changed(wxDataViewEvent& event) {
         if (end == utf8.c_str() || !std::isfinite(number)) number = 0;
         value = {number_text(number), number};
     } else if (spec.type == "date-single") {
-        wxDateTime date;
         const auto trimmed = text.Strip(wxString::both);
-        if (!trimmed.empty() && (!date.ParseISODate(trimmed) || trimmed.length() != 10)) {
+        if (!trimmed.empty() && !parse_date(trimmed)) {
             // Not a date: keep the previous value, as the picker upstream cannot produce one.
             wxBell();
             CallAfter([this] { sync_display(); });

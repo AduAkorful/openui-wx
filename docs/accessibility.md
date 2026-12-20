@@ -15,7 +15,7 @@ Components with their own keyboard behavior:
 - **SwitchItem**: on GTK, the platform's switch, named for the item's label. Space flips it, and so does clicking its label.
 - **Chips** and **OptionCards**: each item is a focusable toggle button that Space presses. In single mode, pressing the chosen item again leaves it chosen.
 - **IconButton**: shows only its icon. Its name is its tooltip and its accessible name.
-- **Charts**: a plot with values is one focusable part. The arrow keys, Home and End move through its categories, slices, rings, segments or points, and show the tooltip at the chosen one. Left or Up starts from the last. Escape clears the choice, and with nothing chosen it goes on to close a dialog around the chart. Tab moves on to the chart's **Show chart values** button, which opens every value in a grid.
+- **Charts**: a plot with values is one focusable part. The arrow keys, Home and End move through its categories, slices, rings, segments or points, and show the tooltip at the chosen one. Left or Up starts from the last. A tooltip past ten series ends with "Press Enter to view all" and the count left out; Enter or Space lists every series, and Escape lists five again. Escape then clears the choice, and with nothing chosen it goes on to close a dialog around the chart. Tab moves on to the chart's **Show chart values** button, which opens every value in a grid.
 - **Modal**: focus moves into the dialog when it opens and returns to the control that opened it when it closes. The page behind is disabled, so Tab stays within the dialog. Escape and its Close button close it, as does a click on the backdrop.
 - **Tabs** and **Accordion**: the selected page survives reordering when its item still exists.
 - **Text**: Markdown and card text can be selected with the pointer, as a browser's can, and Ctrl+C or the text's menu copies it. A click focuses the text so it can be copied, but Tab passes over it, stopping at each of its links in turn, and Enter opens the focused link. A selection stays within one block of text. Text inside a clickable row or card belongs to the row or card and cannot be selected.
@@ -40,6 +40,7 @@ On Linux the renderer gives the GTK accessible objects these roles and links:
 - **Steps** is a list of items named "Step 1 of 2: Plan" and described by their body.
 - **MetricIndicatorInline** and **MetricIndicatorWithStrikethrough** are read as one sentence, such as "$4.82M, up +12.4%, on Q2".
 - **Tabs** is a page tab list that scrolls its tabs when they overflow, as upstream's arrow buttons do.
+- **EditableTable** date calendar: the day grid has the calendar role, is described as "Choose a date" and is named by the day the keyboard is on, such as "Monday, January 5, 2026, selected". The dropdowns are named "Month" and "Year".
 - **TextArea** is a multi-line editable text. Input methods are GTK's own.
 
 These are checked in process through ATK by `installed_sdk.native_catalog`.

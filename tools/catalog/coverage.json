@@ -243,7 +243,7 @@
     "Table": [
       "Native",
       "Native data view with bounded rows and columns for text and number cells. When any cell is a component, such as an action column's Button or a Tag made with @Each, the table becomes a grid of native controls with a header band and row rules, and each cell's actions dispatch as they would outside the table.",
-      "No virtualization or column sorting. A grid table holds at most 256 cells.",
+      "A grid table of component cells holds at most 256 cells, where upstream renders every row.",
       "duplicate_tabs_and_wide_tables_have_bounded_projection, a_table_with_component_cells_becomes_a_grid_of_controls, installed_sdk.native_catalog"
     ],
     "Col": [
@@ -254,14 +254,14 @@
     ],
     "BarChart": [
       "Native",
-      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category tints its band and shows upstream's tooltip with every series' value. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
-      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "Native-drawn grouped and signed stacked bars, including grouped stacks via stackGroups, axes, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category tints its band and shows upstream's tooltip with every series' value. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it. Past ten series it lists five and upstream's offer to view the rest, which a click, Enter or Space takes up by listing every series, in columns when the page is too short; in upstream the offer does nothing, because its chart components pass no click handler.",
+      "",
       "bar_slots_preserve_grouping_and_signs, core.bar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "LineChart": [
       "Native",
-      "Native-drawn natural (monotone), linear and step series, matching d3's curves, with gaps, axes, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
-      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "Native-drawn natural (monotone), linear and step series, matching d3's curves, with gaps, axes, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it. Past ten series it lists five and upstream's offer to view the rest, which a click, Enter or Space takes up by listing every series, in columns when the page is too short; in upstream the offer does nothing, because its chart components pass no click handler.",
+      "",
       "line_and_area_chart_projection_carries_curves_and_gaps, core.chart_hover, installed_sdk.native_catalog"
     ],
     "Series": [
@@ -272,32 +272,32 @@
     ],
     "AreaChart": [
       "Native",
-      "Native-drawn natural (monotone), linear and step areas with upstream's fading gradient, a zero baseline, signed values, gaps, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
-      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "Native-drawn natural (monotone), linear and step areas with upstream's fading gradient, a zero baseline, signed values, gaps, legend and tabular values. Its value axis is niced to round values, with a tick for about every 40 pixels of height and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category draws upstream's dashed crosshair, active dots and tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it. Past ten series it lists five and upstream's offer to view the rest, which a click, Enter or Space takes up by listing every series, in columns when the page is too short; in upstream the offer does nothing, because its chart components pass no click handler.",
+      "",
       "line_and_area_chart_projection_carries_curves_and_gaps, core.chart_hover, installed_sdk.native_catalog"
     ],
     "HorizontalBarChart": [
       "Native",
-      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Its value axis is niced to round values, with as many ticks as their captions fit, the end captions aligned to the axis ends, and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category tints its band, dims the others and shows upstream's tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip.",
-      "Very wide category lists are not abbreviated. The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "Native-drawn grouped and signed stacked horizontal bars with category and value axes, legend and tabular values. Its value axis is niced to round values, with as many ticks as their captions fit, the end captions aligned to the axis ends, and a dashed gridline at each, as upstream's d3 scale draws it. Hovering a category tints its band, dims the others and shows upstream's tooltip. The plot is one focusable chart part: arrow keys, Home and End move through categories and each one is read aloud as its tooltip. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it. Past ten series it lists five and upstream's offer to view the rest, which a click, Enter or Space takes up by listing every series, in columns when the page is too short; in upstream the offer does nothing, because its chart components pass no click handler.",
+      "Very wide category lists are not abbreviated.",
       "bar_slots_preserve_grouping_and_signs, core.bar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "PieChart": [
       "Native",
-      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering a slice brightens it, dims the rest and shows its value. The plot is one focusable chart part: arrow keys, Home and End move through slices and each one is read aloud.",
-      "Negative samples stay in the grid with a diagnostic. The tooltip is drawn within the plot rather than floating over the page.",
+      "Native pie and donut drawings with circular or semicircular sweeps, positive shares, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering a slice brightens it, dims the rest and shows its value. The plot is one focusable chart part: arrow keys, Home and End move through slices and each one is read aloud. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it.",
+      "Negative samples stay in the grid with a diagnostic.",
       "polar_charts_preserve_values_and_bound_projection, core.polar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "RadialChart": [
       "Native",
-      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering anywhere on a ring's track brightens it, dims the rest and shows its value. The plot is one focusable chart part: arrow keys, Home and End move through rings and each one is read aloud.",
-      "Negative samples stay in the grid with a diagnostic. The tooltip is drawn within the plot rather than floating over the page.",
+      "Native concentric rings scaled to the largest positive sample, source-order legend and values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering anywhere on a ring's track brightens it, dims the rest and shows its value. The plot is one focusable chart part: arrow keys, Home and End move through rings and each one is read aloud. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it.",
+      "Negative samples stay in the grid with a diagnostic.",
       "polar_charts_preserve_values_and_bound_projection, core.polar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "ScatterChart": [
       "Native",
-      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing and raw coordinate grid. Both axes are niced to round values with dashed gridlines, as upstream's d3 scales are. Hovering near a point enlarges it, dims other datasets and shows its coordinates under the axis names. The plot is one focusable chart part: arrow keys, Home and End move through points and each one is read aloud.",
-      "The tooltip is drawn within the plot rather than floating over the page.",
+      "Native scatter drawing with independent signed axes, dataset legend, positive Z marker sizing and raw coordinate grid. Both axes are niced to round values with dashed gridlines, as upstream's d3 scales are. Hovering near a point enlarges it, dims other datasets and shows its coordinates under the axis names. The plot is one focusable chart part: arrow keys, Home and End move through points and each one is read aloud. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it.",
+      "",
       "scatter_radar_and_single_stack_projection, core.point_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "ScatterSeries": [
@@ -314,14 +314,14 @@
     ],
     "RadarChart": [
       "Native",
-      "Native radar outlines and dots, unfilled as upstream's default line variant, with a shared signed scale, labelled axes, missing-value gaps and raw values grid. Hovering near an axis draws its spoke, active dots and every series' value. The plot is one focusable chart part: arrow keys, Home and End move through axes and each one is read aloud.",
-      "The tooltip is drawn within the plot rather than floating over the page. Past ten series it lists five and a count, where upstream offers a click to see all.",
+      "Native radar outlines and dots, unfilled as upstream's default line variant, with a shared signed scale, labelled axes, missing-value gaps and raw values grid. Hovering near an axis draws its spoke, active dots and every series' value. The plot is one focusable chart part: arrow keys, Home and End move through axes and each one is read aloud. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it. Past ten series it lists five and upstream's offer to view the rest, which a click, Enter or Space takes up by listing every series, in columns when the page is too short; in upstream the offer does nothing, because its chart components pass no click handler.",
+      "",
       "scatter_radar_and_single_stack_projection, core.point_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "SingleStackedBarChart": [
       "Native",
-      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering a segment dims the rest and shows upstream's value and percentage tooltip above it. The plot is one focusable chart part: arrow keys, Home and End move through segments and each one is read aloud.",
-      "Negative values are diagnosed and kept in the grid. The tooltip is drawn within the plot rather than floating over the page.",
+      "Native horizontal segments proportional to the positive total, source-order legend and raw values grid. Legacy Slice labels fail pinned validation, as upstream. Hovering a segment dims the rest and shows upstream's value and percentage tooltip above it. The plot is one focusable chart part: arrow keys, Home and End move through segments and each one is read aloud. The tooltip floats over the page beside the pointer, flipped and shifted to stay inside it, as upstream's portal places it.",
+      "Negative values are diagnosed and kept in the grid.",
       "scatter_radar_and_single_stack_projection, core.polar_layout, core.chart_hover, installed_sdk.native_catalog"
     ],
     "MarkDownRenderer": [
@@ -350,7 +350,7 @@
     ],
     "Icon": [
       "Native",
-      "120 common Lucide names and aliases drawn as outline vector icons in the text colour, matching upstream's Lucide style on every desktop, at normal and doubled resolution. Other names fall back to native wxArtProvider art by name or topical category, then to readable text.",
+      "121 common Lucide names and aliases drawn as outline vector icons in the text colour, matching upstream's Lucide style on every desktop, at normal and doubled resolution. Other names fall back to native wxArtProvider art by name or topical category, then to readable text.",
       "Lucide names outside the drawn set show native art or text instead.",
       "media_projection_and_icon_action, installed_sdk.native_catalog, installed_sdk.wxpython_media, installed_sdk.vector_icons"
     ],
@@ -488,8 +488,8 @@
     ],
     "EditableTable": [
       "Native",
-      "Native editable data view with typed cell editors: text, url and number editors (numbers parse like parseFloat, or 0), ISO date entry that reverts invalid dates, and a choice editor showing select labels while storing values. Edits stay local, survive streamed rows and are counted in a changes bar with Reset and Save Changes; saving writes the whole table as the named form field and sends Save Changes with that form, as upstream.",
-      "Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent ISO timestamp. No calendar popup. Keyboard cell navigation follows the native data view.",
+      "Native editable data view with typed cell editors: text, url and number editors (numbers parse like parseFloat, or 0), date cells shown as upstream's \"MMM d, yyyy\" trigger that open its calendar popover over the page (month and year dropdowns, Sunday-first days, react-day-picker's arrow, Page Up/Down, Shift+Page Up/Down, Home, End and Enter keys; a click or Enter picks, Escape or a click elsewhere closes unchanged), and a choice editor showing select labels while storing values. Headers carry upstream's type icons. Edits stay local, survive streamed rows and are counted in a changes bar with Reset and Save Changes; saving writes the whole table as the named form field and sends Save Changes with that form, as upstream.",
+      "Dates are stored as YYYY-MM-DD rather than upstream's timezone-dependent ISO timestamp. Keyboard cell navigation follows the native data view, and a click on a date cell opens its calendar where upstream first selects the cell.",
       "editable_table_projects_typed_columns_and_saves_the_whole_table, installed_sdk.native_catalog"
     ]
   },

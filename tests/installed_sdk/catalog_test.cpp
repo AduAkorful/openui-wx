@@ -38,6 +38,7 @@
 #include <iostream>
 #include <algorithm>
 #include <optional>
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -529,7 +530,7 @@ more = AccordionItem("details", "Renamed section", [code])
         if (previous) command(*previous, wxEVT_CHECKBOX, 0);
         if (!require(actions_ == 1, "an old control reached the new session")) return;
         if (!verify_basic_widgets() || !verify_text_lines() || !verify_area_chart() || !verify_bar_charts()
-            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_text_selection() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
+            || !verify_polar_charts() || !verify_point_charts() || !verify_chart_keyboard() || !verify_chart_tooltip() || !verify_markdown() || !verify_text_content_blocks() || !verify_code_block() || !verify_text_selection() || !verify_markdown_links() || !verify_toggle_controls() || !verify_media() || !verify_vector_icons() || !verify_gallery_preview()
             || !verify_lists_and_metrics() || !verify_cards() || !verify_rich_cards()
             || !verify_carousel() || !verify_modal() || !verify_editable_table()
             || !verify_password() || !verify_invalid_focus() || !verify_date_range() || !verify_range_slider() || !verify_accessibility() || !verify_field_errors() || !verify_table_grid()
@@ -923,6 +924,100 @@ blank = BarChart(["A"], [Series("Nothing", [null])])
         return require(focus_for_keys(*scatter) && simulator_.Char(WXK_DOWN)
                            && reads(*scatter, "Scatter chart, A, Time: 1, Score: 2"),
                        "Down did not read a scatter point with its axis names");
+    }
+
+    // A chart tooltip floats over the page as upstream portals it, so it can reach past the
+    // plot, and lets the pointer through to the plot beneath it. Past ten items it lists five
+    // and offers the rest, which a click, or Enter from the keyboard, lists in full.
+    bool verify_chart_tooltip() {
+        const auto session = panel_->begin_stream();
+        std::string series;
+        constexpr std::array names{"Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta",
+                                   "Eta", "Theta", "Iota", "Kappa", "Lambda", "Mu"};
+        for (std::size_t index = 0; index < names.size(); ++index) {
+            const auto value = std::to_string(index + 1);
+            series += (index ? ", " : "") + std::string("Series(\"") + names[index] + "\", [" + value + ", " + value + "])";
+        }
+        const auto source = "root = Stack([many, below])\nmany = LineChart([\"Jan\", \"Feb\"], [" + series
+            + "], \"linear\", \"Month\", \"Score\", 220)\nbelow = BarChart([\"A\"], [Series(\"One\", [1])])\n";
+        if (!require(session && panel_->append_chunk(session, source) == UpdateResult::applied
+                     && panel_->finish_stream(session) == UpdateResult::applied, "chart tooltip fixture failed")) return false;
+        wxTheApp->Yield(true);
+        auto* chart = named<wxPanel>(*panel_, "many");
+        auto* plot = chart ? find_child(*chart, [](wxWindow& window) { return window.GetName() == "Chart plot"; }) : nullptr;
+        if (!require(plot, "the chart plot is missing")) return false;
+        const auto tooltip = [this]() {
+            return find_child(*panel_, [](wxWindow& window) { return window.GetName() == "openui-chart-tooltip"; });
+        };
+        const auto shown = [&] {
+            auto* tip = tooltip();
+            return tip && tip->IsShown() ? tip : nullptr;
+        };
+        const auto reads = [&](std::string_view text) {
+            return wait_for([&] {
+                auto* tip = shown();
+                return tip && tip->GetLabel() == wxString::FromUTF8(text.data(), text.size());
+            });
+        };
+        const auto pointer_at = [&](wxPoint screen) {
+            simulator_.MouseMove(screen);
+            for (int step = 0; step < 10; ++step) wxTheApp->Yield(true);
+        };
+        // The plot lays out its parts as it paints.
+        plot->Refresh();
+        plot->Update();
+        const auto plot_rect = plot->GetScreenRect();
+        pointer_at(plot->ClientToScreen({plot->GetClientSize().x / 4, plot->GetClientSize().y * 3 / 5}));
+        constexpr std::string_view five = "Jan, Alpha: 1, Beta: 2, Gamma: 3, Delta: 4, Epsilon: 5";
+        if (!require(reads(std::string(five) + ", Click to view all 7"),
+                     "pointing at a category did not list five items and offer the other seven")) return false;
+        auto* tip = shown();
+        if (!require(tip->GetParent() == panel_ && !tip->AcceptsFocusFromKeyboard()
+                     && !plot_rect.Contains(tip->GetScreenRect()),
+                     "the tooltip does not float over the page, or takes focus")) return false;
+        // Over the part of the tooltip that covers the plot, the plot still has the pointer.
+        const auto covered = tip->GetScreenRect().Intersect(plot_rect);
+        if (!require(!covered.IsEmpty(), "the tooltip does not cover any of the plot")) return false;
+        pointer_at(covered.GetTopLeft() + wxPoint(covered.width / 2, std::min(covered.height / 2, 4)));
+        if (!require(wait_for([&] {
+                         auto* now = shown();
+                         return now && (now->GetLabel().StartsWith("Jan, ") || now->GetLabel().StartsWith("Feb, "));
+                     }), "the tooltip kept the pointer from the plot beneath it")) return false;
+        pointer_at(plot->ClientToScreen({plot->GetClientSize().x / 4, plot->GetClientSize().y * 3 / 5}));
+        if (!require(reads(std::string(five) + ", Click to view all 7") && simulator_.MouseClick()
+                         && reads("Jan, Alpha: 1, Beta: 2, Gamma: 3, Delta: 4, Epsilon: 5, Zeta: 6, Eta: 7, Theta: 8, "
+                                  "Iota: 9, Kappa: 10, Lambda: 11, Mu: 12"),
+                     "a click did not list every item")) return false;
+        if (!require(simulator_.MouseClick() && reads(std::string(five) + ", Click to view all 7"),
+                     "a second click did not list five items again")) return false;
+        pointer_at(plot_rect.GetBottomRight() + wxPoint(40, 40));
+        if (!require(wait_for([&] { return shown() == nullptr; }), "the tooltip stayed after the pointer left")) return false;
+
+        // The click left the plot focused, and the keyboard is offered the rest by Enter.
+        // Escape lists five again before it puts the tooltip away.
+        if (!require(wxWindow::FindFocus() == plot && simulator_.Char(WXK_RIGHT)
+                         && reads(std::string(five) + ", Press Enter to view all 7"),
+                     "the keyboard was not offered the other seven items")) return false;
+        if (!require(simulator_.Char(WXK_RETURN) && reads("Jan, Alpha: 1, Beta: 2, Gamma: 3, Delta: 4, Epsilon: 5, "
+                                                                 "Zeta: 6, Eta: 7, Theta: 8, Iota: 9, Kappa: 10, Lambda: 11, Mu: 12"),
+                     "Enter did not list every item")) return false;
+        if (!require(simulator_.Char(WXK_RIGHT) && reads("Feb, Alpha: 1, Beta: 2, Gamma: 3, Delta: 4, Epsilon: 5, "
+                                                         "Press Enter to view all 7"),
+                     "moving on did not list five items of the next category")) return false;
+        if (!require(simulator_.Char(WXK_RETURN) && simulator_.Char(WXK_ESCAPE)
+                         && reads("Feb, Alpha: 1, Beta: 2, Gamma: 3, Delta: 4, Epsilon: 5, Press Enter to view all 7")
+                         && simulator_.Char(WXK_ESCAPE) && wait_for([&] { return shown() == nullptr; })
+                         && wxWindow::FindFocus() == plot,
+                     "Escape did not list five items, then put the tooltip away")) return false;
+        if (!require(simulator_.Char(WXK_LEFT) && wait_for([&] { return shown() != nullptr; })
+                         && simulator_.Char(WXK_TAB) && wait_for([&] { return shown() == nullptr; }),
+                     "the tooltip stayed after focus left the plot")) return false;
+
+        const auto cleared = panel_->begin_stream();
+        return require(cleared && panel_->append_chunk(cleared, "root = Stack([])\n") == UpdateResult::applied
+                           && panel_->finish_stream(cleared) == UpdateResult::applied
+                           && wait_for([&] { return tooltip() == nullptr; }),
+                       "the tooltip outlived its chart");
     }
 
     // Markdown renders as native blocks: wrapping labels with Pango styles, list markers,
@@ -1984,6 +2079,113 @@ five = TextContent("Five")
         return require(replay_button && !replay_button->IsEnabled(), "carousel slide action enabled in replay");
     }
 
+    // A date cell opens upstream's calendar over the page: a click or a key picks a day, and
+    // Escape or a click elsewhere closes it without a change.
+    bool verify_date_cells(wxWindow& sheet, wxDataViewListCtrl& grid, wxButton& reset, wxStaticText& count) {
+        auto* column = grid.GetColumn(3);
+        auto* renderer = column ? dynamic_cast<wxDataViewCustomRenderer*>(column->GetRenderer()) : nullptr;
+        if (!require(renderer && renderer->GetMode() == wxDATAVIEW_CELL_ACTIVATABLE && column->GetBitmap().IsOk()
+                     && grid.GetColumn(0)->GetBitmap().IsOk() && grid.GetTextValue(1, 3).empty(),
+                     "date cells do not open a calendar or headers lack type icons")) return false;
+        const auto popover = [this] {
+            return find_child(*panel_, [](wxWindow& child) { return child.GetName() == "openui-date-popover" && child.IsShown(); });
+        };
+        const auto days_of = [](wxWindow& open) {
+            return find_child(open, [](wxWindow& child) { return child.GetName() == "openui-calendar-days"; });
+        };
+        const auto choice_of = [](wxWindow& open, const wxString& name) {
+            return wxDynamicCast(find_child(open, [&name](wxWindow& child) {
+                return wxDynamicCast(&child, wxChoice) && child.GetName() == name;
+            }), wxChoice);
+        };
+        const auto open = [&](int row) {
+            renderer->ActivateCell(grid.GetItemRect(grid.RowToItem(row), column), grid.GetModel(), grid.RowToItem(row), 3, nullptr);
+            wxTheApp->Yield(true);
+            return popover();
+        };
+        const auto press = [](wxWindow& target, int key, wxEventType type = wxEVT_KEY_DOWN, bool shift = false) {
+            wxKeyEvent event(type);
+            event.m_keyCode = key;
+            event.m_shiftDown = shift;
+            event.SetEventObject(&target);
+            target.ProcessWindowEvent(event);
+            wxTheApp->Yield(true);
+        };
+
+        // An empty date opens on today's month, below its cell, with the keyboard on the days.
+        auto* shown = open(1);
+        auto* days = shown ? days_of(*shown) : nullptr;
+        const auto today = wxDateTime::Today();
+        const auto cell = grid.GetItemRect(grid.RowToItem(1), column);
+        const auto cell_bottom = grid.ClientToScreen(cell.GetBottomLeft()).y;
+        if (!require(shown && days && wxWindow::FindFocus() == days && choice_of(*shown, "Month")
+                     && choice_of(*shown, "Month")->GetSelection() == static_cast<int>(today.GetMonth())
+                     && choice_of(*shown, "Year")->GetStringSelection() == wxString::Format("%d", today.GetYear())
+                     && shown->GetScreenRect().y < cell_bottom + grid.FromDIP(4)
+                     && days->GetScreenRect().y > cell_bottom,
+                     "an empty date did not open today's month below its cell")) return false;
+        press(*days, WXK_ESCAPE, wxEVT_CHAR_HOOK);
+        if (!require(!popover() && wxWindow::FindFocus() == &grid && grid.GetTextValue(1, 3).empty()
+                     && !reset.IsShownOnScreen(), "Escape did not close the calendar unchanged")) return false;
+
+        // Keys move by react-day-picker's steps; Page Down to a four-week month shortens the grid.
+        shown = open(0);
+        days = shown ? days_of(*shown) : nullptr;
+        if (!require(days && choice_of(*shown, "Month")->GetStringSelection() == "January"
+                     && days->GetLabel() == "Monday, January 5, 2026, selected", "a stored date did not open on its day")) return false;
+#if defined(__WXGTK3__)
+        const auto day_atk = accessible(*days);
+        if (!require(day_atk.role == "calendar" && day_atk.name == "Monday, January 5, 2026, selected"
+                     && description_of(days->GetHandle()) == "Choose a date"
+                     && accessible(*choice_of(*shown, "Month")).name == "Month" && accessible(*choice_of(*shown, "Year")).name == "Year",
+                     "the calendar is not a named, described calendar")) return false;
+#endif
+        const int tall = shown->GetSize().y;
+        press(*days, WXK_PAGEDOWN);
+        press(*days, WXK_RIGHT);
+        press(*days, WXK_END);
+        if (!require(days->GetLabel() == "Saturday, February 7, 2026" && choice_of(*shown, "Month")->GetStringSelection() == "February"
+                     && shown->GetSize().y == tall - grid.FromDIP(40), "calendar keys or the four-week month are wrong")) return false;
+        press(*days, WXK_HOME);
+        press(*days, WXK_PAGEDOWN, wxEVT_KEY_DOWN, true);
+        press(*days, WXK_UP);
+        if (!require(days->GetLabel() == "Monday, January 25, 2027" && choice_of(*shown, "Year")->GetStringSelection() == "2027",
+                     "Shift+Page Down did not move a year")) return false;
+        press(*days, WXK_RETURN);
+        if (!require(!popover() && grid.GetTextValue(0, 3) == "2027-01-25" && count.GetLabel() == "1 change made",
+                     "Enter did not pick the focused day")) return false;
+
+        // A click on a day picks it; the dropdowns choose the month shown.
+        shown = open(0);
+        days = shown ? days_of(*shown) : nullptr;
+        auto* month = shown ? choice_of(*shown, "Month") : nullptr;
+        if (!require(days && month && days->GetLabel() == "Monday, January 25, 2027, selected", "the picked day was not kept")) return false;
+        month->SetSelection(1);
+        command(*month, wxEVT_CHOICE, 1);
+        wxTheApp->Yield(true);
+        // February 2027 starts on a Monday, so the 14th is the first column of the third week.
+        const int size = days->FromDIP(40);
+        const wxPoint fourteenth(size / 2, 3 * size + size / 2);
+        wxMouseEvent click(wxEVT_LEFT_DOWN);
+        click.SetPosition(fourteenth);
+        click.SetEventObject(days);
+        days->ProcessWindowEvent(click);
+        wxTheApp->Yield(true);
+        if (!require(!popover() && grid.GetTextValue(0, 3) == "2027-02-14", "a clicked day was not picked")) return false;
+
+        // A click elsewhere closes it.
+        if (!require(open(1), "the calendar did not reopen")) return false;
+        wxMouseEvent outside(wxEVT_LEFT_DOWN);
+        outside.SetEventObject(&count);
+        count.ProcessWindowEvent(outside);
+        wxTheApp->Yield(true);
+        if (!require(!popover() && grid.GetTextValue(1, 3).empty(), "a click elsewhere did not close the calendar")) return false;
+        command(reset, wxEVT_BUTTON);
+        wxTheApp->Yield(true);
+        return require(grid.GetTextValue(0, 3) == "2026-01-05" && !sheet.FindWindow("openui-date-popover"),
+                       "reset did not restore the date");
+    }
+
     bool verify_editable_table() {
         const auto session = panel_->begin_stream();
         const std::string columns = R"(sheet = EditableTable("people", [{type: "text", key: "name", header: "Name", width: 160}, {type: "number", key: "age", header: "Age"}, {type: "select", key: "role", header: "Role", options: [{value: "dev", label: "Developer"}, {value: "pm", label: "Manager"}]}, {type: "date-single", key: "start", header: "Start"}, {type: "url", key: "site", header: "Site"}], [{id: "a", values: ["Ada", 36, "dev", "2026-01-05", "https://example.com"]}, {id: "b", values: ["Lin", 41.5, "pm", "", ""]})";
@@ -2049,6 +2251,7 @@ sheet = EditableTable("people", [{type: "text", key: "name", header: "Name", wid
         wxTheApp->Yield(true);
         if (!require(!save->IsShownOnScreen() && grid->GetTextValue(2, 0) == "Kai" && grid->GetTextValue(0, 0) == "Ada L",
                      "reset did not restore the saved values")) return false;
+        if (!verify_date_cells(*sheet, *grid, *reset, *count)) return false;
         const auto replay = panel_->begin_replay_stream();
         if (!require(replay && panel_->replace_document(replay, "root = Stack([sheet])\n" + columns + "])\n")
                          == UpdateResult::applied, "editable table replay failed")) return false;

@@ -5,6 +5,7 @@
 #include "controls/data_table.hpp"
 
 #include <wx/control.h>
+#include <wx/weakref.h>
 
 #include <cstdint>
 #include <optional>
@@ -14,10 +15,12 @@ class wxDC;
 class wxGraphicsContext;
 class wxKeyEvent;
 class wxMouseEvent;
+class wxScrollWinEvent;
 
 namespace openui::wx::detail {
 
 struct CalmPalette;
+class ChartTooltip;
 
 // What a chart shows: its rows as the runtime projects them, its axis labels, its kind and
 // how its lines run.
@@ -32,12 +35,14 @@ struct ChartData {
 };
 
 // The drawn plot of a chart. Pointing at a category, slice or point shows its values in a
-// tooltip and highlights it, as upstream does. While the plot has focus the arrow keys, Home
-// and End move between the same parts, Escape puts the tooltip away, and the plot's
-// accessible name carries the values of the part the keyboard is on.
+// tooltip floating over the page and highlights it, as upstream does. While the plot has
+// focus the arrow keys, Home and End move between the same parts, Escape puts the tooltip
+// away, and the plot's accessible name carries the values of the part the keyboard is on. A
+// tooltip past ten items lists them all after a click, or Enter or Space from the keyboard.
 class ChartCanvas final : public wxControl {
 public:
     explicit ChartCanvas(wxWindow* parent);
+    ~ChartCanvas() override;
 
     void show(ChartData data);
     const ChartData& data() const { return data_; }
@@ -53,13 +58,17 @@ private:
     void paint_polar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
     void paint_scatter(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
     void paint_radar(wxDC& dc, wxGraphicsContext& gc, const Ink& ink);
-    void paint_tooltip(wxDC& dc, wxGraphicsContext& gc, const ChartTarget& target, CurvePoint anchor,
-                       const CalmPalette& palette);
     void paint_active_dot(wxGraphicsContext& gc, CurvePoint centre, const wxColour& colour, const Ink& ink) const;
 
     void point(wxMouseEvent& event);
     void key(wxKeyEvent& event);
     void move_to(std::optional<std::size_t> index);
+    // Shows, moves or hides the floating tooltip to match the active part.
+    void sync_tooltip();
+    void schedule_sync();
+    void scrolled(wxScrollWinEvent& event);
+    void toggle_expanded(std::size_t index);
+    ChartTooltip* tooltip();
     // The part the pointer is on, or else the part the keyboard is on while the plot has focus.
     std::optional<std::size_t> active() const;
     wxString kind_name() const;
@@ -69,10 +78,15 @@ private:
     std::vector<ChartTarget> targets_;
     std::optional<std::size_t> hovered_;
     std::optional<std::size_t> focused_;
+    // The part whose long tooltip lists every item.
+    std::optional<std::size_t> expanded_;
     // The active part as the paint in progress draws it.
     std::optional<std::size_t> highlight_;
     CurvePoint pointer_;
     wxString announced_;
+    wxWeakRef<ChartTooltip> tooltip_;
+    std::vector<wxWeakRef<wxWindow>> scrollers_;
+    bool sync_pending_ = false;
     bool interactive_ = false;
 };
 

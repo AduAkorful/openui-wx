@@ -29,6 +29,7 @@ add_library(openuiwx_renderer SHARED
     renderer/panel_accessibility.cpp
     renderer/charts/chart_canvas.cpp
     renderer/charts/chart_control.cpp
+    renderer/charts/chart_tooltip.cpp
     renderer/controls/calm_controls.cpp
     renderer/controls/card_controls.cpp
     renderer/controls/choice_items.cpp
@@ -45,6 +46,7 @@ add_library(openuiwx_renderer SHARED
     renderer/controls/markdown_control.cpp
     renderer/controls/media_controls.cpp
     renderer/controls/modal_control.cpp
+    renderer/controls/month_calendar.cpp
     renderer/controls/range_slider.cpp
     renderer/layout/flex_layout.cpp
     renderer/theme/calm_theme.cpp

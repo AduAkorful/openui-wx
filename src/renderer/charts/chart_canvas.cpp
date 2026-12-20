@@ -2,6 +2,9 @@
 
 #include "charts/axis_scale.hpp"
 #include "charts/bar_layout.hpp"
+#include "charts/chart_text.hpp"
+#include "charts/chart_tooltip.hpp"
+#include "controls/page_host.hpp"
 #include "charts/point_layout.hpp"
 #include "charts/polar_layout.hpp"
 #include "runtime_ffi.hpp"
@@ -14,6 +17,7 @@
 #include <wx/dcbuffer.h>
 #include <wx/dcgraph.h>
 #include <wx/graphics.h>
+#include <wx/scrolwin.h>
 #include <wx/settings.h>
 
 #include <algorithm>
@@ -97,15 +101,6 @@ wxString tick_caption(double value, double magnitude) {
     return std::isfinite(unscaled) ? tick_number(unscaled) : wxString::Format("%.2g x %.2g", value, magnitude);
 }
 
-// Shortens text with an ellipsis to fit a width, after first cutting it to a number of characters.
-wxString elide(const wxDC& dc, wxString text, int width, std::size_t characters = 64) {
-    if (width <= 0) return {};
-    if (text.length() <= characters && dc.GetTextExtent(text).x <= width) return text;
-    text = text.Left(characters);
-    while (!text.empty() && dc.GetTextExtent(text + "…").x > width) text.RemoveLast();
-    return text.empty() ? wxString() : text + "…";
-}
-
 // CSS brightness(): each channel scaled by the factor.
 wxColour brighten(const wxColour& colour, double factor) {
     const auto channel = [factor](unsigned char value) {
@@ -148,6 +143,11 @@ bool has_values(const ChartData& data) {
     return false;
 }
 
+// Every way a page scrolls, each of which moves a plot under its floating tooltip.
+const std::array<wxEventTypeTag<wxScrollWinEvent>, 8> scroll_events{
+    wxEVT_SCROLLWIN_THUMBTRACK, wxEVT_SCROLLWIN_THUMBRELEASE, wxEVT_SCROLLWIN_LINEUP, wxEVT_SCROLLWIN_LINEDOWN,
+    wxEVT_SCROLLWIN_PAGEUP,     wxEVT_SCROLLWIN_PAGEDOWN,     wxEVT_SCROLLWIN_TOP,    wxEVT_SCROLLWIN_BOTTOM};
+
 #if defined(__linux__) && defined(__WXGTK3__)
 // Announces the plot as a chart, with a hint on how to read it, to screen readers through ATK.
 void expose_chart(GtkWidget* widget) {
@@ -175,6 +175,26 @@ ChartCanvas::ChartCanvas(wxWindow* parent)
         if (hovered_) {
             hovered_.reset();
             Refresh();
+            sync_tooltip();
+        }
+        event.Skip();
+    });
+    // Upstream offers the items a long tooltip leaves out to a click. A second click soon
+    // after arrives as a double click, and lists five again.
+    const auto clicked = [this](wxMouseEvent& event) {
+        if (hovered_ && *hovered_ < targets_.size() && ChartTooltip::truncates(targets_[*hovered_].tip)) {
+            toggle_expanded(*hovered_);
+        }
+        event.Skip();
+    };
+    Bind(wxEVT_LEFT_DOWN, clicked);
+    Bind(wxEVT_LEFT_DCLICK, clicked);
+    Bind(wxEVT_MOUSEWHEEL, [this](wxMouseEvent& event) {
+        // The page scrolls the plot out from under the pointer.
+        if (hovered_) {
+            hovered_.reset();
+            Refresh();
+            sync_tooltip();
         }
         event.Skip();
     });
@@ -185,11 +205,73 @@ ChartCanvas::ChartCanvas(wxWindow* parent)
     });
     Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& event) {
         Refresh();
+        // Focus may leave for a page that hides the plot, which then paints no more.
+        sync_tooltip();
+        event.Skip();
+    });
+    Bind(wxEVT_SHOW, [this](wxShowEvent& event) {
+        schedule_sync();
         event.Skip();
     });
 #if defined(__linux__) && defined(__WXGTK3__)
     expose_chart(GetHandle());
 #endif
+}
+
+ChartCanvas::~ChartCanvas() {
+    for (auto& scroller : scrollers_) {
+        if (!scroller) continue;
+        for (const auto type : scroll_events) scroller->Unbind(type, &ChartCanvas::scrolled, this);
+    }
+    if (tooltip_) tooltip_->Destroy();
+}
+
+void ChartCanvas::scrolled(wxScrollWinEvent& event) {
+    // The page moved the plot, and with it the tooltip's anchor.
+    schedule_sync();
+    event.Skip();
+}
+
+void ChartCanvas::schedule_sync() {
+    if (std::exchange(sync_pending_, true)) return;
+    CallAfter([this] { sync_tooltip(); });
+}
+
+void ChartCanvas::toggle_expanded(std::size_t index) {
+    expanded_ = expanded_ == index ? std::nullopt : std::optional<std::size_t>(index);
+    sync_tooltip();
+}
+
+ChartTooltip* ChartCanvas::tooltip() {
+    if (tooltip_) return tooltip_.get();
+    // The tooltip floats over the renderer's page, the panel the plot's widgets live in.
+    auto* host = page_host(*this);
+    tooltip_ = new ChartTooltip(host);
+    tooltip_->SetFont(GetFont());
+    for (auto* window = GetParent(); window && window != host->GetParent(); window = window->GetParent()) {
+        if (!wxDynamicCast(window, wxScrolledWindow)) continue;
+        for (const auto type : scroll_events) window->Bind(type, &ChartCanvas::scrolled, this);
+        scrollers_.emplace_back(window);
+    }
+    return tooltip_.get();
+}
+
+void ChartCanvas::sync_tooltip() {
+    sync_pending_ = false;
+    const auto index = active();
+    if (!index || !IsShownOnScreen()) {
+        expanded_.reset();
+        if (tooltip_ && tooltip_->IsShown()) tooltip_->Hide();
+        return;
+    }
+    if (expanded_ != index) expanded_.reset();
+    auto* floating = tooltip();
+    const auto& target = targets_[*index];
+    const bool pointed = hovered_ == index;
+    const auto at = pointed ? pointer_ : target.anchor;
+    const auto anchor = floating->GetParent()->ScreenToClient(ClientToScreen(wxPoint(pixel(at.x), pixel(at.y))));
+    floating->show(target.tip, anchor, target.above, expanded_ == index,
+                   pointed ? ChartTooltip::Offer::click : ChartTooltip::Offer::key);
 }
 
 void ChartCanvas::show(ChartData data) {
@@ -274,7 +356,20 @@ void ChartCanvas::key(wxKeyEvent& event) {
     case WXK_NUMPAD_END:
         if (count) move_to(last);
         return;
+    case WXK_RETURN:
+    case WXK_NUMPAD_ENTER:
+    case WXK_SPACE:
+        if (focused_ && *focused_ < targets_.size() && ChartTooltip::truncates(targets_[*focused_].tip)) {
+            toggle_expanded(*focused_);
+            return;
+        }
+        break;
     case WXK_ESCAPE:
+        // An expanded tooltip collapses first.
+        if (expanded_) {
+            toggle_expanded(*expanded_);
+            return;
+        }
         // With no tooltip up, Escape goes on to close a dialog or menu around the chart.
         if (focused_) {
             move_to(std::nullopt);
@@ -283,6 +378,8 @@ void ChartCanvas::key(wxKeyEvent& event) {
         break;
     default: break;
     }
+    // A key the plot leaves to the page, such as Page Down, may scroll it.
+    schedule_sync();
     event.Skip();
 }
 
@@ -323,10 +420,8 @@ void ChartCanvas::paint() {
     if (focused_ && *focused_ >= targets_.size()) {
         focused_ = targets_.empty() ? std::nullopt : std::optional<std::size_t>(targets_.size() - 1);
     }
-    if (const auto index = active()) {
-        const auto& target = targets_[*index];
-        paint_tooltip(dc, *gc, target, hovered_ == index ? pointer_ : target.anchor, ink.palette);
-    }
+    // The tooltip floats over the page in a window of its own, placed once the parts are laid out.
+    schedule_sync();
     if (HasFocus()) {
         const auto size = GetClientSize();
         const double inset = FromDIP(1);
@@ -349,99 +444,6 @@ void ChartCanvas::paint_active_dot(wxGraphicsContext& gc, CurvePoint centre, con
     gc.SetPen(*wxTRANSPARENT_PEN);
     gc.SetBrush(wxBrush(colour));
     gc.DrawEllipse(centre.x - inner, centre.y - inner, 2 * inner, 2 * inner);
-}
-
-void ChartCanvas::paint_tooltip(wxDC& dc, wxGraphicsContext& gc, const ChartTarget& target, CurvePoint anchor,
-                                const CalmPalette& palette) {
-    // Upstream's chart tooltip: a heading, then a swatch, name and value for each item. One or
-    // two items stack each name over its value; more than ten show the first five.
-    const auto& tip = target.tip;
-    const int pad = FromDIP(6);
-    const int gap = FromDIP(6);
-    const int swatch = FromDIP(10);
-    const int spacing = FromDIP(8);
-    const int stack = FromDIP(2);
-    const int line = dc.GetCharHeight();
-    const bool stacked = tip.items.size() <= 2;
-    const std::size_t shown = tip.items.size() > 10 ? 5 : tip.items.size();
-    const auto more = tip.items.size() - shown;
-    const auto more_caption = wxString::Format("+%zu more", more);
-
-    int content = tip.label.empty() ? 0 : dc.GetTextExtent(tip.label).x;
-    for (std::size_t index = 0; index < shown; ++index) {
-        const int name = dc.GetTextExtent(tip.items[index].name).x;
-        const int value = dc.GetTextExtent(tip.items[index].value).x;
-        content = std::max(content, swatch + gap + (stacked ? std::max(name, value) : name + spacing + value));
-    }
-    if (more) content = std::max(content, dc.GetTextExtent(more_caption).x);
-    const int width = std::clamp(content + 2 * pad, FromDIP(128), FromDIP(240));
-    int height = 2 * pad + (tip.label.empty() ? 0 : line);
-    for (std::size_t index = 0; index < shown; ++index) {
-        height += (index == 0 && tip.label.empty() ? 0 : gap) + (stacked ? 2 * line + stack : line);
-    }
-    if (more) height += gap + line;
-
-    // Beside the anchor, flipped to its other side at the edge, as Floating UI places it.
-    const auto size = GetClientSize();
-    const double offset = FromDIP(20);
-    const double edge = FromDIP(8);
-    double x = anchor.x + offset;
-    double y = anchor.y;
-    if (target.above) {
-        x = anchor.x - width / 2.0;
-        y = anchor.y - offset - height;
-        if (y < edge) y = anchor.y + offset;
-    } else if (x + width > size.x - edge) {
-        x = anchor.x - offset - width;
-    }
-    x = std::clamp(x, edge, std::max(edge, size.x - edge - width));
-    y = std::clamp(y, edge, std::max(edge, size.y - edge - height));
-    x = std::round(x);
-    y = std::round(y);
-
-    const double radius = FromDIP(10);
-    paint_raised(gc, {x, y, static_cast<double>(width), static_cast<double>(height)}, radius, palette.surface, palette,
-                 GetDPIScaleFactor());
-    gc.SetPen(wxPen(palette.line, 1));
-    gc.SetBrush(*wxTRANSPARENT_BRUSH);
-    gc.DrawRoundedRectangle(x + 0.5, y + 0.5, width - 1, height - 1, radius);
-
-    const int left = pixel(x) + pad;
-    const int room = width - 2 * pad;
-    int cursor = pixel(y) + pad;
-    if (!tip.label.empty()) {
-        dc.SetTextForeground(palette.ink);
-        dc.DrawText(elide(dc, tip.label, room), left, cursor);
-        cursor += line;
-    }
-    for (std::size_t index = 0; index < shown; ++index) {
-        const auto& item = tip.items[index];
-        if (index > 0 || !tip.label.empty()) cursor += gap;
-        const double swatch_top = stacked ? cursor + stack : cursor + (line - swatch) / 2.0;
-        paint_rounded(gc, {static_cast<double>(left), swatch_top, static_cast<double>(swatch),
-                           static_cast<double>(swatch)}, FromDIP(2), item.colour);
-        const int text_left = left + swatch + gap;
-        const int text_room = room - swatch - gap;
-        if (stacked) {
-            dc.SetTextForeground(palette.sub);
-            dc.DrawText(elide(dc, item.name, text_room), text_left, cursor);
-            cursor += line + stack;
-            dc.SetTextForeground(palette.ink);
-            dc.DrawText(elide(dc, item.value, text_room), text_left, cursor);
-        } else {
-            const auto value = elide(dc, item.value, text_room / 2);
-            const int value_width = dc.GetTextExtent(value).x;
-            dc.SetTextForeground(palette.sub);
-            dc.DrawText(elide(dc, item.name, text_room - spacing - value_width), text_left, cursor);
-            dc.SetTextForeground(palette.ink);
-            dc.DrawText(value, left + room - value_width, cursor);
-        }
-        cursor += line;
-    }
-    if (more) {
-        dc.SetTextForeground(palette.sub);
-        dc.DrawText(more_caption, left, cursor + gap);
-    }
 }
 
 void ChartCanvas::paint_cartesian(wxDC& dc, wxGraphicsContext& gc, const Ink& ink) {

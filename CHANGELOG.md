@@ -23,8 +23,10 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 - Card blocks lay out their grids as upstream: rows of three with pairs placed as upstream's row plans, or two for snippet and composite cards, one or two columns in narrow responsive blocks, and rows that share their tallest card's height. Carousels are fixed-width tracks with upstream's card widths, no scrollbar, a horizontal or Shift wheel, and faded edges where more cards lie beyond. The default gap is upstream's 12 pixels.
 - Carousel fades its edges, floats round chevron buttons over them only while there is more to see, and snaps to the nearest slide after a wheel or trackpad scroll.
 - Modal is drawn over the panel as upstream's dialog: a dimmed backdrop, a rounded card with a header holding the title and a close X, and a scrolling body. A click on the backdrop dismisses it, as do the X and Escape.
+- EditableTable date cells open upstream's calendar popover over the page: month and year dropdowns above Sunday-first days, picked by a click or the keyboard as in react-day-picker, and shown as "Jan 5, 2026" or "Select a date" with a chevron. Column headers carry upstream's type icons.
+- Chart tooltips float over the page beside the pointer, as upstream's portal does, flipping and shifting to stay inside it and letting the pointer through to the plot. They take upstream's layout: rules between the heading and each item, and one or two items stacking each name over its value. Past ten series a tooltip offers the rest, as upstream does, and a click, Enter or Space lists them all, in columns when the page is short.
 - Slider range mode: a two-number value gives a two-thumb control that keeps its thumbs in order and submits both values.
-- Icon draws 120 common Lucide names and aliases as outline vector icons in the text colour, the same on every desktop. Other names still fall back to native art.
+- Icon draws 121 common Lucide names and aliases as outline vector icons in the text colour, the same on every desktop. Other names still fall back to native art.
 - TextContent links are clickable on GTK: the label's own native links, delivered as an `open_url` action when the host allows it.
 - IconButton is icon-only, with its name as tooltip and accessible name, and upstream's circle shape.
 - Tag shows its icon and applies upstream's sm, md and lg sizes, as TagBlock does.
@@ -54,6 +56,8 @@ All notable changes to OpenUI WX are recorded here. The format follows [Keep a C
 ### Changed
 
 - Reorganized the source tree for maintainability. The renderer lives in `src/renderer/`, split into `charts/`, `controls/`, `layout/`, `markdown/` and `platform/`. The Workbench is split into `apps/workbench/src/` and `apps/workbench/tests/`, and the upstream conformance fixtures moved to `tests/conformance/upstream/`. Public headers, CMake target names and the installed SDK layout are unchanged.
+- EditableTable date cells are no longer typed: they are picked from the calendar, as upstream offers no typed dates.
+- The Table coverage no longer lists column sorting or virtualization as gaps, since upstream's Table has neither.
 - TextContent is now listed as native in the component coverage: it already rendered Markdown formatting through native label markup.
 - MarkDownRenderer draws its card and sunk variants as upstream's rounded panels, and is no longer a rich text control.
 - TextContent and MarkDownRenderer are each a panel holding one native control per block, rather than a single `wxStaticText` or `wxRichTextCtrl`. The panel's label is the whole text, one block per line, so a host reads it with `GetLabel()`.
